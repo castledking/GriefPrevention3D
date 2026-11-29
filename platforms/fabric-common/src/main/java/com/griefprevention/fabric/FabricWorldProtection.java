@@ -1153,6 +1153,33 @@ public final class FabricWorldProtection
     // Helpers
     // ---------------------------------------------------------------------------------------------
 
+    /** Check both opening and saving an editor, including after a player's trust changes. */
+    public static boolean mayEditSign(Player player, Level level, BlockPos pos)
+    {
+        FabricWorldProtection protection = active;
+        if (protection == null || !(player instanceof ServerPlayer serverPlayer)
+                || !(level instanceof ServerLevel serverLevel) || !protection.applies(serverLevel))
+        {
+            return true;
+        }
+        ClaimSnapshot claim = protection.claims.findClaimAt(serverLevel, pos);
+        if (claim == null)
+        {
+            if (protection.settings.world().creativeRulesApply(protection.claims.worldKey(serverLevel))
+                    && !protection.claims.isIgnoringClaims(player.getUUID()))
+            {
+                protection.rateLimitedError(serverPlayer, MessageKey.NO_BUILD_PERMISSION);
+                return false;
+            }
+            return true;
+        }
+        ClaimTrustLevel trust = protection.settings.signsRequireBuildTrust()
+                ? ClaimTrustLevel.BUILD : ClaimTrustLevel.CONTAINER;
+        if (protection.claims.allows(claim, player, trust)) return true;
+        protection.feedback.denied(player, claim, trust);
+        return false;
+    }
+
     private boolean applies(@NotNull ServerLevel level)
     {
         return this.settings.world().appliesTo(this.claims.worldKey(level));

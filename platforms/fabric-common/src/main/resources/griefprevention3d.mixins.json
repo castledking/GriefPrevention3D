@@ -33,6 +33,7 @@
     "RabbitRaidGardenGoalMixin",
     "RaidsMixin",
     "ServerExplosionMixin",
+    "SignBlockEntityMixin",
     "ServerGamePacketListenerImplMixin",
     "TeleportRandomlyConsumeEffectMixin",
     "ThrownEnderpearlMixin",

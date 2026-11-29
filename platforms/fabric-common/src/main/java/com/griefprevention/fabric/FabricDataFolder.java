@@ -88,6 +88,7 @@ final class FabricDataFolder
                 ProtectCreatures: true
                 RavagersBreakBlocks: true
                 PreventTheft: true
+                SignsRequireBuildTrust: false
                 VehiclesRequireBuildTrust: false
                 PreventBlockPlaceClimbing: false
                 LockWoodenDoors: false

@@ -49,6 +49,7 @@ final class FabricSettings
     private volatile boolean raidTriggersRequireBuildTrust = true;
     private volatile boolean preventBlockPlaceClimbing;
     private volatile boolean vehiclesRequireBuildTrust;
+    private volatile boolean signsRequireBuildTrust;
     private volatile boolean preventCushionMount;
     private volatile boolean hoppersRequireBuildTrust;
     boolean hoppersRequireBuildTrust() { return hoppersRequireBuildTrust; }
@@ -233,6 +234,7 @@ final class FabricSettings
             loadedExpiration = disabledExpiration();
         }
 
+        this.signsRequireBuildTrust = protectionSwitch(contents, "Claims", "SignsRequireBuildTrust", false);
         this.hoppersRequireBuildTrust = protectionSwitch(contents, "Claims", "HoppersRequireBuildTrust", false);
         this.preventCushionMount = protectionSwitch(contents, "Claims", "PreventCushionMount", false);
         this.protectFreshSpawns = protectionSwitch(contents, "PvP", "ProtectFreshSpawns", true);
@@ -292,6 +294,11 @@ final class FabricSettings
     boolean preventBlockPlaceClimbing()
     {
         return this.preventBlockPlaceClimbing;
+    }
+
+    boolean signsRequireBuildTrust()
+    {
+        return this.signsRequireBuildTrust;
     }
 
     boolean vehiclesRequireBuildTrust()

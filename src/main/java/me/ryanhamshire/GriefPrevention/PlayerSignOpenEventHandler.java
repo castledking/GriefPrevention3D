@@ -23,7 +23,7 @@ public final class PlayerSignOpenEventHandler implements Listener {
 
         Player player = event.getPlayer();
         Supplier<String> denial = ProtectionHelper.checkPermission(player, event.getSign().getLocation(),
-                ClaimPermission.Build, event);
+                GriefPrevention.instance.config_claims_signsRequireBuildTrust ? ClaimPermission.Build : ClaimPermission.Container, event);
 
         if (denial == null) {
             return;

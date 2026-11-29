@@ -164,13 +164,14 @@ final class FabricProtectionHooks
         ClaimTrustLevel requiredTrust;
         if (blockEntity instanceof SignBlockEntity sign)
         {
-            // An unwaxed sign opens its editor, and editing is building on Paper. A waxed sign can
-            // only run the click commands its author gave it, which visitors must still reach.
+            // Leave waxed signs available for their click commands. Item-based mutations were
+            // checked separately above, so container trust grants text editing only.
             if (sign.isWaxed())
             {
                 return InteractionResult.PASS;
             }
-            requiredTrust = ClaimTrustLevel.BUILD;
+            return FabricWorldProtection.mayEditSign(player, level, clickedPos)
+                    ? InteractionResult.PASS : InteractionResult.FAIL;
         }
         else
         {

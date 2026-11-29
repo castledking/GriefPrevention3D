@@ -238,7 +238,7 @@ public class BlockEventHandler implements Listener {
         Supplier<String> noBuildReason = ProtectionHelper.checkPermission(
             player,
             sign.getLocation(),
-            ClaimPermission.Build,
+            GriefPrevention.instance.config_claims_signsRequireBuildTrust ? ClaimPermission.Build : ClaimPermission.Container,
             event
         );
         if (noBuildReason != null) {
