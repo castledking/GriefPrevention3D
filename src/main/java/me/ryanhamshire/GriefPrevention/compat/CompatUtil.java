@@ -378,17 +378,6 @@ public class CompatUtil {
     }
 
     /**
-     * Update player commands (1.13+ only)
-     */
-    public static void updateCommands(Player player) {
-        try {
-            player.getClass().getMethod("updateCommands").invoke(player);
-        } catch (ReflectiveOperationException | LinkageError e) {
-            // 1.8.8: updateCommands doesn't exist
-        }
-    }
-
-    /**
      * Check if EntityExplodeEvent has getExplosionResult() method (1.13+)
      */
     public static boolean hasExplosionResult() {
