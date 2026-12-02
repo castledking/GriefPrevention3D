@@ -1335,11 +1335,11 @@ public class PlayerEventHandler implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlayerTeleport(PlayerTeleportEvent event) {
         Player player = event.getPlayer();
-        PlayerData playerData = this.dataStore.getPlayerData(player.getUniqueId());
 
         if (instance.siegeEnabledForWorld(player.getWorld())
                 && !player.hasPermission("griefprevention.siegeteleport")
                 && event.getCause() != TeleportCause.UNKNOWN) {
+            PlayerData playerData = this.dataStore.getPlayerData(player.getUniqueId());
             Claim sourceClaim = this.dataStore.getClaimAt(event.getFrom(), false, playerData.lastClaim);
             if (sourceClaim != null && sourceClaim.siegeData != null) {
                 GriefPrevention.sendMessage(player, TextMode.Err, Messages.SiegeNoTeleport);

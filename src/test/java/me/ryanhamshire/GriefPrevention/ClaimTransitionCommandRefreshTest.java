@@ -92,6 +92,7 @@ class ClaimTransitionCommandRefreshTest
 
         assertFalse(event.isCancelled());
         verify(fixture.player, never()).updateCommands();
+        verify(fixture.dataStore, never()).getPlayerData(PLAYER_ID);
         verify(fixture.dataStore, never()).getClaimAt(any(), anyBoolean(), any());
         verify(fixture.dataStore, never()).getClaimAt(any(), anyBoolean(), anyBoolean(), any());
     }

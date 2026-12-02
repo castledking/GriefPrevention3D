@@ -673,15 +673,17 @@ public class BlockEventHandler implements Listener {
         }
         //FEATURE: warn players when they're placing non-trash blocks outside of their claimed areas
         else if (
-            !TRASH_BLOCKS.contains(block.getType()) && GriefPrevention.instance.claimsEnabledForWorld(block.getWorld())
+            !TRASH_BLOCKS.contains(block.getType()) &&
+            GriefPrevention.instance.claimsEnabledForWorld(block.getWorld()) &&
+            !playerData.warnedAboutBuildingOutsideClaims &&
+            !player.hasPermission("griefprevention.adminclaims") &&
+            player.hasPermission("griefprevention.createclaims")
         ) {
-            if (
-                !playerData.warnedAboutBuildingOutsideClaims &&
-                !player.hasPermission("griefprevention.adminclaims") &&
-                player.hasPermission("griefprevention.createclaims") &&
-                ((playerData.lastClaim == null && playerData.getClaims().isEmpty()) ||
-                    (playerData.lastClaim != null && playerData.lastClaim.isNear(player.getLocation(), 15)))
-            ) {
+            Claim nearbyClaim = playerData.lastClaim;
+            if (nearbyClaim != null && (!nearbyClaim.inDataStore || !nearbyClaim.isNear(player.getLocation(), 15))) {
+                nearbyClaim = null;
+            }
+            if (nearbyClaim != null || playerData.getClaims().isEmpty()) {
                 Long now = null;
                 if (
                     playerData.buildWarningTimestamp == null ||
@@ -702,13 +704,8 @@ public class BlockEventHandler implements Listener {
                         );
                     }
 
-                    if (playerData.lastClaim != null) {
-                        BoundaryVisualization.visualizeClaim(
-                            player,
-                            playerData.lastClaim,
-                            VisualizationType.CLAIM,
-                            block
-                        );
+                    if (nearbyClaim != null) {
+                        BoundaryVisualization.visualizeClaim(player, nearbyClaim, VisualizationType.CLAIM, block);
                     }
                 }
             }
