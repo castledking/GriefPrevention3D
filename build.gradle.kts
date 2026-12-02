@@ -29,6 +29,21 @@ repositories {
     mavenCentral()
     maven("https://maven.fabricmc.net/")
     maven("https://hub.spigotmc.org/nexus/content/repositories/snapshots/")
+    exclusiveContent {
+        forRepository {
+            maven("https://repo.papermc.io/repository/maven-public/") {
+                name = "PaperApiSnapshotPom"
+                // Paper serves this snapshot's POM and JAR even when its Gradle module metadata is unavailable.
+                metadataSources {
+                    mavenPom()
+                    ignoreGradleMetadataRedirection()
+                }
+            }
+        }
+        filter {
+            includeVersion("io.papermc.paper", "paper-api", "$paperMinecraftVersion-R0.1-SNAPSHOT")
+        }
+    }
     maven("https://repo.papermc.io/repository/maven-public/")
     maven("https://repo.extendedclip.com/releases/")
     maven("https://jitpack.io")
