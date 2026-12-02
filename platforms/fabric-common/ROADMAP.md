@@ -93,8 +93,8 @@ design points for that work:
 - [x] `/gpreload` also rereads `alias.yml`.
 - [x] Staff claim management: `/ignoreclaims`, `/deleteclaim` (and `/aclaim delete claim|player|world|
       userworld|alladmin`), `/deleteallclaims`, `/deletealladminclaims`, `/adminclaimslist`, `/makeadmin`,
-      `/makebasic`. As on Paper, `griefprevention.deleteclaims` may edit other players' claims, and
-      `/ignoreclaims` passes whatever the player's bypass permission covers.
+      `/makebasic`. As on Paper, `/ignoreclaims` passes whatever the player's bypass permission covers;
+      editing other players' claims takes `griefprevention.deleteclaims` while ignoring claims.
 - [x] `/transferclaim` (`/giveclaim`, `/claim transfer`, `/aclaim transfer`): staff with
       `griefprevention.transferclaim.others` hand any claim over or make it administrative; players give
       their own claims away under `Claims.TransferClaim`. Fabric has no economy, so a configured price

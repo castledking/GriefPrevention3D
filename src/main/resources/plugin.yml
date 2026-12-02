@@ -453,7 +453,7 @@ permissions:
     description: Grants permission to convert claims between basic and administrative ownership.
     default: op
   griefprevention.deleteclaims:
-    description: Grants permission to delete other players' claims.
+    description: Grants permission to delete other players' claims with /deleteclaim, and to resize or abandon them while ignoring claims.
     default: op
   griefprevention.deleteclaimsinworld:
     description: Grants permission to use /deleteclaimsinworld and /deleteuserclaimsinworld.

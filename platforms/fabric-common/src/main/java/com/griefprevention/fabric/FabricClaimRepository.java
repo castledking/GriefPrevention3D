@@ -996,19 +996,12 @@ public final class FabricClaimRepository implements ClaimRepository
                     return false;
                 }
             }
-            if (isAdminClaim(claim))
-            {
-                if (hasPermission(serverPlayer, FabricPermissionDefaults.ADMIN_CLAIMS))
-                {
-                    return true;
-                }
-            }
-            // Anyone with deleteclaims may edit another player's claim at any time.
-            else if (required == ClaimTrustLevel.EDIT && hasPermission(serverPlayer, FabricPermissionDefaults.DELETE_CLAIMS))
+            if (isAdminClaim(claim) && hasPermission(serverPlayer, FabricPermissionDefaults.ADMIN_CLAIMS))
             {
                 return true;
             }
-            // Staff in /ignoreclaims mode pass whatever their bypass permission covers.
+            // Staff in /ignoreclaims mode pass whatever their bypass permission covers; editing
+            // another player's claim takes deleteclaims, and only while ignoring claims.
             if (isIgnoringClaims(serverPlayer.getUUID()) && hasPermission(serverPlayer,
                     required == ClaimTrustLevel.EDIT ? FabricPermissionDefaults.DELETE_CLAIMS
                             : FabricPermissionDefaults.IGNORE_CLAIMS))
