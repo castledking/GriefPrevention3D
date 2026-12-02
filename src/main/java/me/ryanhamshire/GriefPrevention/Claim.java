@@ -971,24 +971,19 @@ public class Claim
              }
          }
 
-         if (player != null)
+         // Admin claims need adminclaims permission only.
+         if (player != null && this.isAdminClaim())
          {
-             // Admin claims need adminclaims permission only.
-             if (this.isAdminClaim())
+             if (player.hasPermission("griefprevention.adminclaims")
+                     && !staffMustIgnoreClaims(uuid, permission))
              {
-                 if (player.hasPermission("griefprevention.adminclaims")
-                         && !staffMustIgnoreClaims(uuid, permission))
-                 {
-                     return null;
-                 }
-             }
-
-             // Anyone with deleteclaims permission can edit non-admin claims at any time.
-             else if (permission == ClaimPermission.Edit && player.hasPermission("griefprevention.deleteclaims"))
                  return null;
+             }
          }
 
-         // Claim owner and admins in ignoreclaims mode have access.
+         // Claim owner and admins in ignoreclaims mode have access. Editing another player's claim
+         // (resizing, abandoning) takes deleteclaims, and only while ignoring claims; staff who are
+         // not ignoring claims can still remove one deliberately with /deleteclaim.
          if (uuid.equals(this.getOwnerID())
                  || GriefPrevention.instance.dataStore.getPlayerData(uuid).isIgnoringClaims()
                  && hasBypassPermission(player, permission))
