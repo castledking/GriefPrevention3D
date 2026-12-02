@@ -8,7 +8,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -19,8 +19,8 @@ import java.util.Set;
  */
 public final class ClaimSnapshotIndex
 {
-    private final Map<Long, ClaimSnapshot> snapshotsById = new HashMap<>();
-    private final Map<String, Map<Long, Set<Long>>> chunkClaimIdsByWorld = new HashMap<>();
+    private Map<Long, ClaimSnapshot> snapshotsById = new HashMap<>();
+    private Map<String, ChunkClaimIdTable> chunkClaimIdsByWorld = new HashMap<>();
 
     public synchronized void clear()
     {
@@ -30,26 +30,48 @@ public final class ClaimSnapshotIndex
 
     public synchronized void rebuild(@NotNull Collection<ClaimSnapshot> snapshots)
     {
-        clear();
-        for (ClaimSnapshot snapshot : snapshots)
+        Map<Long, ClaimSnapshot> previousSnapshots = this.snapshotsById;
+        Map<String, ChunkClaimIdTable> previousChunks = this.chunkClaimIdsByWorld;
+        this.snapshotsById = new HashMap<>();
+        this.chunkClaimIdsByWorld = new HashMap<>();
+        try
         {
-            put(snapshot);
+            for (ClaimSnapshot snapshot : snapshots)
+            {
+                put(snapshot);
+            }
+        }
+        catch (RuntimeException | Error e)
+        {
+            // Keep the previous complete index rather than a partially rebuilt one.
+            this.snapshotsById = previousSnapshots;
+            this.chunkClaimIdsByWorld = previousChunks;
+            throw e;
         }
     }
 
     public synchronized void put(@NotNull ClaimSnapshot snapshot)
     {
-        Long id = requireId(snapshot);
+        long id = requireId(snapshot);
         remove(id);
 
         this.snapshotsById.put(id, snapshot);
-        Map<Long, Set<Long>> worldChunks = this.chunkClaimIdsByWorld.computeIfAbsent(
-                snapshot.worldKey(),
-                ignored -> new HashMap<>()
-        );
-        for (long chunkHash : chunkHashes(snapshot.bounds()))
+        ChunkClaimIdTable worldChunks = this.chunkClaimIdsByWorld.get(snapshot.worldKey());
+        if (worldChunks == null)
         {
-            worldChunks.computeIfAbsent(chunkHash, ignored -> new LinkedHashSet<>()).add(id);
+            worldChunks = new ChunkClaimIdTable();
+            this.chunkClaimIdsByWorld.put(snapshot.worldKey(), worldChunks);
+        }
+
+        ClaimBounds bounds = snapshot.bounds();
+        int maxChunkX = bounds.maxX() >> 4;
+        int maxChunkZ = bounds.maxZ() >> 4;
+        for (int chunkX = bounds.minX() >> 4; chunkX <= maxChunkX; chunkX++)
+        {
+            for (int chunkZ = bounds.minZ() >> 4; chunkZ <= maxChunkZ; chunkZ++)
+            {
+                worldChunks.add(ChunkClaimIdTable.key(chunkX, chunkZ), id);
+            }
         }
     }
 
@@ -61,24 +83,20 @@ public final class ClaimSnapshotIndex
             return null;
         }
 
-        Map<Long, Set<Long>> worldChunks = this.chunkClaimIdsByWorld.get(removed.worldKey());
+        ChunkClaimIdTable worldChunks = this.chunkClaimIdsByWorld.get(removed.worldKey());
         if (worldChunks == null)
         {
             return removed;
         }
 
-        for (long chunkHash : chunkHashes(removed.bounds()))
+        ClaimBounds bounds = removed.bounds();
+        int maxChunkX = bounds.maxX() >> 4;
+        int maxChunkZ = bounds.maxZ() >> 4;
+        for (int chunkX = bounds.minX() >> 4; chunkX <= maxChunkX; chunkX++)
         {
-            Set<Long> ids = worldChunks.get(chunkHash);
-            if (ids == null)
+            for (int chunkZ = bounds.minZ() >> 4; chunkZ <= maxChunkZ; chunkZ++)
             {
-                continue;
-            }
-
-            ids.remove(id);
-            if (ids.isEmpty())
-            {
-                worldChunks.remove(chunkHash);
+                worldChunks.remove(ChunkClaimIdTable.key(chunkX, chunkZ), id);
             }
         }
 
@@ -104,33 +122,58 @@ public final class ClaimSnapshotIndex
 
     public synchronized @NotNull List<ClaimSnapshot> candidates(@NotNull String worldKey, @NotNull ClaimBounds bounds)
     {
-        Map<Long, Set<Long>> worldChunks = this.chunkClaimIdsByWorld.get(worldKey);
+        ChunkClaimIdTable worldChunks = this.chunkClaimIdsByWorld.get(worldKey);
         if (worldChunks == null)
         {
             return Collections.emptyList();
         }
 
-        Set<Long> candidateIds = new LinkedHashSet<>();
-        for (long chunkHash : chunkHashes(bounds))
+        int minChunkX = bounds.minX() >> 4;
+        int maxChunkX = bounds.maxX() >> 4;
+        int minChunkZ = bounds.minZ() >> 4;
+        int maxChunkZ = bounds.maxZ() >> 4;
+        // Ids are unique within one chunk, so only multi-chunk queries need de-duplication.
+        Set<Long> seenIds = minChunkX == maxChunkX && minChunkZ == maxChunkZ ? null : new HashSet<>();
+        List<ClaimSnapshot> candidates = new ArrayList<>();
+        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++)
         {
-            Set<Long> ids = worldChunks.get(chunkHash);
-            if (ids != null)
+            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++)
             {
-                candidateIds.addAll(ids);
+                int slot = worldChunks.find(ChunkClaimIdTable.key(chunkX, chunkZ));
+                if (slot < 0)
+                {
+                    continue;
+                }
+
+                addCandidate(worldChunks.firstId(slot), bounds, seenIds, candidates);
+                for (long id : worldChunks.extraIds(slot))
+                {
+                    addCandidate(id, bounds, seenIds, candidates);
+                }
             }
         }
 
-        List<ClaimSnapshot> candidates = new ArrayList<>();
-        for (Long id : candidateIds)
-        {
-            ClaimSnapshot snapshot = this.snapshotsById.get(id);
-            if (snapshot != null && snapshot.bounds().intersects(bounds, true))
-            {
-                candidates.add(snapshot);
-            }
-        }
+        // compareBySpecificity is a total order over distinct ids, so bucket order cannot leak into results.
         candidates.sort(ClaimSnapshotIndex::compareBySpecificity);
         return Collections.unmodifiableList(candidates);
+    }
+
+    private void addCandidate(
+            long id,
+            @NotNull ClaimBounds bounds,
+            @Nullable Set<Long> seenIds,
+            @NotNull List<ClaimSnapshot> candidates)
+    {
+        if (seenIds != null && !seenIds.add(id))
+        {
+            return;
+        }
+
+        ClaimSnapshot snapshot = this.snapshotsById.get(id);
+        if (snapshot != null && snapshot.bounds().intersects(bounds, true))
+        {
+            candidates.add(snapshot);
+        }
     }
 
     public synchronized @Nullable ClaimSnapshot findAt(
@@ -141,28 +184,49 @@ public final class ClaimSnapshotIndex
             boolean ignoreHeight,
             boolean ignoreSubclaims)
     {
-        ClaimBounds pointBounds = ClaimBounds.rectangle(x, y, z, x, y, z);
-        List<ClaimSnapshot> candidates = candidates(worldKey, pointBounds);
-        ClaimSnapshot best = null;
-        for (ClaimSnapshot snapshot : candidates)
+        ChunkClaimIdTable worldChunks = this.chunkClaimIdsByWorld.get(worldKey);
+        if (worldChunks == null)
         {
-            if (ignoreSubclaims && snapshot.subdivision())
-            {
-                continue;
-            }
-
-            if (!snapshot.contains(worldKey, x, y, z, ignoreHeight))
-            {
-                continue;
-            }
-
-            if (best == null || compareAt(snapshot, best, y) < 0)
-            {
-                best = snapshot;
-            }
+            return null;
         }
 
+        int slot = worldChunks.find(ChunkClaimIdTable.key(x >> 4, z >> 4));
+        if (slot < 0)
+        {
+            return null;
+        }
+
+        ClaimSnapshot best = pickAt(null, worldChunks.firstId(slot), worldKey, x, y, z, ignoreHeight, ignoreSubclaims);
+        for (long id : worldChunks.extraIds(slot))
+        {
+            best = pickAt(best, id, worldKey, x, y, z, ignoreHeight, ignoreSubclaims);
+        }
         return best;
+    }
+
+    private @Nullable ClaimSnapshot pickAt(
+            @Nullable ClaimSnapshot best,
+            long id,
+            @NotNull String worldKey,
+            int x,
+            int y,
+            int z,
+            boolean ignoreHeight,
+            boolean ignoreSubclaims)
+    {
+        ClaimSnapshot snapshot = this.snapshotsById.get(id);
+        if (snapshot == null || (ignoreSubclaims && snapshot.subdivision()))
+        {
+            return best;
+        }
+
+        // contains() implies the column intersection candidates() filters on for a single point.
+        if (!snapshot.contains(worldKey, x, y, z, ignoreHeight))
+        {
+            return best;
+        }
+
+        return best == null || compareAt(snapshot, best, y) < 0 ? snapshot : best;
     }
 
     private static int compareAt(@NotNull ClaimSnapshot first, @NotNull ClaimSnapshot second, int y)
@@ -225,27 +289,5 @@ public final class ClaimSnapshotIndex
         }
 
         return id;
-    }
-
-    private static @NotNull List<Long> chunkHashes(@NotNull ClaimBounds bounds)
-    {
-        List<Long> hashes = new ArrayList<>();
-        int minChunkX = bounds.minX() >> 4;
-        int maxChunkX = bounds.maxX() >> 4;
-        int minChunkZ = bounds.minZ() >> 4;
-        int maxChunkZ = bounds.maxZ() >> 4;
-        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++)
-        {
-            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++)
-            {
-                hashes.add(chunkHash(chunkX, chunkZ));
-            }
-        }
-        return hashes;
-    }
-
-    private static long chunkHash(long chunkX, long chunkZ)
-    {
-        return chunkZ ^ (chunkX << 32);
     }
 }

@@ -5,8 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
+import java.util.Random;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 class ClaimSnapshotIndexTest {
@@ -105,6 +110,125 @@ class ClaimSnapshotIndexTest {
                 new ClaimSnapshot(null, "world", null, null, ClaimBounds.rectangle(0, 0, 0, 1, 1, 1), false, false)
             )
         );
+    }
+
+    @Test
+    void honoursInclusiveBoundariesAcrossNegativeChunkSeams() {
+        ClaimSnapshotIndex index = new ClaimSnapshotIndex();
+        ClaimSnapshot claim = claim(7L, "world", null, false, ClaimBounds.rectangle(-16, 0, -16, -1, 255, -1));
+
+        index.put(claim);
+
+        assertSame(claim, index.findAt("world", -16, 64, -16, false, false));
+        assertSame(claim, index.findAt("world", -1, 64, -1, false, false));
+        assertNull(index.findAt("world", -17, 64, -1, false, false));
+        assertNull(index.findAt("world", 0, 64, -1, false, false));
+        assertNull(index.findAt("world", -1, 64, 0, false, false));
+        assertEquals(Collections.emptyList(), index.candidates("world", ClaimBounds.rectangle(0, 0, 0, 15, 0, 15)));
+    }
+
+    @Test
+    void removingOneClaimKeepsOthersInSharedChunks() {
+        ClaimSnapshotIndex index = new ClaimSnapshotIndex();
+        ClaimSnapshot west = claim(1L, "world", null, false, ClaimBounds.rectangle(0, 0, 0, 7, 255, 15));
+        ClaimSnapshot east = claim(2L, "world", null, false, ClaimBounds.rectangle(8, 0, 0, 15, 255, 15));
+
+        index.put(west);
+        index.put(east);
+        index.remove(1L);
+
+        assertNull(index.findAt("world", 3, 64, 3, false, false));
+        assertSame(east, index.findAt("world", 12, 64, 3, false, false));
+    }
+
+    @Test
+    void findAtKeepsIdenticalCoordinatesInDifferentWorldsApart() {
+        ClaimSnapshotIndex index = new ClaimSnapshotIndex();
+        ClaimSnapshot overworld = claim(1L, "world", null, false, ClaimBounds.rectangle(-5, 0, -5, 5, 255, 5));
+        ClaimSnapshot nether = claim(2L, "world_nether", null, false, ClaimBounds.rectangle(-5, 0, -5, 5, 255, 5));
+
+        index.put(overworld);
+        index.put(nether);
+        index.remove(1L);
+
+        assertNull(index.findAt("world", 0, 64, 0, false, false));
+        assertSame(nether, index.findAt("world_nether", 0, 64, 0, false, false));
+    }
+
+    @Test
+    void failedRebuildKeepsPreviousIndexVisible() {
+        ClaimSnapshotIndex index = new ClaimSnapshotIndex();
+        ClaimSnapshot existing = claim(1L, "world", null, false, ClaimBounds.rectangle(0, 0, 0, 10, 255, 10));
+        index.put(existing);
+
+        assertThrows(IllegalArgumentException.class, () -> index.rebuild(Arrays.asList(
+            claim(2L, "world", null, false, ClaimBounds.rectangle(100, 0, 100, 110, 255, 110)),
+            new ClaimSnapshot(null, "world", null, null, ClaimBounds.rectangle(0, 0, 0, 1, 1, 1), false, false)
+        )));
+
+        assertSame(existing, index.findAt("world", 5, 64, 5, false, false));
+        assertNull(index.get(2L));
+        assertEquals(Collections.singletonList(existing), index.snapshots());
+    }
+
+    @Test
+    void concurrentReadersNeverSeeStableClaimDisappearDuringRebuildOrResize() throws Exception {
+        ClaimSnapshotIndex index = new ClaimSnapshotIndex();
+        ClaimSnapshot stable = claim(1L, "world", null, false, ClaimBounds.rectangle(-40, -64, -40, 40, 320, 40));
+        index.put(stable);
+
+        AtomicBoolean running = new AtomicBoolean(true);
+        AtomicReference<String> failure = new AtomicReference<>();
+        Thread[] readers = new Thread[3];
+        for (int r = 0; r < readers.length; r++) {
+            int seed = r;
+            readers[r] = new Thread(() -> {
+                Random random = new Random(seed);
+                while (running.get() && failure.get() == null) {
+                    int x = random.nextInt(81) - 40;
+                    int z = random.nextInt(81) - 40;
+                    if (index.findAt("world", x, 64, z, false, true) != stable) {
+                        failure.set("stable claim missing at " + x + "," + z);
+                    }
+                }
+            });
+            readers[r].start();
+        }
+
+        long deadline = System.nanoTime() + 300_000_000L;
+        try {
+            do {
+                writeRound(index, stable, failure);
+            } while (System.nanoTime() < deadline && failure.get() == null);
+        } finally {
+            running.set(false);
+            for (Thread reader : readers) {
+                reader.join();
+            }
+        }
+
+        assertNull(failure.get());
+    }
+
+    private static void writeRound(ClaimSnapshotIndex index, ClaimSnapshot stable, AtomicReference<String> failure) {
+        List<ClaimSnapshot> all = new ArrayList<>();
+        all.add(stable);
+        index.rebuild(all);
+        for (long id = 2; id < 3_000 && failure.get() == null; id++) {
+            // Grows the world table through several resizes, with periodic full rebuilds and removals.
+            ClaimSnapshot other = claim(id, "world", null, false,
+                ClaimBounds.rectangle((int) id * 64, 0, 0, (int) id * 64 + 40, 255, 40));
+            index.put(other);
+            all.add(other);
+            if (id % 500 == 0) {
+                index.rebuild(all);
+            }
+            if (id % 7 == 0) {
+                long removedId = id - 3;
+                index.remove(removedId);
+                all.removeIf(snapshot -> snapshot.id() == removedId);
+            }
+        }
     }
 
     private static ClaimSnapshot claim(
