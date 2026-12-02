@@ -163,7 +163,8 @@ public boolean isIgnoringClaims()
     return this.ignoreClaims || this.autoIgnoreClaims;
 }
 
-    //the last claim this player was in, that we know of
+    //the last claim this player was in or interacted with, that we know of.
+    //only a lookup hint for DataStore.getClaimAt; it is not kept in sync with the player's location
     public Claim lastClaim = null;
 
     //rate limiting for unprotected chest warning

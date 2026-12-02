@@ -614,7 +614,11 @@ public class PlayerEventHandler implements Listener {
 
         // if requires access trust, check for permission
         if (accessTrustCommands.isMonitoredCommand(command)) {
-            Claim deepestClaim = findDeepestContainingClaim(playerData.lastClaim, player.getLocation());
+            // lastClaim is only a lookup hint; it is also set by interactions with other claims,
+            // so it is not necessarily the claim the player is standing in.
+            Location playerLocation = player.getLocation();
+            Claim claimAtPlayer = this.dataStore.getClaimAt(playerLocation, false, playerData.lastClaim);
+            Claim deepestClaim = findDeepestContainingClaim(claimAtPlayer, playerLocation);
             if (deepestClaim != null) {
                 playerData.lastClaim = deepestClaim;
                 Supplier<String> reason = deepestClaim.checkPermission(player, ClaimPermission.Access, event);
@@ -1350,16 +1354,9 @@ public class PlayerEventHandler implements Listener {
             }
         }
 
-        // Get the claim at the destination
-        Claim toClaim = this.dataStore.getClaimAt(event.getTo(), false, playerData.lastClaim);
-
-        // Get the claim at the original location
-        Claim fromClaim = playerData.lastClaim;
-
         // Special handling for ender pearls and chorus fruit to prevent gaining access
-        // to secured claims. Must run before updating lastClaim so we don't corrupt
-        // player state when cancelling. Use ProtectionHelper for proper 3D claim and
-        // parent inheritance handling.
+        // to secured claims. Use ProtectionHelper for proper 3D claim and parent
+        // inheritance handling.
         if (instance.config_claims_enderPearlsRequireAccessTrust) {
             TeleportCause cause = event.getCause();
             boolean isChorusFruitOrEnderPearl = cause == TeleportCause.ENDER_PEARL;
@@ -1402,21 +1399,7 @@ public class PlayerEventHandler implements Listener {
                         );
                         player.getInventory().addItem(new ItemStack(Material.ENDER_PEARL));
                     }
-                    return; // Don't update lastClaim when teleport is cancelled
                 }
-            }
-        }
-
-        // Update the lastClaim to the new location (only when teleport proceeds)
-        playerData.lastClaim = toClaim;
-
-        // If we're moving from one claim to another, or from a claim to wilderness,
-        // we need to update the player's permissions
-        if (fromClaim != toClaim) {
-            try {
-                player.updateCommands();
-            } catch (NoSuchMethodError ignore) {
-                // Pre-1.13: updateCommands() doesn't exist
             }
         }
     }
@@ -1615,34 +1598,6 @@ public class PlayerEventHandler implements Listener {
         if (denial != null) {
             event.setCancelled(true);
             GriefPrevention.sendRateLimitedErrorMessage(player, denial.get());
-        }
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onPlayerMove(org.bukkit.event.player.PlayerMoveEvent event) {
-        // Only check if the player has moved a full block
-        if (
-            event.getFrom().getBlockX() == event.getTo().getBlockX() &&
-            event.getFrom().getBlockZ() == event.getTo().getBlockZ() &&
-            event.getFrom().getBlockY() == event.getTo().getBlockY()
-        ) {
-            return;
-        }
-
-        Player player = event.getPlayer();
-        PlayerData playerData = this.dataStore.getPlayerData(player.getUniqueId());
-
-        // Get the claim at the new location
-        Claim toClaim = this.dataStore.getClaimAt(event.getTo(), false, playerData.lastClaim);
-        Claim fromClaim = playerData.lastClaim;
-
-        // If we're moving between claims or to/from wilderness
-        if (fromClaim != toClaim) {
-            // Update the last claim reference
-            playerData.lastClaim = toClaim;
-
-            // Update commands to reflect the new location
-            CompatUtil.updateCommands(player);
         }
     }
 
