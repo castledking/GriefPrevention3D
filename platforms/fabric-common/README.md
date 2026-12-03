@@ -273,8 +273,11 @@ Protection coverage (Paper's rules and config keys; environmental rules apply in
 - Item frames and armor stands need build trust to use; other entities need container trust.
 - Monsters are never protected. Item frames, paintings, armor stands and end crystals in a
   claim need build trust to damage, by hand or by projectile; villagers too while
-  `Claims.ProtectCreatures` is on. Vehicles and other creatures need container trust (`NoDamageClaimedEntity`, or build trust when `Claims.VehiclesRequireBuildTrust: true` is configured); a pet's
-  owner may still hurt it. Projectiles from mobs and dispensers cannot hurt them either.
+  `Claims.ProtectCreatures` is on. Player attacks on vehicles and other creatures need container
+  trust (`NoDamageClaimedEntity`). Set `Claims.VehiclesRequireBuildTrust: true` to require build
+  trust for attacks on vehicles. Environmental damage such as lava cauldrons can still destroy
+  minecarts and boats in claims. A pet's owner may still hurt it, and projectiles from mobs and
+  dispensers cannot hurt protected vehicles or creatures.
 - PvP: a claim protects the players in it according to `PvP.ProtectPlayersInLandClaims`
   (`CantFightWhileImmune`, `PlayerInPvPSafeZone`). With `Claims.PvPToggle.Claim.Enabled` or
   `.Subdivision.Enabled`, `/claimpvp` lets a claim decide for itself, stored exactly as Paper stores it.

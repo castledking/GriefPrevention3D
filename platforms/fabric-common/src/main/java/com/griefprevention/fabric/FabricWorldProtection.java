@@ -22,6 +22,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
@@ -473,7 +474,7 @@ public final class FabricWorldProtection
             @NotNull Level targetLevel,
             @Nullable Player attacker,
             @Nullable Entity direct,
-            @Nullable net.minecraft.world.damagesource.DamageSource damageSource)
+            @Nullable DamageSource damageSource)
     {
         FabricWorldProtection protection = active;
         if (protection == null || !(targetLevel instanceof ServerLevel level) || target instanceof Enemy)
@@ -507,6 +508,12 @@ public final class FabricWorldProtection
                         ? ClaimTrustLevel.BUILD
                         : ClaimTrustLevel.CONTAINER;
                 return protection.requireTrust(level, target, attacker, requiredTrust, true);
+            }
+            // Environmental damage such as lava cauldrons should still destroy vehicles.
+            if (damageSource != null && direct == null && damageSource.getEntity() == null
+                    && !damageSource.is(DamageTypeTags.IS_EXPLOSION) && !damageSource.is(DamageTypeTags.IS_PROJECTILE))
+            {
+                return true;
             }
             return protection.claims.findClaimAt(level, target.blockPosition()) == null;
         }
