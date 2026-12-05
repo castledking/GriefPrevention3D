@@ -438,6 +438,135 @@ public abstract class DataStore {
         return true;
     }
 
+    /**
+     * What {@link #transferPlayerData} moves from one player to another, or would move when previewed.
+     */
+    public static final class PlayerDataTransfer {
+        /** Top-level claims owned by the old player. */
+        public final int claims;
+        /** Claims a {@link ClaimTransferEvent} listener kept with the old player. Always 0 in a preview. */
+        public final int claimsRefused;
+        /** Claims and subdivisions where the old player has any trust entry. */
+        public final int trustedClaims;
+        public final int accruedBlocks;
+        public final int bonusBlocks;
+
+        PlayerDataTransfer(int claims, int claimsRefused, int trustedClaims, int accruedBlocks, int bonusBlocks) {
+            this.claims = claims;
+            this.claimsRefused = claimsRefused;
+            this.trustedClaims = trustedClaims;
+            this.accruedBlocks = accruedBlocks;
+            this.bonusBlocks = bonusBlocks;
+        }
+    }
+
+    /** Thrown when a player's saved data could not be read, so moving it would lose or invent claim blocks. */
+    public static final class PlayerDataUnreadableException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+        public final UUID playerID;
+
+        PlayerDataUnreadableException(UUID playerID) {
+            super("Saved data for " + playerID + " could not be read");
+            this.playerID = playerID;
+        }
+    }
+
+    /**
+     * Counts what {@link #transferPlayerData} would move from {@code from} to {@code to}, changing nothing.
+     *
+     * @throws PlayerDataUnreadableException if either player's saved data could not be read
+     */
+    synchronized public @NotNull PlayerDataTransfer previewPlayerDataTransfer(@NotNull UUID from, @NotNull UUID to) {
+        PlayerData fromData = this.readablePlayerData(from);
+        this.readablePlayerData(to);
+        return new PlayerDataTransfer(this.ownedTopLevelClaims(fromData).size(), 0,
+                this.claimsTrusting(from.toString()).size(),
+                fromData.getAccruedClaimBlocks(), fromData.getBonusClaimBlocks());
+    }
+
+    /**
+     * Moves everything one player has to another, for example to a new account after the old one was
+     * compromised: every top-level claim they own, every trust entry they have in anyone's claim, and
+     * their accrued and bonus claim blocks, which are added to the new player's own.
+     *
+     * <p>The old player is left with no claims, no trust and no claim blocks. Each claim changes owner
+     * through the same path as {@code /transferclaim}, so a {@link ClaimTransferEvent} listener can keep
+     * one; it stays with the old player and is counted in {@link PlayerDataTransfer#claimsRefused}.
+     *
+     * @throws PlayerDataUnreadableException if either player's saved data could not be read; nothing changes
+     */
+    synchronized public @NotNull PlayerDataTransfer transferPlayerData(@NotNull UUID from, @NotNull UUID to) {
+        if (from.equals(to)) {
+            throw new IllegalArgumentException("Cannot transfer a player's data to themselves");
+        }
+        PlayerData fromData = this.readablePlayerData(from);
+        PlayerData toData = this.readablePlayerData(to);
+
+        // List both players' claims before anything moves. Listing builds each claim list and repairs
+        // a balance below the claimed area (FixNegativeClaimblockAmounts); building the new player's
+        // list after the claims arrive would grant them blocks the old player's blocks then duplicate.
+        List<Claim> owned = this.ownedTopLevelClaims(fromData);
+        toData.getClaims();
+
+        int accrued = fromData.getAccruedClaimBlocks();
+        int bonus = fromData.getBonusClaimBlocks();
+        toData.setAccruedClaimBlocks(saturatedSum(toData.getAccruedClaimBlocks(), accrued));
+        toData.setBonusClaimBlocks(saturatedSum(toData.getBonusClaimBlocks(), bonus));
+        fromData.setAccruedClaimBlocks(0);
+        fromData.setBonusClaimBlocks(0);
+
+        int refused = 0;
+        for (Claim claim : owned) {
+            if (!this.tryChangeClaimOwner(claim, to)) refused++;
+        }
+
+        List<Claim> trusted = this.claimsTrusting(from.toString());
+        for (Claim claim : trusted) {
+            claim.replaceTrustee(from.toString(), to.toString());
+        }
+        this.saveClaims(trusted);
+
+        this.savePlayerData(to, toData);
+        this.savePlayerData(from, fromData);
+        return new PlayerDataTransfer(owned.size(), refused, trusted.size(), accrued, bonus);
+    }
+
+    private @NotNull PlayerData readablePlayerData(@NotNull UUID playerID) {
+        PlayerData data = this.getPlayerData(playerID);
+        // Reading the balances loads the saved record, which flags a failed read.
+        data.getAccruedClaimBlocks();
+        data.getBonusClaimBlocks();
+        if (data.loadFailedFromStorage) {
+            throw new PlayerDataUnreadableException(playerID);
+        }
+        return data;
+    }
+
+    private @NotNull List<Claim> ownedTopLevelClaims(@NotNull PlayerData data) {
+        List<Claim> owned = new ArrayList<>();
+        for (Claim claim : data.getClaims()) {
+            if (claim.parent == null && claim.inDataStore) owned.add(claim);
+        }
+        return owned;
+    }
+
+    /** Every claim and subdivision with a trust entry for {@code identifier}, parents before children. */
+    private @NotNull List<Claim> claimsTrusting(@NotNull String identifier) {
+        List<Claim> found = new ArrayList<>();
+        ArrayList<Claim> pending = new ArrayList<>(this.claims);
+        for (int i = 0; i < pending.size(); i++) {
+            Claim claim = pending.get(i);
+            if (claim.hasTrustee(identifier)) found.add(claim);
+            pending.addAll(claim.children);
+        }
+        return found;
+    }
+
+    private static int saturatedSum(int a, int b) {
+        long sum = (long) a + b;
+        return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, sum));
+    }
+
     // adds a claim to the datastore, making it an effective claim
     synchronized void addClaim(Claim newClaim, boolean writeToStorage) {
         // subdivisions are added under their parent, not directly to the hash map for

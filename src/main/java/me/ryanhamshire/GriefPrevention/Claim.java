@@ -1315,6 +1315,95 @@ public class Claim
         }
     }
 
+    /**
+     * Moves every trust entry one player has on this claim to another player: build, container and
+     * access trust, manager, neighbor and combat trust, and subdivision deny entries. If the new player
+     * already has trust here, the stronger interaction level is kept.
+     *
+     * <p>Subdivisions are left to the caller. Database storage keeps one record per claim, so the
+     * caller collects and saves exactly the claims that changed.
+     *
+     * @param from the identifier being replaced, normally a player UUID
+     * @param to the identifier taking its place
+     * @return whether this claim changed
+     */
+    public boolean replaceTrustee(@NotNull String from, @NotNull String to)
+    {
+        String oldId = normalizeIdentifier(from);
+        String newId = normalizeIdentifier(to);
+        if (oldId.isEmpty() || newId.isEmpty() || oldId.equals(newId))
+        {
+            return false;
+        }
+
+        boolean changed = false;
+        ClaimPermission moved = this.playerIDToClaimPermissionMap.remove(oldId);
+        if (moved != null)
+        {
+            ClaimPermission existing = this.playerIDToClaimPermissionMap.get(newId);
+            if (existing == null || existing.isGrantedBy(moved))
+            {
+                this.playerIDToClaimPermissionMap.put(newId, moved);
+            }
+            changed = true;
+        }
+        changed |= replaceIdentifier(this.managerIdentifiers, oldId, newId);
+        changed |= replaceIdentifier(this.neighbors, oldId, newId);
+        changed |= replaceIdentifier(this.autoNeighbors, oldId, newId);
+        changed |= replaceIdentifier(this.pvpTrusted, oldId, newId);
+        changed |= replaceIdentifier(this.pveTrusted, oldId, newId);
+
+        //deny entries are either the bare identifier or the identifier with a "#permission" suffix
+        for (String denied : new ArrayList<>(this.deniedPermissions))
+        {
+            if (denied.equals(oldId) || denied.startsWith(oldId + "#"))
+            {
+                this.deniedPermissions.remove(denied);
+                this.deniedPermissions.add(newId + denied.substring(oldId.length()));
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    /** @return whether {@link #replaceTrustee} would change this claim for {@code identifier} */
+    public boolean hasTrustee(@NotNull String identifier)
+    {
+        String id = normalizeIdentifier(identifier);
+        if (id.isEmpty())
+        {
+            return false;
+        }
+        if (this.playerIDToClaimPermissionMap.containsKey(id) || this.managerIdentifiers.contains(id)
+                || this.neighbors.contains(id) || this.autoNeighbors.contains(id)
+                || this.pvpTrusted.contains(id) || this.pveTrusted.contains(id))
+        {
+            return true;
+        }
+        for (String denied : this.deniedPermissions)
+        {
+            if (denied.equals(id) || denied.startsWith(id + "#"))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean replaceIdentifier(@NotNull Collection<String> identifiers, @NotNull String from, @NotNull String to)
+    {
+        //a list may hold an entry more than once; the move leaves the new player in it once
+        if (!identifiers.removeIf(from::equals))
+        {
+            return false;
+        }
+        if (!identifiers.contains(to))
+        {
+            identifiers.add(to);
+        }
+        return true;
+    }
+
      //clears all permissions (except owner of course)
      public void clearPermissions()
      {

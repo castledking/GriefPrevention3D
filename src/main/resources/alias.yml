@@ -529,6 +529,26 @@ subcommands:
             confirm: [confirm]
 
     # ------------------------------------------------------------------------
+    # /aclaim transferplayer - Move one player's claims, trust and claim blocks to another
+    # Runs a preview first; add "confirm" to move everything. Works from the console.
+    # ------------------------------------------------------------------------
+    transferplayer:
+      enable: true
+      commands: [transferplayer]
+      standalone: []
+      usage: "/aclaim transferplayer <from> <to> [confirm]"
+      description: Move every claim, trust entry and claim block from one player to another.
+      permission: griefprevention.transferplayer
+      arguments:
+        from:
+          type: player
+        to:
+          type: player
+        confirm:
+          options:
+            confirm: [confirm]
+
+    # ------------------------------------------------------------------------
     # /aclaim makeadmin - Convert current claim to admin claim
     # ------------------------------------------------------------------------
     makeadmin:

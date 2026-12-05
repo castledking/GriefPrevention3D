@@ -4,6 +4,8 @@ import com.griefprevention.claims.ClaimTrustCommandPermissions;
 import com.griefprevention.claims.ClaimTrustIdentifier;
 import me.ryanhamshire.GriefPrevention.*;
 import me.ryanhamshire.GriefPrevention.DataStore.NoTransferException;
+import me.ryanhamshire.GriefPrevention.DataStore.PlayerDataTransfer;
+import me.ryanhamshire.GriefPrevention.DataStore.PlayerDataUnreadableException;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.command.Command;
@@ -49,6 +51,7 @@ public class UnifiedAdminClaimCommand extends UnifiedCommandHandler {
             "deletealladminclaims"
         );
         registerSubcommand("transfer", this::handleTransfer);
+        registerSubcommand("transferplayer", this::handleTransferPlayer);
         registerSubcommand("makeadmin", this::handleMakeAdmin);
         registerSubcommand("makebasic", this::handleMakeBasic);
         registerSubcommand("help", this::handleHelp);
@@ -765,6 +768,80 @@ public class UnifiedAdminClaimCommand extends UnifiedCommandHandler {
             return true;
         }
         return plugin.handleTransferClaimCommand((Player) sender, args);
+    }
+
+    /**
+     * {@code /aclaim transferplayer <from> <to> [confirm]}: moves every claim, trust entry and claim
+     * block from one player to another, for a player who lost their account. Without {@code confirm}
+     * it only shows what would move. Works from the console.
+     */
+    private boolean handleTransferPlayer(CommandSender sender, String[] args) {
+        if (sender instanceof Player && !sender.hasPermission("griefprevention.transferplayer")) {
+            reply(sender, TextMode.Err, Messages.NoPermissionForCommand);
+            return true;
+        }
+        boolean confirmed = args.length == 3 && "confirm".equalsIgnoreCase(args[2]);
+        if (args.length != 2 && !confirmed) {
+            return false;
+        }
+
+        OfflinePlayer from = plugin.resolvePlayerByName(args[0]);
+        OfflinePlayer to = plugin.resolvePlayerByName(args[1]);
+        if (from == null || to == null) {
+            reply(sender, TextMode.Err, Messages.PlayerNotFound2);
+            return true;
+        }
+        if (from.getUniqueId().equals(to.getUniqueId())) {
+            reply(sender, TextMode.Err, Messages.TransferPlayerSame);
+            return true;
+        }
+        String fromName = from.getName() != null ? from.getName() : args[0];
+        String toName = to.getName() != null ? to.getName() : args[1];
+
+        PlayerDataTransfer transfer;
+        try {
+            transfer = confirmed
+                ? plugin.dataStore.transferPlayerData(from.getUniqueId(), to.getUniqueId())
+                : plugin.dataStore.previewPlayerDataTransfer(from.getUniqueId(), to.getUniqueId());
+        } catch (PlayerDataUnreadableException e) {
+            reply(sender, TextMode.Err, Messages.TransferPlayerUnreadable,
+                e.playerID.equals(from.getUniqueId()) ? fromName : toName);
+            return true;
+        }
+
+        if (!confirmed) {
+            reply(sender, TextMode.Warn, Messages.TransferPlayerPreview, fromName,
+                String.valueOf(transfer.claims), String.valueOf(transfer.trustedClaims),
+                String.valueOf(transfer.accruedBlocks), String.valueOf(transfer.bonusBlocks), toName);
+            reply(sender, TextMode.Instr, Messages.TransferPlayerInstruction,
+                "/aclaim transferplayer " + args[0] + " " + args[1] + " confirm");
+            return true;
+        }
+
+        reply(sender, TextMode.Success, Messages.TransferPlayerSuccess,
+            String.valueOf(transfer.claims - transfer.claimsRefused), String.valueOf(transfer.trustedClaims),
+            String.valueOf(transfer.accruedBlocks), String.valueOf(transfer.bonusBlocks), fromName, toName);
+        if (transfer.claimsRefused > 0) {
+            reply(sender, TextMode.Warn, Messages.TransferPlayerClaimsRefused,
+                String.valueOf(transfer.claimsRefused), fromName);
+        }
+        GriefPrevention.AddLogEntry(
+            sender.getName() + " moved " + fromName + "'s data to " + toName + ": "
+                + (transfer.claims - transfer.claimsRefused) + " claim(s), trust in " + transfer.trustedClaims
+                + " claim(s), " + transfer.accruedBlocks + " accrued and " + transfer.bonusBlocks + " bonus claim blocks"
+                + (transfer.claimsRefused > 0 ? "; " + transfer.claimsRefused + " claim(s) refused by a plugin" : "") + ".",
+            CustomLogEntryTypes.AdminActivity
+        );
+        return true;
+    }
+
+    /** Sends a message to a player, the console or RCON, in the sender's language when per-player locale is on. */
+    private void reply(CommandSender sender, org.bukkit.ChatColor color, Messages message, String... args) {
+        if (sender instanceof Player) {
+            GriefPrevention.sendMessage((Player) sender, color, message, args);
+        } else {
+            sender.sendMessage(color + plugin.dataStore.getMessage(message, args));
+        }
     }
 
     private boolean handleMakeAdmin(CommandSender sender, String[] args) {

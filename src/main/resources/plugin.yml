@@ -370,6 +370,7 @@ permissions:
       griefprevention.visualizenearbyclaims: true
       griefprevention.overrideclaimcountlimit: true
       griefprevention.transferclaim.others: true
+      griefprevention.transferplayer: true
       griefprevention.claimslistother: true
       griefprevention.separate: true
       griefprevention.eavesdrop.signs: true
@@ -425,6 +426,9 @@ permissions:
     default: false
   griefprevention.transferclaim.others:
     description: Grants permission to transfer any claim, including administrative ones, for free with /transferclaim.
+    default: op
+  griefprevention.transferplayer:
+    description: Grants permission to use /aclaim transferplayer to move every claim, trust entry and claim block from one player to another.
     default: op
   griefprevention.ignoreclaims:
     description: Grants permission to use /ignoreclaims.
