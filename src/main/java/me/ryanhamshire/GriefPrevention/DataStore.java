@@ -419,6 +419,9 @@ public abstract class DataStore {
         // transfer
         claim.ownerID = event.getNewOwner();
         this.saveClaim(claim);
+        // Snapshots carry the owner, subdivisions included, and addons read them through
+        // getClaimSnapshots(); without this they kept the old owner until the next restart.
+        this.indexClaimTree(claim);
 
         // adjust blocks and other records
         if (ownerData != null) {

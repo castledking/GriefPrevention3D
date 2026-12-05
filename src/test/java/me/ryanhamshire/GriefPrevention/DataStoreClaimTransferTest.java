@@ -55,6 +55,8 @@ class DataStoreClaimTransferTest
         assertTrue(dataStore.tryChangeClaimOwner(claim, newOwner));
 
         assertEquals(newOwner, claim.getOwnerID());
+        assertEquals(newOwner, dataStore.getClaimSnapshots().get(0).ownerId(),
+            "the snapshot addons read follows the new owner without a restart");
     }
 
     @Test
@@ -74,6 +76,7 @@ class DataStoreClaimTransferTest
     private static DataStore dataStore(UUID newOwner)
     {
         DataStore dataStore = mock(DataStore.class, CALLS_REAL_METHODS);
+        giveSnapshotIndex(dataStore);
         doNothing().when(dataStore).saveClaim(any());
         PlayerData newOwnerData = mock(PlayerData.class);
         when(newOwnerData.getClaims()).thenReturn(new Vector<Claim>());
@@ -81,9 +84,24 @@ class DataStoreClaimTransferTest
         return dataStore;
     }
 
+    /** A mock skips field initializers, so it starts without the index a real datastore builds. */
+    static void giveSnapshotIndex(DataStore dataStore)
+    {
+        try
+        {
+            java.lang.reflect.Field index = DataStore.class.getDeclaredField("claimSnapshotIndex");
+            index.setAccessible(true);
+            index.set(dataStore, new com.griefprevention.claims.ClaimSnapshotIndex());
+        }
+        catch (ReflectiveOperationException e)
+        {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private static Claim adminClaim()
     {
-        return new Claim(
+        Claim claim = new Claim(
             new Location(null, 0, 0, 0),
             new Location(null, 9, 64, 9),
             null,
@@ -92,6 +110,8 @@ class DataStoreClaimTransferTest
             Collections.<String>emptyList(),
             Collections.<String>emptyList(),
             1L);
+        claim.inDataStore = true;
+        return claim;
     }
 
     private static void listenToTransfer(boolean cancel)
