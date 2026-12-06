@@ -676,6 +676,16 @@ public class CompatUtil {
         return HAS_HIT_BLOCK ? event.getHitBlock() : null;
     }
 
+    private static final boolean HAS_HIT_ENTITY = resolveMethod(ProjectileHitEvent.class, "getHitEntity") != null;
+
+    /**
+     * Get the entity a projectile hit (1.11+).
+     * Returns null on older versions, which do not report it.
+     */
+    public static Entity getHitEntity(ProjectileHitEvent event) {
+        return HAS_HIT_ENTITY ? event.getHitEntity() : null;
+    }
+
     /**
      * Cancel an event if it is cancellable on this server version.
      * ProjectileHitEvent, for example, only became cancellable in 1.20.2.

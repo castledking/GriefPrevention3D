@@ -39,6 +39,7 @@ import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityTargetEvent;
 import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
 import org.bukkit.event.entity.PotionSplashEvent;
+import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.vehicle.VehicleDamageEvent;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.projectiles.ProjectileSource;
@@ -1041,6 +1042,40 @@ public class EntityDamageHandler implements Listener {
      * @param projectile the {@code Projectile} that has been prevented from hitting
      * @param entity     the {@link Entity} being hit
      */
+    /**
+     * A TNT minecart hit by a burning projectile explodes before Bukkit reports any damage to it, so
+     * {@link #onVehicleDamage} came too late to stop an untrusted player's flaming arrow. When the
+     * shooter could not damage the minecart, the projectile is put out as it hits: what remains is an
+     * ordinary hit, which {@link #onVehicleDamage} then judges like any other. This works on every
+     * version, including those where {@link ProjectileHitEvent} cannot be cancelled. Fabric and NeoForge
+     * need no counterpart: their entity damage check runs before the minecart sees the hit.
+     */
+    @EventHandler(ignoreCancelled = true, priority = EventPriority.LOWEST)
+    public void onProjectileHitExplosiveMinecart(@NotNull ProjectileHitEvent event) {
+        Projectile projectile = event.getEntity();
+        if (projectile.getFireTicks() <= 0) return;
+
+        Entity hit = CompatUtil.getHitEntity(event);
+        if (!(hit instanceof ExplosiveMinecart) || !instance.claimsEnabledForWorld(hit.getWorld())) return;
+
+        Claim claim = this.dataStore.getClaimAt(hit.getLocation(), false, null);
+        if (claim == null) return;
+
+        ProjectileSource shooter = projectile.getShooter();
+        if (shooter instanceof Player) {
+            if (claim.checkPermission((Player) shooter, vehiclePermission(), event) == null) return;
+        } else if (EntityEventHandler.nonPlayerProjectileMayChangeBlock(shooter, claim)) {
+            return;
+        }
+
+        projectile.setFireTicks(0);
+    }
+
+    /** The trust a player needs to damage a vehicle in a claim. */
+    private @NotNull ClaimPermission vehiclePermission() {
+        return instance.config_claims_vehiclesRequireBuildTrust ? ClaimPermission.Build : ClaimPermission.Container;
+    }
+
     private void preventInfiniteBounce(@Nullable Projectile projectile, @NotNull Entity entity) {
         if (projectile != null) {
             if (isNamedEntityType(projectile.getType(), "TRIDENT")) {
@@ -1168,10 +1203,7 @@ public class EntityDamageHandler implements Listener {
         };
         // Vehicles (minecarts, boats) in claims require container trust (default) or build trust
         // depending on GriefPrevention.Claims.VehiclesRequireBuildTrust.
-        ClaimPermission requiredPermission = instance.config_claims_vehiclesRequireBuildTrust
-                ? ClaimPermission.Build
-                : ClaimPermission.Container;
-        Supplier<String> noPermissionReason = claim.checkPermission(attacker, requiredPermission, event, override);
+        Supplier<String> noPermissionReason = claim.checkPermission(attacker, vehiclePermission(), event, override);
         if (noPermissionReason != null) {
             event.setCancelled(true);
             preventInfiniteBounce(arrow, event.getVehicle());
