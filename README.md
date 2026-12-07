@@ -1,8 +1,6 @@
 <p align="center">
-<img alt="GriefPrevention3D" width=100% height=auto src="https://repository-images.githubusercontent.com/1022939485/ef85f3d2-d323-448d-93c7-76755134e54d">
+<img alt="GriefPrevention3D" width=100% height=auto src="https://repository-images.githubusercontent.com/1022939485/9479cc6a-2fd9-43b4-80bb-f5cc3984e0a4">
 </p>
-
-<h1 align="center">The self-service anti-griefing plugin for Minecraft servers — now with full 3D subdivisions</h1>
 
 <p align="center">
     <a href="https://modrinth.com/plugin/griefprevention-3d"><img alt="Download on Modrinth" src="https://img.shields.io/badge/Download%20on-Modrinth-1bd96a?style=for-the-badge&logo=modrinth&logoColor=white"></a>
