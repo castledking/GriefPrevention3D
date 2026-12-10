@@ -80,6 +80,7 @@ final class FabricDataFolder
                 RefundDeniedEnderPearls: true
                 RaidTriggersRequireBuildTrust: true
                 PreventCushionMount: false
+                ProtectBrittleIce: true
                 HoppersRequireBuildTrust: false
                 UseClaimSelectSessions: true
                 UseClaimSelectedMessages: false
@@ -121,6 +122,8 @@ final class FabricDataFolder
                 ClaimBlocksMaxBonus: 0
                 ClaimBlocksPurchaseCost: 1.0
                 ClaimBlocksSellValue: 0.5
+              AutoIgnoreClaims: false
+              RequireIgnoreClaimsInAdminClaims: false
               VisualizationGlow: false
               FireSpreads: false
               FireDestroys: false

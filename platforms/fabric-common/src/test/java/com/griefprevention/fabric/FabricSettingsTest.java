@@ -76,6 +76,34 @@ class FabricSettingsTest
     }
 
     @Test
+    void theSeededConfigCarriesTheAutoIgnoreAndBrittleIceDefaults()
+    {
+        FabricDataFolder.ensureDefaults(this.dataFolder, LOGGER);
+
+        FabricSettings settings = new FabricSettings(this.dataFolder, LOGGER);
+
+        assertFalse(settings.autoIgnoreClaimsEnabled());
+        assertFalse(settings.requireIgnoreClaimsInAdminClaims());
+        assertTrue(settings.protectBrittleIce());
+    }
+
+    @Test
+    void readsTheAutoIgnoreAndBrittleIceSwitches() throws Exception
+    {
+        Files.writeString(this.dataFolder.resolve("config.yml"), "GriefPrevention:\n"
+                + "  AutoIgnoreClaims: true\n"
+                + "  RequireIgnoreClaimsInAdminClaims: true\n"
+                + "  Claims:\n"
+                + "    ProtectBrittleIce: false\n", StandardCharsets.UTF_8);
+
+        FabricSettings settings = new FabricSettings(this.dataFolder, LOGGER);
+
+        assertTrue(settings.autoIgnoreClaimsEnabled());
+        assertTrue(settings.requireIgnoreClaimsInAdminClaims());
+        assertFalse(settings.protectBrittleIce());
+    }
+
+    @Test
     void readsThePearlAndTrappedSwitches() throws Exception
     {
         Files.writeString(this.dataFolder.resolve("config.yml"), "GriefPrevention:\n  Claims:\n"

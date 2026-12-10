@@ -6,7 +6,7 @@ adapter per Minecraft range and starts the one that matches the running game:
 | Minecraft | Adapter | Compiled against | Java | Package in the universal jar |
 |-----------|---------|------------------|------|------------------------------|
 | 1.21.2 – 1.21.11 | `mc1_21_11` | 1.21.11 (Mojang names, remapped to intermediary) | 21 | `com.griefprevention.fabric` |
-| 26.1 – 26.3.x | `mc26_1` | 26.1 (unobfuscated) | 25 | `com.griefprevention.fabric.mc26_1` |
+| 26.1 – 26.4.x | `mc26_1` | 26.1 (unobfuscated) | 25 | `com.griefprevention.fabric.mc26_1` |
 
 The jar needs Fabric Loader `>=0.18.2` and these Fabric API modules, all part of the regular Fabric API
 download: `fabric-api-base`, `fabric-command-api-v2`, `fabric-events-interaction-v0`,
@@ -65,7 +65,7 @@ to `GriefPrevention3D.jar` when it publishes it.
 - `checkUniversalLegacyClassLoading` — loads the Bukkit entry classes on a real Java 8 runtime.
 - `checkFabricBoot` — boots the exact jar on every release in `fabricTargets`
   (`platforms/fabric-universal.gradle.kts`): every release from 1.21.2 to 1.21.11, and 26.1, 26.1.1,
-  26.1.2, 26.2 and 26.3. Each server
+  26.1.2, 26.2, 26.3 and 26.4. Each server
   is installed once, by the official Fabric server launcher, under
   `~/.gradle/caches/griefprevention3d/fabric-servers/` and reused. The boot runs with
   `-Dgriefprevention3d.verifyMixins=true`, which loads every class the selected adapter's mixins target

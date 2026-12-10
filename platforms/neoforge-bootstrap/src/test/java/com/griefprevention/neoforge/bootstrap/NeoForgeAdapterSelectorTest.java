@@ -17,7 +17,7 @@ class NeoForgeAdapterSelectorTest
     {
         Properties props = new Properties();
         props.setProperty("adapters", "mc26_1,mc1_21_11,mc1_21_10");
-        props.setProperty("adapter.mc26_1.minecraft", "[26.1.2,26.4)");
+        props.setProperty("adapter.mc26_1.minecraft", "[26.1.2,26.5)");
         props.setProperty("adapter.mc26_1.entrypoint", "com.griefprevention.neoforge.mc26_1.GriefPreventionNeoForge");
         props.setProperty("adapter.mc26_1.mixins", "com.griefprevention.neoforge.mc26_1.mixin");
         props.setProperty("adapter.mc1_21_11.minecraft", "[1.21.11,1.21.12)");
@@ -41,7 +41,8 @@ class NeoForgeAdapterSelectorTest
         assertNull(NeoForgeAdapterSelector.select(adapters, "1.21.12"));
         assertNull(NeoForgeAdapterSelector.select(adapters, "26.1"));
         assertNull(NeoForgeAdapterSelector.select(adapters, "26.1.1"));
-        assertNull(NeoForgeAdapterSelector.select(adapters, "26.4"));
+        assertEquals("mc26_1", NeoForgeAdapterSelector.select(adapters, "26.4").tag());
+        assertNull(NeoForgeAdapterSelector.select(adapters, "26.5"));
     }
 
     @Test
@@ -50,7 +51,8 @@ class NeoForgeAdapterSelectorTest
         assertTrue(NeoForgeAdapterSelector.matchesRange("1.21.11", "[1.21.11]"));
         assertFalse(NeoForgeAdapterSelector.matchesRange("1.21.10", "[1.21.11]"));
         assertTrue(NeoForgeAdapterSelector.matchesRange("26.1.2", "[1.21.11,1.21.12),[26.1,26.4)"));
-        assertTrue(NeoForgeAdapterSelector.matchesRange("26.3.0-beta", "[26.1,26.4)"));
-        assertFalse(NeoForgeAdapterSelector.matchesRange("26.4.0", "[26.1,26.4)"));
+        assertTrue(NeoForgeAdapterSelector.matchesRange("26.3.0-beta", "[26.1,26.5)"));
+        assertTrue(NeoForgeAdapterSelector.matchesRange("26.4", "[26.1,26.5)"));
+        assertFalse(NeoForgeAdapterSelector.matchesRange("26.5.0", "[26.1,26.5)"));
     }
 }

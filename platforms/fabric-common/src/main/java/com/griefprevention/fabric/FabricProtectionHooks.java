@@ -39,7 +39,7 @@ import net.minecraft.world.item.InkSacItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.MinecartItem;
-import net.minecraft.world.item.PlaceOnWaterBlockItem;
+
 import net.minecraft.world.item.SolidBucketItem;
 import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.level.ClipContext;
@@ -208,7 +208,7 @@ final class FabricProtectionHooks
             // An empty bucket picks up the source it looks at; a full one ignores fluids.
             fluidMode = item instanceof BucketItem && isEmptyBucket(stack) ? ClipContext.Fluid.SOURCE_ONLY : ClipContext.Fluid.NONE;
         }
-        else if (item instanceof PlaceOnWaterBlockItem || item instanceof SpawnEggItem)
+        else if (isPlaceOnWaterItem(item) || item instanceof SpawnEggItem)
         {
             fluidMode = ClipContext.Fluid.SOURCE_ONLY;
         }
@@ -347,7 +347,7 @@ final class FabricProtectionHooks
                 || item instanceof ArmorStandItem
                 || item instanceof MinecartItem
                 || item instanceof BoatItem
-                || item instanceof PlaceOnWaterBlockItem
+                || isPlaceOnWaterItem(item)
                 || item instanceof EndCrystalItem
                 // Dyes, ink and honeycomb recolor, glow or wax signs and wax copper.
                 || item instanceof DyeItem
@@ -456,5 +456,20 @@ final class FabricProtectionHooks
     private static boolean isEmptyBucket(@NotNull ItemStack stack)
     {
         return "minecraft:bucket".equals(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
+    }
+
+    private static boolean isPlaceOnWaterItem(@NotNull Item item)
+    {
+        // 1.21.11: PlaceOnWaterBlockItem. 26.4+: renamed to PlaceOnFluidBlockItem.
+        for (Class<?> c = item.getClass(); c != null && c != Object.class; c = c.getSuperclass())
+        {
+            String name = c.getName();
+            if ("net.minecraft.world.item.PlaceOnWaterBlockItem".equals(name)
+                    || "net.minecraft.world.item.PlaceOnFluidBlockItem".equals(name))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 }

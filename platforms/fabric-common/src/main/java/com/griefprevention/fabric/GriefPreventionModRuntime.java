@@ -36,6 +36,7 @@ public final class GriefPreventionModRuntime
         claimRepository = claims;
         FabricMessages messages = new FabricMessages(dataFolder, logger);
         FabricSettings settings = new FabricSettings(dataFolder, logger);
+        claims.applyRuntimeSettings(settings);
         FabricDenialFeedback feedback = new FabricDenialFeedback(claims, messages);
         feedback.register();
         new FabricChatEducator(messages, settings, claims, logger).register();
@@ -64,6 +65,12 @@ public final class GriefPreventionModRuntime
         rescue.register();
         FabricClaimExpiration expiration = new FabricClaimExpiration(claims, settings, lastSeen, restoreNature, logger);
         expiration.register();
+        ModPlatform.current().onPlayerJoin((player, server) -> {
+            claims.applyAutoIgnoreClaims(player);
+            if (claims.isAutoIgnoringClaims(player.getUUID())) {
+                feedback.send(player, FabricDenialFeedback.TextMode.SUCCESS, com.griefprevention.messages.MessageKey.IGNORING_CLAIMS);
+            }
+        });
 
         FabricClaimCommands claimCommands = new FabricClaimCommands(
                 claims, feedback, settings, modes, toolHooks, visualization, restoreNature, logger);

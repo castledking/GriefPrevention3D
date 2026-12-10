@@ -111,7 +111,9 @@ class FabricTarget(
     val fabricApi: String,
     val java: Int,
     val adapter: String,
-    val before1_21_11: Boolean = false
+    val before1_21_11: Boolean = false,
+    // 26.4's Fabric API needs loader >= 0.20.0; older releases keep the pinned global loader.
+    val loaderVersion: String = fabricLoaderVersion
 ) {
     val taskSuffix get() = minecraft.replace('.', '_')
 }
@@ -131,7 +133,8 @@ val fabricTargets = listOf(
     FabricTarget("26.1.1", "0.145.4+26.1.1", 25, "mc26_1"),
     FabricTarget("26.1.2", "0.155.3+26.1.2", 25, "mc26_1"),
     FabricTarget("26.2", "0.161.0+26.2", 25, "mc26_1"),
-    FabricTarget("26.3", "0.161.0+26.3", 25, "mc26_1")
+    FabricTarget("26.3", "0.161.0+26.3", 25, "mc26_1"),
+    FabricTarget("26.4", "0.169.3+26.4", 25, "mc26_1", loaderVersion = "0.20.1")
 )
 
 fun adapterFor(tag: String) = adapters.single { it.tag == tag }
@@ -559,7 +562,7 @@ val linkageTasks = mutableListOf<TaskProvider<*>>()
 
 for (target in fabricTargets) {
     val adapter = adapterFor(target.adapter)
-    val serverDir = File(fabricServersRoot, "${target.minecraft}-loader$fabricLoaderVersion")
+    val serverDir = File(fabricServersRoot, "${target.minecraft}-loader${target.loaderVersion}")
     val fabricApi = configurations.create("fabricApi${target.taskSuffix}") {
         isCanBeResolved = true
         isCanBeConsumed = false
@@ -590,7 +593,7 @@ for (target in fabricTargets) {
             val launcher = File(serverDir, "fabric-server-launch.jar")
             if (!launcher.isFile) {
                 val url = "https://meta.fabricmc.net/v2/versions/loader/${target.minecraft}/" +
-                    "$fabricLoaderVersion/$fabricInstallerVersion/server/jar"
+                    "${target.loaderVersion}/$fabricInstallerVersion/server/jar"
                 val partial = File(serverDir, "fabric-server-launch.jar.part")
                 URI(url).toURL().openStream().use { input -> Files.copy(input, partial.toPath(), StandardCopyOption.REPLACE_EXISTING) }
                 Files.move(partial.toPath(), launcher.toPath(), StandardCopyOption.REPLACE_EXISTING)
@@ -716,7 +719,8 @@ val neoforgeTargets = listOf(
     NeoForgeTarget("1.21.11", "21.11.48", 21, "mc1_21_11"),
     NeoForgeTarget("26.1.2", "26.1.2.130", 25, "mc26_1"),
     NeoForgeTarget("26.2", "26.2.0.95", 25, "mc26_1"),
-    NeoForgeTarget("26.3", "26.3.0.118", 25, "mc26_1")
+    NeoForgeTarget("26.3", "26.3.0.118", 25, "mc26_1"),
+    NeoForgeTarget("26.4", "26.4.0.4-beta", 25, "mc26_1")
 )
 
 fun neoforgeAdapterFor(tag: String) = neoforgeAdapters.single { it.tag == tag }

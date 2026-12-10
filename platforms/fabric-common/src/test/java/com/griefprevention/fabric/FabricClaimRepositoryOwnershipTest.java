@@ -6,9 +6,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.helpers.NOPLogger;
 
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -89,6 +91,38 @@ class FabricClaimRepositoryOwnershipTest
         repository.toggleIgnoringClaims(OWNER);
         repository.stopIgnoringClaims(OWNER);
         assertFalse(repository.isIgnoringClaims(OWNER));
+    }
+
+    @Test
+    void autoIgnoringCanBeToggledOffUntilToggledBackOnOrRelogged() throws Exception
+    {
+        FabricClaimRepository repository = new FabricClaimRepository(
+                this.tempDir.resolve("empty"), NOPLogger.NOP_LOGGER, (playerId, permission) -> false);
+        grantAutoIgnore(repository, OWNER);
+
+        // Granted on join: already ignoring, and the first /ic turns it back off for the session.
+        assertTrue(repository.isIgnoringClaims(OWNER));
+        assertFalse(repository.toggleIgnoringClaims(OWNER));
+        assertFalse(repository.isIgnoringClaims(OWNER));
+
+        // Manual toggling still works afterwards, and relogging (session clear + re-grant) restores it.
+        assertTrue(repository.toggleIgnoringClaims(OWNER));
+        assertTrue(repository.isIgnoringClaims(OWNER));
+        assertFalse(repository.toggleIgnoringClaims(OWNER));
+
+        grantAutoIgnore(repository, OWNER);
+        repository.stopIgnoringClaims(OWNER);
+        assertFalse(repository.isIgnoringClaims(OWNER));
+        assertFalse(repository.isAutoIgnoringClaims(OWNER));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void grantAutoIgnore(FabricClaimRepository repository, UUID playerId) throws Exception
+    {
+        // applyAutoIgnoreClaims needs a live ServerPlayer; seed the session set it fills on join.
+        Field field = FabricClaimRepository.class.getDeclaredField("autoIgnoreClaims");
+        field.setAccessible(true);
+        ((Set<UUID>) field.get(repository)).add(playerId);
     }
 
     private FabricClaimRepository repository(Path dataFolder)

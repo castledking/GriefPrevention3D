@@ -52,7 +52,13 @@ final class FabricSettings
     private volatile boolean signsRequireBuildTrust;
     private volatile boolean preventCushionMount;
     private volatile boolean hoppersRequireBuildTrust;
+    private volatile boolean requireIgnoreClaimsInAdminClaims;
+    private volatile boolean autoIgnoreClaimsEnabled;
+    private volatile boolean protectBrittleIce = true;
     boolean hoppersRequireBuildTrust() { return hoppersRequireBuildTrust; }
+    boolean requireIgnoreClaimsInAdminClaims() { return requireIgnoreClaimsInAdminClaims; }
+    boolean autoIgnoreClaimsEnabled() { return autoIgnoreClaimsEnabled; }
+    boolean protectBrittleIce() { return protectBrittleIce; }
     private volatile boolean protectFreshSpawns = true;
     private volatile boolean lockDeathDropsPvp;
     private volatile boolean lockDeathDropsNonPvp = true;
@@ -236,10 +242,13 @@ final class FabricSettings
 
         this.signsRequireBuildTrust = protectionSwitch(contents, "Claims", "SignsRequireBuildTrust", false);
         this.hoppersRequireBuildTrust = protectionSwitch(contents, "Claims", "HoppersRequireBuildTrust", false);
+        this.requireIgnoreClaimsInAdminClaims = protectionSwitch(contents, "", "RequireIgnoreClaimsInAdminClaims", false);
+        this.autoIgnoreClaimsEnabled = protectionSwitch(contents, "", "AutoIgnoreClaims", false);
         this.preventCushionMount = protectionSwitch(contents, "Claims", "PreventCushionMount", false);
         this.protectFreshSpawns = protectionSwitch(contents, "PvP", "ProtectFreshSpawns", true);
         this.lockDeathDropsPvp = protectionSwitch(contents, "ProtectItemsDroppedOnDeath", "PvPWorlds", false);
         this.lockDeathDropsNonPvp = protectionSwitch(contents, "ProtectItemsDroppedOnDeath", "NonPvPWorlds", true);
+        this.protectBrittleIce = protectionSwitch(contents, "Claims", "ProtectBrittleIce", true);
         this.tools = loadedTools;
         this.world = loadedWorld;
         this.blockUse = loadedBlockUse;

@@ -181,6 +181,7 @@ public class GriefPrevention extends JavaPlugin {
     public boolean config_claims_preventButtonsSwitches; // whether buttons and switches are protectable
     public boolean config_claims_preventCushionMount; // whether sitting on a cushion in a claim requires access trust
     public boolean config_claims_protectStrawBeds; // whether using a straw bed in a claim requires access trust
+    public boolean config_claims_protectBrittleIce; // whether brittle ice in a claim requires access trust to walk on/break
     public boolean config_claims_lockWoodenDoors; // whether wooden doors should be locked by default (require
     // /accesstrust)
     public boolean config_claims_lockTrapDoors; // whether trap doors should be locked by default (require /accesstrust)
@@ -997,6 +998,7 @@ public class GriefPrevention extends JavaPlugin {
             false
         );
         this.config_claims_protectStrawBeds = config.getBoolean("GriefPrevention.Claims.ProtectStrawBeds", true);
+        this.config_claims_protectBrittleIce = config.getBoolean("GriefPrevention.Claims.ProtectBrittleIce", true);
         this.config_claims_preventButtonsSwitches = config.getBoolean(
             "GriefPrevention.Claims.PreventButtonsSwitches",
             true
@@ -1500,6 +1502,7 @@ public class GriefPrevention extends JavaPlugin {
         outConfig.set("GriefPrevention.Claims.PreventBlockPlaceClimbing", this.config_claims_preventBlockPlaceClimbing);
         outConfig.set("GriefPrevention.Claims.PreventCushionMount", this.config_claims_preventCushionMount);
         outConfig.set("GriefPrevention.Claims.ProtectStrawBeds", this.config_claims_protectStrawBeds);
+        outConfig.set("GriefPrevention.Claims.ProtectBrittleIce", this.config_claims_protectBrittleIce);
         outConfig.set("GriefPrevention.Claims.ProtectCreatures", this.config_claims_protectCreatures);
         outConfig.set("GriefPrevention.Claims.PreventButtonsSwitches", this.config_claims_preventButtonsSwitches);
         outConfig.set("GriefPrevention.Claims.LockWoodenDoors", this.config_claims_lockWoodenDoors);

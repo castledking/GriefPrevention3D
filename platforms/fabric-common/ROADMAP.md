@@ -1,7 +1,7 @@
 # Fabric Platform Roadmap
 
-Shipping: **one universal jar** for Bukkit/Paper, Fabric **1.21.2 – 1.21.11**, and Fabric **26.1 – 26.3.x**
-(every one of the 15 releases is boot-smoked and linkage-checked by the build). It is about
+Shipping: **one universal jar** for Bukkit/Paper, Fabric **1.21.2 – 1.21.11**, and Fabric **26.1 – 26.4.x**
+(every one of the 16 releases is boot-smoked and linkage-checked by the build). It is about
 1.9 MB; `checkUniversalJar` fails the build past 5 MB. See `README.md` for the layout and the checks.
 
 ---
@@ -12,7 +12,7 @@ Shipping: **one universal jar** for Bukkit/Paper, Fabric **1.21.2 – 1.21.11**,
 
 - [x] Shared adapter sources in `platforms/fabric-common`, compiled once per Minecraft target.
 - [x] `fabric-26.1` module on the unobfuscated Loom plugin; both modules share one Loom build (1.17).
-- [x] One 26.x binary for 26.1 – 26.3, relocated to `com.griefprevention.fabric.mc26_1` inside the
+- [x] One 26.x binary for 26.1 – 26.4, relocated to `com.griefprevention.fabric.mc26_1` inside the
       universal jar so it sits beside the 1.21.11 adapter.
 - [x] Data-driven adapter selection (`fabric-adapters.properties`) and a mixin gate so only the selected
       adapter's mixins apply.
@@ -20,7 +20,8 @@ Shipping: **one universal jar** for Bukkit/Paper, Fabric **1.21.2 – 1.21.11**,
 - [x] `FabricLinkageCheck`: resolves every Minecraft/Fabric reference and mixin target of an adapter
       against each release in its range. It already caught `Blocks.WHITE_WOOL` (gone in 26.2),
       `EntityType.BLOCK_DISPLAY` (moved in 26.2), the removed `AxeItem`/`HoeItem`/`ShovelItem` (26.3), and
-      renamed classes (`FarmBlock`, `EnderMan`).
+      renamed classes (`FarmBlock`, `EnderMan`, and 26.4's `ProjectileDispenseBehavior` →
+      `ShootProjectileDispenseBehavior`).
 - [x] Precise Fabric API module dependencies instead of all of `fabric-api`, as LuckPerms declares them.
 - [x] Mixin configs at `compatibilityLevel: JAVA_8`, as LuckPerms ships them, so a config never demands
       a newer Java than the release it is gated to runs on.
@@ -208,7 +209,7 @@ Also found while porting, and handled more strictly on Fabric:
 | Mob melee and environmental damage | Damage hooks cover living entities, armor stands and block-attached decorations as well as melee/projectile entry points. Claimed tamed pets retain environmental protection; villagers can still be attacked by zombies/raiders. |
 | Splash and lingering potions | Duration effects and instant healing/harming are checked separately. Harmful effects respect creature trust and player PvP zones/immunity; jump boost and weaving also require permission on claimed creatures. |
 | Hoppers and death loot | Normal dropped-item collection works in claims. Reserved death drops cannot be collected by hoppers or hopper minecarts or destroyed by damage. `Claims.HoppersRequireBuildTrust` gates transfers across claim boundaries, including both halves of double chests. Death-drop ownership uses `ProtectItemsDroppedOnDeath.PvPWorlds` / `NonPvPWorlds`. |
-| Sulfur cube and cushion edges | Claimed sulfur cubes cannot be walked/pushed across an ownership boundary. `Claims.PreventCushionMount` optionally requires container trust to sit on a claimed cushion. |
+| Sulfur cube and cushion edges | Sulfur cube movement is not confined, as on Paper: cubes may be walked/pushed in and out of claims, and the hit and damage checks protect them from the claim they are currently in. `Claims.PreventCushionMount` optionally requires container trust to sit on a claimed cushion. |
 | Fresh-spawn PvP immunity | Empty-inventory joins and death respawns gain immunity with `PvP.ProtectFreshSpawns`; inventory acquisition, creative mode or `griefprevention.nopvpimmunity` ends/bypasses it. Immune players cannot attack or be attacked by other players. |
 | Creative worlds | Wilderness building, loose item/experience spawning and natural/breeding mob spawns are blocked. Allowed creature spawns require a claim and obey the root claim's entity allowance (one per 50 blocks, with admin/large-claim exemptions). Player placement of hoppers, beacons and spawners obeys the active-block allowance (one per 100 blocks, with staff bypass). |
 

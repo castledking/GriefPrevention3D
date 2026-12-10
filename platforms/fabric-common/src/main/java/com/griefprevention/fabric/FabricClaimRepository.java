@@ -49,6 +49,10 @@ public final class FabricClaimRepository implements ClaimRepository
     private final FabricClaimBlockService claimBlocks;
     /** Players in {@code /ignoreclaims} mode; like Paper's, it lasts until they log out. */
     private final Set<UUID> ignoringClaims = ConcurrentHashMap.newKeySet();
+    /** Session-only auto-ignore mode granted on join by {@code griefprevention.autoignoreclaims}. */
+    private final Set<UUID> autoIgnoreClaims = ConcurrentHashMap.newKeySet();
+    private volatile boolean requireIgnoreClaimsInAdminClaims;
+    private volatile boolean autoIgnoreClaimsEnabled;
     private long nextClaimId;
 
     FabricClaimRepository(@NotNull Path dataFolder, @NotNull Logger logger)
@@ -82,6 +86,31 @@ public final class FabricClaimRepository implements ClaimRepository
         logger.info("Loaded {} native {} claims from {}.", loaded.snapshots().size(), ModPlatform.currentLoaderName(), this.dataFolder);
         return loaded.snapshots().size();
     }
+
+    void applyRuntimeSettings(@NotNull FabricSettings settings)
+    {
+        this.requireIgnoreClaimsInAdminClaims = settings.requireIgnoreClaimsInAdminClaims();
+        this.autoIgnoreClaimsEnabled = settings.autoIgnoreClaimsEnabled();
+    }
+
+    /** Applies session-only auto-ignore mode on join (Paper: GriefPrevention.AutoIgnoreClaims). */
+    void applyAutoIgnoreClaims(@NotNull ServerPlayer player)
+    {
+        if (!this.autoIgnoreClaimsEnabled) return;
+        if (!hasPermission(player, FabricPermissionDefaults.AUTO_IGNORE_CLAIMS)) return;
+        this.autoIgnoreClaims.add(player.getUUID());
+    }
+
+    boolean isAutoIgnoringClaims(@NotNull UUID playerId)
+    {
+        return this.autoIgnoreClaims.contains(playerId);
+    }
+
+    void stopAutoIgnoringClaims(@NotNull UUID playerId)
+    {
+        this.autoIgnoreClaims.remove(playerId);
+    }
+
 
     synchronized int claimCount()
     {
@@ -998,7 +1027,15 @@ public final class FabricClaimRepository implements ClaimRepository
             }
             if (isAdminClaim(claim) && hasPermission(serverPlayer, FabricPermissionDefaults.ADMIN_CLAIMS))
             {
-                return true;
+                // Paper's RequireIgnoreClaimsInAdminClaims: staff must /ignoreclaims before admin-claim
+                // build/container bypass applies (matches Claim.staffMustIgnoreClaims on Bukkit).
+                boolean requireIgnore = this.requireIgnoreClaimsInAdminClaims
+                        && (required == ClaimTrustLevel.BUILD || required == ClaimTrustLevel.CONTAINER);
+                if (!requireIgnore || isIgnoringClaims(serverPlayer.getUUID()))
+                {
+                    return true;
+                }
+                // fall through to normal trust/ignore checks
             }
             // Staff in /ignoreclaims mode pass whatever their bypass permission covers; editing
             // another player's claim takes deleteclaims, and only while ignoring claims.
@@ -1013,12 +1050,21 @@ public final class FabricClaimRepository implements ClaimRepository
     }
 
     /**
-     * Turns {@code /ignoreclaims} on or off for a player, as Paper's {@code PlayerData.ignoreClaims}.
+     * Turns {@code /ignoreclaims} on or off for a player, as Paper's {@code toggleIgnoreClaims}.
+     *
+     * <p>A player granted automatic ignoring on join already has protections off, so their first
+     * {@code /ignoreclaims} turns automatic ignoring back off for the rest of the session
+     * (until they toggle it back on, or relog and are granted it again) instead of toggling a
+     * second flag into the ignoring state they are already in.
      *
      * @return whether the player now ignores claims
      */
     boolean toggleIgnoringClaims(@NotNull UUID playerId)
     {
+        if (this.autoIgnoreClaims.remove(playerId))
+        {
+            return this.ignoringClaims.contains(playerId);
+        }
         if (this.ignoringClaims.remove(playerId))
         {
             return false;
@@ -1029,13 +1075,14 @@ public final class FabricClaimRepository implements ClaimRepository
 
     boolean isIgnoringClaims(@NotNull UUID playerId)
     {
-        return this.ignoringClaims.contains(playerId);
+        return this.ignoringClaims.contains(playerId) || this.autoIgnoreClaims.contains(playerId);
     }
 
     /** Ends a player's {@code /ignoreclaims} mode, as logging out does on Paper. */
     void stopIgnoringClaims(@NotNull UUID playerId)
     {
         this.ignoringClaims.remove(playerId);
+        this.autoIgnoreClaims.remove(playerId);
     }
 
     /** @return whether a claim, or the claim a subdivision belongs to, has no owning player */

@@ -7,6 +7,7 @@
     "AbstractThrownPotionMixin",
     "AreaEffectCloudMixin",
     "BlockAttachedEntityMixin",
+    "BrittleIceBlockMixin",
     "BlockDisplayAccessor",
     "DispenserBlockMixin",
     "DisplayAccessor",

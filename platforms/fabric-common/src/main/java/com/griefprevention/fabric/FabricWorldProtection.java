@@ -103,6 +103,30 @@ public final class FabricWorldProtection
         ModPlatform.current().onPlayerJoin((player, server) -> markFreshSpawn(player));
     }
 
+    public static boolean mayBreakBrittleIce(@NotNull Level level, @NotNull BlockPos pos, @Nullable Entity entity)
+    {
+        FabricWorldProtection protection = active;
+        if (protection == null || !(level instanceof ServerLevel serverLevel)) return true;
+        if (!protection.settings.protectBrittleIce()) return true;
+        ClaimSnapshot claim = protection.claims.findClaimAt(serverLevel, pos);
+        if (claim == null) return true;
+        if (entity instanceof ServerPlayer player)
+        {
+            if (protection.claims.isIgnoringClaims(player.getUUID())) return true;
+            if (protection.claims.allows(claim, player, ClaimTrustLevel.ACCESS)) return true;
+            protection.feedback.denied(player, claim, ClaimTrustLevel.ACCESS);
+            return false;
+        }
+        // Non-player/mob movement or unknown actor: preserve claim by default when protected.
+        return false;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Brittle ice (26.4+): treat stepping/breaking as protected claim access.
+    // ---------------------------------------------------------------------------------------------
+
+    // (handled by mayBreakBrittleIce)
+
     // ---------------------------------------------------------------------------------------------
     // Fluids
     // ---------------------------------------------------------------------------------------------
@@ -523,7 +547,19 @@ public final class FabricWorldProtection
             {
                 return protection.requireTrust(level, target, attacker, ClaimTrustLevel.BUILD, false);
             }
-            return protection.claims.findClaimAt(level, target.blockPosition()) == null;
+            ClaimSnapshot claim = protection.claims.findClaimAt(level, target.blockPosition());
+            if (claim == null)
+            {
+                return true;
+            }
+            // Paper: a dispenser inside the claim may shoot its own claim's armor stand apart;
+            // a dispenser outside it (or any other non-player source) may not.
+            if (target instanceof ArmorStand && direct instanceof Projectile projectile
+                    && protection.dispenserInSameClaim(level, claim, projectile))
+            {
+                return true;
+            }
+            return false;
         }
         if (target instanceof Mob && protection.settings.world().protectCreatures())
         {
@@ -641,15 +677,6 @@ public final class FabricWorldProtection
                 && protection.settings.lockDeathDrops(FabricVersionCompat.isPvpAllowed(level))) item.setTarget(player.getUUID());
         return true;
     }
-    public static boolean mayMoveSulfurCube(Entity entity, net.minecraft.world.phys.Vec3 movement) {
-        FabricWorldProtection protection = active;
-        if (protection == null || !isSulfurCube(entity) || !(((com.griefprevention.fabric.mixin.EntityAccessor)entity).griefPrevention$getLevel() instanceof ServerLevel level) || !protection.applies(level)) return true;
-        ClaimSnapshot from = protection.claims.findClaimAt(level, entity.blockPosition());
-        if (from == null) return true;
-        ClaimSnapshot to = protection.claims.findClaimAt(level, BlockPos.containing(entity.getX() + movement.x, entity.getY() + movement.y, entity.getZ() + movement.z));
-        return to != null && protection.sameOwnerTree(from, to);
-    }
-
     private ClaimSnapshot rootClaim(ClaimSnapshot claim) {
         while (claim.parentId() != null) {
             ClaimSnapshot parent = this.claims.claimById(claim.parentId());
@@ -722,6 +749,24 @@ public final class FabricWorldProtection
             this.feedback.denied(attacker, claim, required);
         }
         return false;
+    }
+
+    /**
+     * Whether the dispenser that fired {@code projectile} (remembered by
+     * {@link #rememberDispensedProjectile}) stands in the same claim as the target, in this world.
+     * Player-shot and skeleton-shot projectiles were never dispensed, so they have no origin here.
+     */
+    private boolean dispenserInSameClaim(
+            @NotNull ServerLevel level, @NotNull ClaimSnapshot claim, @NotNull Entity projectile)
+    {
+        FabricPotionSources.Origin origin = FabricPotionSources.origin(projectile);
+        if (origin == null || !this.claims.worldKey(level).equals(origin.world()))
+        {
+            return false;
+        }
+        BlockPoint at = origin.position();
+        ClaimSnapshot source = this.claims.findClaimAt(level, new BlockPos(at.x(), at.y(), at.z()));
+        return source != null && claim.id() != null && claim.id().equals(source.id());
     }
 
     private void rateLimitedError(@NotNull Player player, @NotNull MessageKey key)

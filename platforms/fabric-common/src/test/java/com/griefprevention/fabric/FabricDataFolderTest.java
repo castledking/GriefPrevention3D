@@ -35,6 +35,9 @@ class FabricDataFolderTest
         assertTrue(config.contains("AccruedIdlePercent: 0"));
         assertTrue(config.contains("MaximumNumberOfClaimsPerPlayer: 0"));
         assertTrue(config.contains("AbandonReturnRatio: 1.0"));
+        assertTrue(config.contains("AutoIgnoreClaims: false"));
+        assertTrue(config.contains("RequireIgnoreClaimsInAdminClaims: false"));
+        assertTrue(config.contains("ProtectBrittleIce: true"));
         assertTrue(messages.contains("Messages:"));
         assertTrue(messages.contains("ClaimCreationFailedOverClaimCountLimit:"));
         assertTrue(messages.contains("PlaceholderTrustLevelUntrusted: \"Untrusted\""));
@@ -86,6 +89,9 @@ class FabricDataFolderTest
         assertTrue(updated.contains("AccruedIdlePercent: 0"));
         assertTrue(updated.contains("MaximumNumberOfClaimsPerPlayer: 0"));
         assertTrue(updated.contains("AbandonReturnRatio: 1.0"));
+        assertTrue(updated.contains("AutoIgnoreClaims: false"));
+        assertTrue(updated.contains("RequireIgnoreClaimsInAdminClaims: false"));
+        assertTrue(updated.contains("ProtectBrittleIce: true"));
 
         FabricDataFolder.ensureDefaults(dataFolder, NOPLogger.NOP_LOGGER);
 

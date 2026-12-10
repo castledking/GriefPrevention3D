@@ -8,6 +8,7 @@ import com.griefprevention.fabric.FabricDenialFeedback.TextMode;
 import com.griefprevention.messages.MessageKey;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.suggestion.Suggestions;
@@ -308,6 +309,29 @@ final class FabricCommandRegistrar
         });
     }
 
+    /**
+     * 26.4 validates command argument types at registration (Brigadier's StringArgumentType is no longer
+     * accepted directly). Use the vanilla Greedy argument in the form 26.4 expects, else fall back.
+     */
+    private static @NotNull ArgumentType<String> greedyArgs()
+    {
+        try
+        {
+            // 26.4+: Fabric's command validation expects a SerializableArgument BrigadierWrapper.
+            Class.forName("net.minecraft.commands.arguments.SerializableArgument");
+            Class<?> cls = Class.forName("net.minecraft.commands.arguments.StringArgument$Greedy");
+            Object instance = cls.getField("INSTANCE").get(null);
+            Object wrapped = cls.getMethod("toBrigadier").invoke(instance);
+            @SuppressWarnings("unchecked")
+            ArgumentType<String> arg = (ArgumentType<String>) wrapped;
+            return arg;
+        }
+        catch (Throwable ignored)
+        {
+            return StringArgumentType.greedyString();
+        }
+    }
+
     private void install(@NotNull CommandDispatcher<CommandSourceStack> dispatcher)
     {
         for (String label : this.commands.keySet())
@@ -324,11 +348,12 @@ final class FabricCommandRegistrar
                 continue;
             }
 
+            // 26.4 command registration rejects arbitrary predicate lambdas for requires(); keep
+            // permission enforcement in execution/suggestion so the same code works across versions.
             LiteralArgumentBuilder<CommandSourceStack> literal = Commands.literal(label)
-                    .requires(source -> canUse(label, source))
                     .executes(context -> run(label, context.getSource(), ""));
-            literal.then(Commands.argument(ARGUMENTS, StringArgumentType.greedyString())
-                    .suggests((context, builder) -> suggest(label, context.getSource(), builder))
+            literal.then(Commands.argument(ARGUMENTS, greedyArgs())
+                    .suggests(suggestionProvider(label))
                     .executes(context -> run(label, context.getSource(),
                             StringArgumentType.getString(context, ARGUMENTS))));
             dispatcher.register(literal);
@@ -374,7 +399,7 @@ final class FabricCommandRegistrar
             @NotNull SuggestionsBuilder builder)
     {
         Spec spec = this.commands.get(label);
-        if (spec == null || spec.completer == null)
+        if (spec == null || spec.completer == null || !canUse(label, source))
         {
             return builder.buildFuture();
         }
@@ -397,6 +422,102 @@ final class FabricCommandRegistrar
             current.suggest(option);
         }
         return current.buildFuture();
+    }
+
+    /**
+     * 26.4 validates suggestion providers (raw Brigadier lambdas are rejected). Use a vanilla
+     * CustomSuggestion wrapper when present, else fall back for older versions.
+     */
+    private @NotNull com.mojang.brigadier.suggestion.SuggestionProvider<CommandSourceStack> suggestionProvider(@NotNull String label)
+    {
+        try
+        {
+            Class<?> iface = Class.forName("net.minecraft.commands.suggestions.ServerOnlyCustomSuggestion");
+            java.lang.reflect.InvocationHandler handler = (proxy, method, args) -> {
+                String name = method.getName();
+                if ("generate".equals(name) && args != null && (args.length == 2 || args.length == 3))
+                {
+                    // 26.4: generate(MinecraftServer, CommandContext<? extends SuggestionContext>, SuggestionsBuilder)
+                    // older/bridge: generate(CommandContext, SuggestionsBuilder)
+                    Object context = args.length == 3 ? args[1] : args[0];
+                    Object builder = args.length == 3 ? args[2] : args[1];
+                    CommandSourceStack source = commandSourceFromContext(context);
+                    if (source == null)
+                    {
+                        return ((SuggestionsBuilder) builder).buildFuture();
+                    }
+                    return suggest(label, source, (SuggestionsBuilder) builder);
+                }
+                if ("serializable".equals(name) || "toBrigadier".equals(name) || method.isDefault())
+                {
+                    try
+                    {
+                        return java.lang.invoke.MethodHandles.lookup()
+                                .findSpecial(iface, name,
+                                        java.lang.invoke.MethodType.methodType(method.getReturnType(), method.getParameterTypes()),
+                                        iface)
+                                .bindTo(proxy)
+                                .invokeWithArguments(args == null ? new Object[0] : args);
+                    }
+                    catch (Throwable t)
+                    {
+                        if ("serializable".equals(name)) return null;
+                        throw t;
+                    }
+                }
+                if ("hashCode".equals(name)) return System.identityHashCode(proxy);
+                if ("equals".equals(name)) return proxy == args[0];
+                if ("toString".equals(name)) return "GP3DSuggestions(" + label + ")";
+                return null;
+            };
+            Object custom = java.lang.reflect.Proxy.newProxyInstance(iface.getClassLoader(), new Class<?>[]{iface}, handler);
+            // Wrap directly to avoid invoking interface default methods via reflective lookup.
+            Class<?> wrapperClass = Class.forName("net.minecraft.commands.suggestions.CustomSuggestion$BrigadierWrapper");
+            Object brigadier = wrapperClass.getConstructor(Class.forName("net.minecraft.commands.suggestions.CustomSuggestion"))
+                    .newInstance(custom);
+            @SuppressWarnings("unchecked")
+            com.mojang.brigadier.suggestion.SuggestionProvider<CommandSourceStack> provider =
+                    (com.mojang.brigadier.suggestion.SuggestionProvider<CommandSourceStack>) brigadier;
+            return provider;
+        }
+        catch (Throwable ignored)
+        {
+            return (context, builder) -> suggest(label, context.getSource(), builder);
+        }
+    }
+
+    private static @Nullable CommandSourceStack commandSourceFromContext(@NotNull Object context)
+    {
+        try
+        {
+            Object source = context.getClass().getMethod("getSource").invoke(context);
+            if (source instanceof CommandSourceStack stack)
+            {
+                return stack;
+            }
+            if (source != null)
+            {
+                try
+                {
+                    Object entity = source.getClass().getMethod("entity").invoke(source);
+                    if (entity instanceof ServerPlayer player)
+                    {
+                        return player.createCommandSourceStack();
+                    }
+                }
+                catch (Throwable ignored)
+                {
+                }
+                if (source instanceof ServerPlayer player)
+                {
+                    return player.createCommandSourceStack();
+                }
+            }
+        }
+        catch (Throwable ignored)
+        {
+        }
+        return null;
     }
 
     private @NotNull FabricCommandSender sender(@NotNull CommandSourceStack source)
@@ -811,6 +932,7 @@ final class FabricCommandRegistrar
         int claimCount = this.claims.reload();
         this.messages.reload();
         this.settings.reload();
+        this.claims.applyRuntimeSettings(this.settings);
         this.feedback.clearRateLimits();
         MinecraftServer server = sender.server();
         // Changing the command tree while a command runs is unsafe; do it right after.

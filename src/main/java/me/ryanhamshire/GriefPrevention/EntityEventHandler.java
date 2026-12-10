@@ -178,6 +178,42 @@ public class EntityEventHandler implements Listener
         {
             handleEntityMeltPowderedSnow(event);
         }
+        // 26.4 brittle ice breaks from movement; require access trust inside claims when configured.
+        else if (GriefPrevention.instance.config_claims_protectBrittleIce
+                && CompatUtil.isMaterial(event.getBlock().getType(), "BRITTLE_ICE"))
+        {
+            Player player = null;
+            if (event.getEntity() instanceof Player)
+            {
+                player = (Player) event.getEntity();
+            }
+            else if (event.getEntity() instanceof Projectile)
+            {
+                Projectile projectile = (Projectile) event.getEntity();
+                if (projectile.getShooter() instanceof Player)
+                {
+                    player = (Player) projectile.getShooter();
+                }
+            }
+            if (player != null)
+            {
+                Supplier<String> noAccess = ProtectionHelper.checkPermission(player, event.getBlock().getLocation(), ClaimPermission.Access, event);
+                if (noAccess != null)
+                {
+                    event.setCancelled(true);
+                    GriefPrevention.sendRateLimitedErrorMessage(player, noAccess.get());
+                }
+            }
+            else
+            {
+                // Non-player movement/break: preserve claimed brittle ice.
+                Claim claim = this.dataStore.getClaimAt(event.getBlock().getLocation(), false, null);
+                if (claim != null)
+                {
+                    event.setCancelled(true);
+                }
+            }
+        }
 
         // Prevent breaking lily pads via collision with a boat.
         else if (event.getEntity() instanceof Vehicle && !CompatUtil.getPassengers(event.getEntity()).isEmpty())

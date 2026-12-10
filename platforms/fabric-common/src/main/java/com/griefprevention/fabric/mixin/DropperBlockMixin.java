@@ -14,7 +14,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(DropperBlock.class)
 abstract class DropperBlockMixin
 {
-    @Inject(method = "dispenseFrom", at = @At("HEAD"), cancellable = true)
+    // 26.4+: DropperBlock no longer overrides dispenseFrom (inherits DispenserBlock), so the
+    // DispenserBlock mixin covers it. Keep this for older versions where DropperBlock overrides.
+    @Inject(method = "dispenseFrom", at = @At("HEAD"), cancellable = true, require = 0)
     private void griefPrevention$keepDispensingInsideClaims(
             ServerLevel level,
             BlockState state,

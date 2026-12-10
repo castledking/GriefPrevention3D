@@ -46,9 +46,9 @@ class FabricAdapterSelectorTest
 
         assertNull(select(adapters, "1.21.10"));
         assertNull(select(adapters, "1.14.4"));
-        // Snapshots of the next release have not been verified and must not load.
-        assertNull(select(adapters, "26.4-alpha.26.39.a"));
-        assertNull(select(adapters, "26.4"));
+        // Snapshots of the next major release have not been verified and must not load.
+        assertNull(select(adapters, "26.5-alpha.26.1.a"));
+        assertNull(select(adapters, "26.5"));
     }
 
     @Test
@@ -75,7 +75,7 @@ class FabricAdapterSelectorTest
     void describesTheSupportedRangesForTheStartupError() throws IOException
     {
         assertEquals(
-                ">=26.1 <26.4-, 1.21.11",
+                ">=26.1 <26.5-, 1.21.11",
                 FabricAdapterSelector.describe(FabricAdapterSelector.parse(universalIndex()))
         );
     }
@@ -89,7 +89,7 @@ class FabricAdapterSelectorTest
     {
         Properties properties = new Properties();
         properties.setProperty("adapters", "mc26_1,mc1_21_11");
-        properties.setProperty("adapter.mc26_1.minecraft", ">=26.1 <26.4-");
+        properties.setProperty("adapter.mc26_1.minecraft", ">=26.1 <26.5-");
         properties.setProperty("adapter.mc26_1.entrypoint", "com.griefprevention.fabric.mc26_1.GriefPreventionFabric");
         properties.setProperty("adapter.mc26_1.mixins", "com.griefprevention.fabric.mc26_1.mixin");
         properties.setProperty("adapter.mc1_21_11.minecraft", "1.21.11");

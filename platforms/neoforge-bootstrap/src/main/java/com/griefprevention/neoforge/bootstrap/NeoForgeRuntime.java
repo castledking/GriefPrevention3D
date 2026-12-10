@@ -12,7 +12,7 @@ public final class NeoForgeRuntime
     {
     }
 
-    /** @return the running Minecraft version, such as {@code 1.21.4} or {@code 26.2} */
+    /** @return the running Minecraft version, such as {@code 1.21.4} or {@code 26.4} */
     public static String minecraftVersion()
     {
         return NeoForgeAdapters.current().minecraftVersion();

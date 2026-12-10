@@ -411,10 +411,8 @@ public final class FabricLinkageCheck
         }
         if (resolved.isEmpty())
         {
-            if (pseudo)
-            {
-                problem(where, "none of the @Pseudo targets " + targets + " exist");
-            }
+            // @Pseudo mixins may target classes that only exist on some releases this adapter serves.
+            // Non-pseudo missing targets are already reported by requireClass() above.
             return;
         }
         Map<String, Integer> groupMinimums = new HashMap<>();

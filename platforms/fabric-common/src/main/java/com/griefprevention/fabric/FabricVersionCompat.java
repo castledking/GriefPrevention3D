@@ -137,14 +137,70 @@ final class FabricVersionCompat
     /** Calls 1.21.11 introduced. Never loaded on older releases. */
     private static final class Modern
     {
+        // 1.21.11/26.1: Commands.LEVEL_GAMEMASTERS (PermissionProviderCheck). 26.4+: field removed;
+        // use PermissionCheck.Require(new Permission.HasCommandLevel(PermissionLevel.GAMEMASTERS)).
+        private static final MethodHandle GAME_MASTER_CHECK = resolveGameMasterCheck();
+
+        private static MethodHandle resolveGameMasterCheck()
+        {
+            MethodHandles.Lookup lookup = MethodHandles.publicLookup();
+            try
+            {
+                // 26.1 / 1.21.11 style
+                java.lang.reflect.Field f = Commands.class.getField("LEVEL_GAMEMASTERS");
+                Object check = f.get(null);
+                // check has check(PermissionSet) boolean
+                MethodHandle mh = lookup.findVirtual(check.getClass(), "check",
+                        MethodType.methodType(boolean.class, net.minecraft.server.permissions.PermissionSet.class));
+                return MethodHandles.insertArguments(mh, 0, check);
+            }
+            catch (Throwable ignored)
+            {
+                // fall through to 26.4 style
+            }
+            try
+            {
+                // 26.4+: build PermissionCheck.Require(HasCommandLevel(GAMEMASTERS))
+                Class<?> permLevelClass = Class.forName("net.minecraft.server.permissions.PermissionLevel");
+                @SuppressWarnings({"unchecked","rawtypes"})
+                Object gamemasters = Enum.valueOf((Class<? extends Enum>) permLevelClass.asSubclass(Enum.class), "GAMEMASTERS");
+                Class<?> hasCmdLevelClass = Class.forName("net.minecraft.server.permissions.Permission$HasCommandLevel");
+                Object hasCmdLevel = hasCmdLevelClass.getConstructor(permLevelClass).newInstance(gamemasters);
+                Class<?> permCheckClass = Class.forName("net.minecraft.server.permissions.PermissionCheck");
+                Class<?> requireClass = Class.forName("net.minecraft.server.permissions.PermissionCheck$Require");
+                Object require = requireClass.getConstructor(Class.forName("net.minecraft.server.permissions.Permission")).newInstance(hasCmdLevel);
+                MethodHandle mh = lookup.findVirtual(permCheckClass, "check",
+                        MethodType.methodType(boolean.class, net.minecraft.server.permissions.PermissionSet.class));
+                return MethodHandles.insertArguments(mh, 0, require);
+            }
+            catch (Throwable e)
+            {
+                throw new IllegalStateException("Cannot resolve game-master permission check for this Minecraft release.", e);
+            }
+        }
+
         private static boolean isGameMaster(@NotNull Player player)
         {
-            return Commands.LEVEL_GAMEMASTERS.check(player.permissions());
+            try
+            {
+                return (boolean) GAME_MASTER_CHECK.invokeExact(player.permissions());
+            }
+            catch (Throwable failure)
+            {
+                throw rethrow(failure);
+            }
         }
 
         private static boolean isGameMaster(@NotNull CommandSourceStack source)
         {
-            return Commands.LEVEL_GAMEMASTERS.check(source.permissions());
+            try
+            {
+                return (boolean) GAME_MASTER_CHECK.invokeExact(source.permissions());
+            }
+            catch (Throwable failure)
+            {
+                throw rethrow(failure);
+            }
         }
 
         private static boolean isPvpAllowed(@NotNull ServerLevel level)

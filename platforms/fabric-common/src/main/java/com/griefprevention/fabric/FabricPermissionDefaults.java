@@ -68,6 +68,7 @@ final class FabricPermissionDefaults
     static final String ADMIN_CLAIMS_LIST = "griefprevention.adminclaimslist";
     static final String CONVERT_CLAIMS = "griefprevention.adminclaims.convert";
     static final String IGNORE_CLAIMS = "griefprevention.ignoreclaims";
+    static final String AUTO_IGNORE_CLAIMS = "griefprevention.autoignoreclaims";
     static final String SEE_INACTIVITY = "griefprevention.seeinactivity";
     static final String RELOAD = "griefprevention.reload";
     static final String DONT_EXPIRE = "griefprevention.dontexpire";
@@ -112,6 +113,7 @@ final class FabricPermissionDefaults
         node(EXTEND_CLAIM_TOOLBYPASS, Default.OP);
         node(ADMIN_CLAIMS_LIST, Default.OP, ADMIN_CLAIMS);
         node(DELETE_ALL_ADMIN_CLAIMS, Default.OP, ADMIN_CLAIMS);
+        node(AUTO_IGNORE_CLAIMS, Default.OP);
         node(TRANSFER_CLAIM_FREE, Default.FALSE);
         node("griefprevention.claimpvp.free", Default.FALSE);
     }
