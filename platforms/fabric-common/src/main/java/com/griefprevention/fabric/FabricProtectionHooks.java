@@ -3,7 +3,9 @@ package com.griefprevention.fabric;
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.claims.ClaimTrustLevel;
 import com.griefprevention.messages.MessageKey;
+import com.griefprevention.protection.BlockPoint;
 import com.griefprevention.protection.BlockUseKind;
+import com.griefprevention.protection.EndPortalOpening;
 import com.griefprevention.fabric.FabricWorldProtection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -38,6 +40,7 @@ import net.minecraft.world.item.HoneycombItem;
 import net.minecraft.world.item.InkSacItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.MinecartItem;
 
 import net.minecraft.world.item.SolidBucketItem;
@@ -51,6 +54,7 @@ import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.BeehiveBlock;
 import net.minecraft.world.level.block.BellBlock;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ButtonBlock;
 import net.minecraft.world.level.block.CakeBlock;
 import net.minecraft.world.level.block.CandleCakeBlock;
@@ -60,6 +64,7 @@ import net.minecraft.world.level.block.ComparatorBlock;
 import net.minecraft.world.level.block.DaylightDetectorBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.DragonEggBlock;
+import net.minecraft.world.level.block.EndPortalFrameBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.LecternBlock;
 import net.minecraft.world.level.block.LeverBlock;
@@ -141,6 +146,10 @@ final class FabricProtectionHooks
         ItemStack stack = player.getItemInHand(hand);
         BlockState clickedState = level.getBlockState(clickedPos);
         Block clicked = clickedState.getBlock();
+        if (stack.is(Items.ENDER_EYE) && isEndPortalFrame(clickedState, false))
+        {
+            return mayFillEndPortalFrame(level, player, clickedPos) ? InteractionResult.PASS : InteractionResult.FAIL;
+        }
         boolean reshapes = reshapesWorld(stack)
                 && !isSwitchable(clicked)
                 && clickedState.getMenuProvider(level, clickedPos) == null;
@@ -292,6 +301,32 @@ final class FabricProtectionHooks
             return;
         }
         this.feedback.send(serverPlayer, FabricDenialFeedback.TextMode.WARNING, MessageKey.NO_PISTONS_OUTSIDE_CLAIMS);
+    }
+
+    /**
+     * An eye in a frame builds there, as on Paper. The eye that completes a ring also needs build
+     * trust for the nine opening blocks, which vanilla breaks and drops before filling them with portal.
+     */
+    private boolean mayFillEndPortalFrame(@NotNull Level level, @NotNull Player player, @NotNull BlockPos framePos)
+    {
+        if (!canUseClaim(level, player, framePos, ClaimTrustLevel.BUILD))
+        {
+            return false;
+        }
+        for (BlockPoint opening : EndPortalOpening.openingCompletedBy(framePos.getX(), framePos.getY(), framePos.getZ(),
+                (x, y, z) -> isEndPortalFrame(level.getBlockState(new BlockPos(x, y, z)), true)))
+        {
+            if (!canUseClaim(level, player, new BlockPos(opening.x(), opening.y(), opening.z()), ClaimTrustLevel.BUILD))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isEndPortalFrame(@NotNull BlockState state, boolean withEye)
+    {
+        return state.is(Blocks.END_PORTAL_FRAME) && state.getValue(EndPortalFrameBlock.HAS_EYE) == withEye;
     }
 
     private boolean canUseClaim(

@@ -5,7 +5,9 @@ import me.ryanhamshire.GriefPrevention.compat.CompatUtil;
 import me.ryanhamshire.GriefPrevention.ClaimPermission;
 import me.ryanhamshire.GriefPrevention.GriefPrevention;
 import me.ryanhamshire.GriefPrevention.TextMode;
+import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -27,6 +29,12 @@ public class InteractionProtectionHandler implements Listener
     /**
      * Special case to handle End portal frame interactions before the portal is created,
      * ensuring build permission checks happen prior to vanilla portal creation logic.
+     *
+     * <p>The eye that completes a ring also needs build trust for the nine opening blocks, which
+     * vanilla breaks and drops before filling them with portal. Refusing the eye here keeps vanilla
+     * from running at all. Cancelling the resulting block placement instead duplicates those blocks
+     * on servers without Paper's fix for leaked drops, such as every 26.1 and 26.2 build: the cancel
+     * puts them back but their drops stay. See {@link EndPortalOpening}.
      *
      * @param event the player interaction event
      */
@@ -64,12 +72,30 @@ public class InteractionProtectionHandler implements Listener
         if (hasEye == null || hasEye) return;
 
         Player player = event.getPlayer();
-        Supplier<String> noBuildReason = ProtectionHelper.checkPermission(player, block.getLocation(), ClaimPermission.Build, event);
-        if (noBuildReason != null)
+        if (denyBuild(event, player, block.getLocation())) return;
+
+        World world = block.getWorld();
+        Material frameType = block.getType();
+        for (BlockPoint opening : EndPortalOpening.openingCompletedBy(block.getX(), block.getY(), block.getZ(),
+                (x, y, z) -> isEyedFrame(world.getBlockAt(x, y, z), frameType)))
         {
-            event.setCancelled(true);
-            GriefPrevention.sendRateLimitedErrorMessage(player, noBuildReason.get());
+            if (denyBuild(event, player, new Location(world, opening.x(), opening.y(), opening.z()))) return;
         }
+    }
+
+    private static boolean denyBuild(@NotNull PlayerInteractEvent event, @NotNull Player player, @NotNull Location location)
+    {
+        Supplier<String> noBuildReason = ProtectionHelper.checkPermission(player, location, ClaimPermission.Build, event);
+        if (noBuildReason == null) return false;
+
+        event.setCancelled(true);
+        GriefPrevention.sendRateLimitedErrorMessage(player, noBuildReason.get());
+        return true;
+    }
+
+    private static boolean isEyedFrame(@NotNull Block block, @NotNull Material frameType)
+    {
+        return block.getType() == frameType && Boolean.TRUE.equals(BlockDataCompat.endPortalFrameHasEye(block));
     }
 
 }

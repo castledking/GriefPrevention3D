@@ -350,7 +350,8 @@ tasks {
             "me.ryanhamshire.GriefPrevention.EntityDamageHandler",
             "me.ryanhamshire.GriefPrevention.PlayerEventHandler",
             "me.ryanhamshire.GriefPrevention.PlayerEventHandler#construct",
-            "me.ryanhamshire.GriefPrevention.RestoreNatureProcessingTask#restore-nature-biome"
+            "me.ryanhamshire.GriefPrevention.RestoreNatureProcessingTask#restore-nature-biome",
+            "com.griefprevention.protection.InteractionProtectionHandler"
         )
     }
 
