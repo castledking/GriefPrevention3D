@@ -1,3 +1,4 @@
+import org.gradle.api.attributes.java.TargetJvmVersion
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 plugins {
@@ -45,6 +46,7 @@ repositories {
         }
     }
     maven("https://repo.papermc.io/repository/maven-public/")
+    maven("https://repo.faststats.dev/releases/")
     maven("https://repo.extendedclip.com/releases/")
     maven("https://jitpack.io")
     maven("https://repo.codemc.org/repository/maven-public")
@@ -118,6 +120,22 @@ configurations {
     }
 }
 
+// FastStats core/config, shaded once into the plugin and universal jars. Gson and the annotation
+// libraries stay compile/runtime-provided by the platform (Paper, Fabric and NeoForge all bundle
+// Gson), so they are excluded from this resolution.
+val faststatsRuntime by configurations.creating {
+    isCanBeConsumed = false
+    // The FastStats artifacts are compiled for Java 17 while this project targets Java 8; the
+    // shading resolution only copies their class files, it does not compile against them.
+    attributes {
+        // TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, spelled out for Gradle 9's script classpath.
+        attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 17)
+    }
+    exclude(group = "com.google.code.gson")
+    exclude(group = "org.jspecify")
+    exclude(group = "org.jetbrains")
+}
+
 dependencies {
     implementation(coreProject)
     shadedCore(project(path = ":gp3d-core", configuration = "shadowRuntimeElements"))
@@ -128,6 +146,11 @@ dependencies {
     compileOnly("me.clip:placeholderapi:2.11.6")
 
     add("compatLegacyCompileOnly", "org.bukkit:bukkit:$legacyBukkitVersion-R0.1-SNAPSHOT")
+    add("compatModernCompileOnly", "dev.faststats.metrics:core:0.33.0")
+    add("compatModernCompileOnly", "dev.faststats.metrics:config:0.33.0")
+    add("compatModernCompileOnly", "com.google.code.gson:gson:2.15.0")
+    add("faststatsRuntime", "dev.faststats.metrics:core:0.33.0")
+    add("faststatsRuntime", "dev.faststats.metrics:config:0.33.0")
     add("compatLegacyCompileOnly", "org.jetbrains:annotations:26.0.2")
 
     testImplementation("org.spigotmc:spigot-api:$minecraftVersion-R0.1-SNAPSHOT")
@@ -184,6 +207,19 @@ tasks {
         filesMatching("plugin.yml") {
             expand("project" to mapOf("version" to project.version.toString()))
         }
+
+        // FastStats token, injected at build time so forks don't report to GP3D's project:
+        // FASTSTATS_TOKEN env (CI secret), -Pfaststats.token, or the git-ignored faststats.token file.
+        val faststatsToken = providers.environmentVariable("FASTSTATS_TOKEN")
+            .orElse(providers.gradleProperty("faststats.token"))
+            .orElse(providers.fileContents(layout.projectDirectory.file("faststats.token")).asText.map { it.trim() })
+            .orElse("")
+        inputs.property("faststatsToken", faststatsToken)
+        doLast {
+            val tokenFile = destinationDir.resolve("META-INF/faststats/GriefPrevention3D.token")
+            tokenFile.parentFile.mkdirs()
+            tokenFile.writeText(faststatsToken.get())
+        }
     }
 
     jar {
@@ -191,6 +227,11 @@ tasks {
         archiveVersion.set("")
         dependsOn(coreProject.tasks.named("shadowJar"))
         from({ shadedCore.map(::zipTree) })
+        from({ faststatsRuntime.map(::zipTree) }) {
+            duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+            exclude("module-info.class")
+            exclude("META-INF/*.SF", "META-INF/*.RSA", "META-INF/*.DSA")
+        }
         from(sourceSets["compatLegacy"].output)
         from(sourceSets["compatModern"].output)
     }
@@ -374,6 +415,15 @@ sourceSets {
     named("compatModern") {
         compileClasspath += paperApi
         runtimeClasspath += paperApi
+    }
+}
+
+// The modern compat sources compile against FastStats' Java 17 artifacts (loaded reflectively at
+// runtime only), so this classpath resolves as a Java 17 consumer even though the project's
+// bytecode target is Java 8.
+configurations.named("compatModernCompileClasspath") {
+    attributes {
+        attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 17)
     }
 }
 

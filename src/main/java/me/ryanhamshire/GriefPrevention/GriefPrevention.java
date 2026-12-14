@@ -58,6 +58,7 @@ import com.griefprevention.visualization.VisualizationStyleRegistry;
 import com.griefprevention.visualization.VisualizationType;
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -69,6 +70,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -477,6 +479,7 @@ public class GriefPrevention extends JavaPlugin {
     // database configuration loaded from GriefPreventionData/database.properties (or legacy config.yml)
     private DatabaseConfig databaseConfig = DatabaseConfig.disabled();
     private MetricsHandler metricsHandler;
+    private boolean fastStatsStarted;
 
     // initializes well... everything
     public void onEnable() {
@@ -718,6 +721,8 @@ public class GriefPrevention extends JavaPlugin {
             this.getLogger().log(Level.WARNING, "Could not initialize bStats metrics.", e);
         }
 
+        this.startFastStats();
+
         displayEnabledHeader();
     }
 
@@ -727,6 +732,55 @@ public class GriefPrevention extends JavaPlugin {
             return true;
         } catch (ClassNotFoundException e) {
             return false;
+        }
+    }
+
+    // FastStats' core is compiled for Java 17, so it is only ever loaded reflectively from the
+    // modern compat layer and only on Java 17+ runtimes. Older runtimes report bStats only.
+    private void startFastStats() {
+        try {
+            if (this.metricsHandler == null || javaMajorVersion() < 17) {
+                return;
+            }
+            Class<?> type = Class.forName("com.griefprevention.compat.modern.ModernFastStats");
+            Method init = type.getMethod("init", org.bukkit.plugin.Plugin.class, Supplier.class);
+            Supplier<Map<String, String>> values = () -> this.metricsHandler == null
+                    ? Collections.<String, String>emptyMap()
+                    : this.metricsHandler.values();
+            init.invoke(null, this, values);
+            this.fastStatsStarted = true;
+        } catch (Throwable t) {
+            this.getLogger().log(Level.WARNING, "Could not initialize FastStats metrics.", t);
+        }
+    }
+
+    private void stopFastStats() {
+        if (!this.fastStatsStarted) {
+            return;
+        }
+        this.fastStatsStarted = false;
+        try {
+            Class<?> type = Class.forName("com.griefprevention.compat.modern.ModernFastStats");
+            type.getMethod("shutdown").invoke(null);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static int javaMajorVersion() {
+        String version = System.getProperty("java.version", "8");
+        String digits = version.startsWith("1.") ? version.substring(2) : version;
+        StringBuilder major = new StringBuilder();
+        for (int i = 0; i < digits.length(); i++) {
+            char c = digits.charAt(i);
+            if (!Character.isDigit(c)) {
+                break;
+            }
+            major.append(c);
+        }
+        try {
+            return major.length() == 0 ? 8 : Integer.parseInt(major.toString());
+        } catch (NumberFormatException e) {
+            return 8;
         }
     }
 
@@ -4438,6 +4492,7 @@ public class GriefPrevention extends JavaPlugin {
     }
 
     public void onDisable() {
+        this.stopFastStats();
         if (this.metricsHandler != null) {
             this.metricsHandler.shutdown();
             this.metricsHandler = null;

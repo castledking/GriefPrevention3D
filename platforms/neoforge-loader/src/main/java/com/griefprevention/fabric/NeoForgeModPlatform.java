@@ -77,6 +77,32 @@ final class NeoForgeModPlatform implements ModPlatform
     }
 
     @Override
+    public @Nullable String loaderVersion()
+    {
+        ModList modList = ModList.get();
+        if (modList == null)
+        {
+            return null;
+        }
+        return modList.getModContainerById("neoforge")
+                .map(container -> container.getModInfo().getVersion().toString())
+                .orElse(null);
+    }
+
+    @Override
+    public @Nullable String modVersion()
+    {
+        ModList modList = ModList.get();
+        if (modList == null)
+        {
+            return null;
+        }
+        return modList.getModContainerById(ModPlatform.MOD_ID)
+                .map(container -> container.getModInfo().getVersion().toString())
+                .orElse(null);
+    }
+
+    @Override
     public boolean isBefore1_21_11()
     {
         // The 1.21.10 adapter, remapped from 1.21.11's, serves 1.21.3 through 1.21.10; there

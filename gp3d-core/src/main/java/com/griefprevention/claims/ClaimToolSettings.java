@@ -103,6 +103,15 @@ public final class ClaimToolSettings
     }
 
     /**
+     * The per-world claim modes from config, keyed by world name. Worlds that are not listed
+     * allow claims; {@link #claimsEnabled(String)} is the check the adapters run per world.
+     */
+    public @NotNull Map<String, ClaimWorldMode> worldModes()
+    {
+        return this.worldModes;
+    }
+
+    /**
      * Whether players may create or edit claims in a world. Unlisted worlds allow it, as they do
      * for explosion protection.
      */

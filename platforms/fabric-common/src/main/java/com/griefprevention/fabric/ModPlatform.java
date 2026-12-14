@@ -126,6 +126,18 @@ public interface ModPlatform
 
     @Nullable String minecraftVersion();
 
+    /** The loader's own version (Fabric Loader or NeoForge), for usage reporting. */
+    default @Nullable String loaderVersion()
+    {
+        return null;
+    }
+
+    /** This mod's version as the loader sees it, for usage reporting. */
+    default @Nullable String modVersion()
+    {
+        return null;
+    }
+
     boolean isBefore1_21_11();
 
     @NotNull String mapIntermediaryMethod(

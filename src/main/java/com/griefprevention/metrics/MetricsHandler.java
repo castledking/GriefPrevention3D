@@ -8,7 +8,7 @@ import me.ryanhamshire.GriefPrevention.ClaimsMode;
 import me.ryanhamshire.GriefPrevention.DatabaseDataStore;
 import me.ryanhamshire.GriefPrevention.GriefPrevention;
 
-/** Reports server-wide GP3D settings as bStats custom charts. */
+/** Reports server-wide GP3D settings as bStats custom charts and keeps the snapshot FastStats reads. */
 public final class MetricsHandler {
     private static final int PLUGIN_ID = 36062;
 
@@ -28,6 +28,11 @@ public final class MetricsHandler {
 
     public void refresh() {
         this.values = collect(this.plugin);
+    }
+
+    /** The most recently collected chart values, shared with FastStats metric suppliers. */
+    public Map<String, String> values() {
+        return this.values;
     }
 
     public void shutdown() {

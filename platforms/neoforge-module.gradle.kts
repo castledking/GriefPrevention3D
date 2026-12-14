@@ -24,6 +24,7 @@ version = rootProject.version
 repositories {
     mavenCentral()
     maven("https://maven.neoforged.net/releases/")
+    maven("https://repo.faststats.dev/releases/")
     maven("https://api.modrinth.com/maven")
 }
 
@@ -117,6 +118,19 @@ tasks.named<ProcessResources>("processResources") {
             "mixinsBlock" to "[[mixins]]\nconfig=\"$standaloneMixinConfig\""
         )
     }
+
+    // FastStats token, injected at build time (CI secret FASTSTATS_TOKEN, -Pfaststats.token, or
+    // the git-ignored faststats.token file in the root project). Empty means FastStats is disabled.
+    val faststatsToken = providers.environmentVariable("FASTSTATS_TOKEN")
+        .orElse(providers.gradleProperty("faststats.token"))
+        .orElse(providers.fileContents(rootProject.layout.projectDirectory.file("faststats.token")).asText.map { it.trim() })
+        .orElse("")
+    inputs.property("faststatsToken", faststatsToken)
+    doLast {
+        val tokenFile = destinationDir.resolve("META-INF/faststats/griefprevention3d.token")
+        tokenFile.parentFile.mkdirs()
+        tokenFile.writeText(faststatsToken.get())
+    }
 }
 
 tasks.withType<JavaCompile>().configureEach {
@@ -127,6 +141,14 @@ tasks.withType<JavaCompile>().configureEach {
 val bukkitDescriptor = rootProject.file("src/main/resources/plugin.yml")
 
 dependencies {
+    // FastStats core is compile-only here; the universal jar shades it once (see the root build).
+    // Standalone adapter jars therefore start without metrics instead of bundling a second copy.
+    // Gson is excluded: NeoForge pins its own Gson version, which the core's stable JsonObject
+    // usage is compatible with.
+    add("compileOnly", "dev.faststats.metrics:core:0.33.0") { exclude(group = "com.google.code.gson") }
+    add("compileOnly", "dev.faststats.metrics:config:0.33.0") { exclude(group = "com.google.code.gson") }
+    add("testImplementation", "dev.faststats.metrics:core:0.33.0") { exclude(group = "com.google.code.gson") }
+    add("testImplementation", "dev.faststats.metrics:config:0.33.0") { exclude(group = "com.google.code.gson") }
     "testImplementation"("org.yaml:snakeyaml:2.6")
 }
 

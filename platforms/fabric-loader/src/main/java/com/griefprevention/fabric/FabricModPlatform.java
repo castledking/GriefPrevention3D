@@ -74,6 +74,25 @@ final class FabricModPlatform implements ModPlatform
     }
 
     @Override
+    public @Nullable String loaderVersion()
+    {
+        String loaderId = isModLoaded("quilt_loader") ? "quilt_loader" : "fabricloader";
+        return FabricLoader.getInstance().getModContainer(loaderId)
+                .map(ModContainer::getMetadata)
+                .map(metadata -> metadata.getVersion().getFriendlyString())
+                .orElse(null);
+    }
+
+    @Override
+    public @Nullable String modVersion()
+    {
+        return FabricLoader.getInstance().getModContainer(ModPlatform.MOD_ID)
+                .map(ModContainer::getMetadata)
+                .map(metadata -> metadata.getVersion().getFriendlyString())
+                .orElse(null);
+    }
+
+    @Override
     public boolean isBefore1_21_11()
     {
         Version version = FabricLoader.getInstance().getModContainer("minecraft")

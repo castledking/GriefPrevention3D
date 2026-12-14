@@ -95,6 +95,9 @@ redhat-java.vsix
 # Release work
 wiki/
 
+# FastStats build-time token for local builds (CI uses the FASTSTATS_TOKEN secret)
+faststats.token
+
 # Untrack legacy compat work
 .gradle/
 build/

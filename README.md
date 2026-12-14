@@ -201,4 +201,4 @@ Newer major versions of GriefPrevention are developed on the `master` branch. Th
 
 ---
 
-[GriefPrevention3D bStats](https://bstats.org/plugin/bukkit/GriefPrevention3D/36062) · [Metrics and opt-out](https://github.com/castledking/GriefPrevention3D/wiki/Metrics)
+[GriefPrevention3D on FastStats](https://faststats.dev/project/griefprevention3d) · [GriefPrevention3D on bStats](https://bstats.org/plugin/bukkit/GriefPrevention3D/36062) · [Metrics and opt-out](https://github.com/castledking/GriefPrevention3D/wiki/Metrics)

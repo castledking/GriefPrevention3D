@@ -37,6 +37,16 @@ public final class GriefPreventionModRuntime
         FabricMessages messages = new FabricMessages(dataFolder, logger);
         FabricSettings settings = new FabricSettings(dataFolder, logger);
         claims.applyRuntimeSettings(settings);
+        try
+        {
+            FabricFastStats.start(platform, settings, logger);
+        }
+        catch (Throwable throwable)
+        {
+            // Metrics must never stop the mod from loading (e.g. in standalone adapter jars
+            // built without the shaded FastStats classes).
+            logger.warn("Could not start FastStats metrics; continuing without them.", throwable);
+        }
         FabricDenialFeedback feedback = new FabricDenialFeedback(claims, messages);
         feedback.register();
         new FabricChatEducator(messages, settings, claims, logger).register();
