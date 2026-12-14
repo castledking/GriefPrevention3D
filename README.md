@@ -201,4 +201,4 @@ Newer major versions of GriefPrevention are developed on the `master` branch. Th
 
 ---
 
-[![Weird flex but ok](https://bstats.org/signatures/bukkit/GriefPrevention-legacy.svg)](https://bstats.org/plugin/bukkit/GriefPrevention-legacy)
+[GriefPrevention3D bStats](https://bstats.org/plugin/bukkit/GriefPrevention3D/36062) · [Metrics and opt-out](https://github.com/castledking/GriefPrevention3D/wiki/Metrics)

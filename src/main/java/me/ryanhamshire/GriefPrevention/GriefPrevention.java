@@ -48,6 +48,7 @@ import com.griefprevention.geometry.OrthogonalDirection;
 import com.griefprevention.geometry.OrthogonalEdge2i;
 import com.griefprevention.geometry.OrthogonalPoint2i;
 import com.griefprevention.geometry.OrthogonalPolygon;
+import com.griefprevention.metrics.MetricsHandler;
 import com.griefprevention.platform.PlatformDetection;
 import com.griefprevention.platform.knockback.KnockbackProtectionListener;
 import com.griefprevention.protection.InteractionProtectionHandler;
@@ -475,6 +476,7 @@ public class GriefPrevention extends JavaPlugin {
 
     // database configuration loaded from GriefPreventionData/database.properties (or legacy config.yml)
     private DatabaseConfig databaseConfig = DatabaseConfig.disabled();
+    private MetricsHandler metricsHandler;
 
     // initializes well... everything
     public void onEnable() {
@@ -709,6 +711,12 @@ public class GriefPrevention extends JavaPlugin {
         }
 
         setUpCommands();
+
+        try {
+            this.metricsHandler = new MetricsHandler(this);
+        } catch (RuntimeException | LinkageError e) {
+            this.getLogger().log(Level.WARNING, "Could not initialize bStats metrics.", e);
+        }
 
         displayEnabledHeader();
     }
@@ -3702,6 +3710,9 @@ public class GriefPrevention extends JavaPlugin {
             return true;
         } else if (cmd.getName().equalsIgnoreCase("gpreload")) {
             this.loadConfig();
+            if (this.metricsHandler != null) {
+                this.metricsHandler.refresh();
+            }
             this.dataStore.loadMessages();
             this.reloadCommandAliases();
             playerEventHandler.reload();
@@ -4427,6 +4438,10 @@ public class GriefPrevention extends JavaPlugin {
     }
 
     public void onDisable() {
+        if (this.metricsHandler != null) {
+            this.metricsHandler.shutdown();
+            this.metricsHandler = null;
+        }
         if (this.dataStore != null) {
             // save data for any online players
             @SuppressWarnings("unchecked")
@@ -6694,6 +6709,9 @@ public class GriefPrevention extends JavaPlugin {
 
         FileConfiguration config = YamlConfiguration.loadConfiguration(new File(DataStore.configFilePath));
         config.set("GriefPrevention.VisualizationGlow", this.config_visualizationGlow);
+        if (this.metricsHandler != null) {
+            this.metricsHandler.refresh();
+        }
         try {
             config.save(DataStore.configFilePath);
         } catch (IOException exception) {
