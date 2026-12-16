@@ -1,5 +1,6 @@
 package me.ryanhamshire.GriefPrevention;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -19,6 +20,10 @@ import org.bukkit.plugin.PluginManager;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
 
 @SuppressWarnings("null")
 class AdminSubdivisionTest {
@@ -107,6 +112,31 @@ class AdminSubdivisionTest {
         claim.setAdminSubdivision(true);
 
         assertFalse(claim.isAdminSubdivision());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ClaimPermission.class, names = {"Access", "Container", "Build", "Manage"})
+    void onlyParentManagersCanToggleSubdivisionInheritance(ClaimPermission trust) {
+        Claim parent = claim(11L, OWNER_ID, 0, 0, 20, 20);
+        Claim child = subdivision(parent, 12L, 4, 4, 8, 8);
+        parent.setPermission(STAFF_ID.toString(), trust);
+        Player actor = player(STAFF_ID);
+        GriefPrevention plugin = GriefPrevention.instance;
+        Location location = new Location(null, 5, 64, 5);
+        when(actor.getLocation()).thenReturn(location);
+        when(plugin.dataStore.getClaimAt(location, true, null)).thenReturn(child);
+        String[] args = {};
+        when(plugin.handleRestrictSubclaimCommand(actor, args)).thenCallRealMethod();
+
+        try (MockedStatic<GriefPrevention> messages = Mockito.mockStatic(GriefPrevention.class)) {
+            for (boolean restricted : new boolean[]{false, true}) {
+                child.setSubclaimRestrictions(restricted);
+                plugin.handleRestrictSubclaimCommand(actor, args);
+                assertEquals(
+                        trust == ClaimPermission.Manage ? !restricted : restricted, child.getSubclaimRestrictions());
+            }
+        }
+        Mockito.verify(plugin.dataStore, Mockito.times(trust == ClaimPermission.Manage ? 2 : 0)).saveClaim(child);
     }
 
     private static Player player(UUID id) {

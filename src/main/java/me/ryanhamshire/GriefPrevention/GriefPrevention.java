@@ -5763,7 +5763,12 @@ public class GriefPrevention extends JavaPlugin {
             return true;
         }
 
-        // Original logic for subdivisions
+        // Check the parent so its managers can restore inheritance even after it is disabled.
+        if (!claim.isAdminSubdivision() && claim.parent.checkPermission(player, ClaimPermission.Manage, null) != null) {
+            GriefPrevention.sendMessage(player, TextMode.Err, Messages.NoManageTrust, claim.parent.getOwnerName());
+            return true;
+        }
+
         if (claim.getSubclaimRestrictions()) {
             claim.setSubclaimRestrictions(false);
             GriefPrevention.sendMessage(player, TextMode.Success, Messages.SubclaimUnrestricted);
