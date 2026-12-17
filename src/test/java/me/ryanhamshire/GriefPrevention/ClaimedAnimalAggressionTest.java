@@ -18,6 +18,7 @@ import org.bukkit.Location;
 import org.bukkit.Server;
 import org.bukkit.World;
 import org.bukkit.entity.Cow;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.PolarBear;
@@ -54,6 +55,26 @@ class ClaimedAnimalAggressionTest {
     static void afterAll() {
         GriefPrevention.instance = null;
         ServerMocks.unsetBukkitServer();
+    }
+
+    @Test
+    void sulfurCubeExplosionChecksTheAnimalRatherThanTheCubeLocation() {
+        Fixture fixture = new Fixture(false);
+        Entity cube = mock(Entity.class);
+        EntityType type = mock(EntityType.class); // The test API predates 26.2.
+        when(type.name()).thenReturn("SULFUR_CUBE");
+        when(cube.getType()).thenReturn(type);
+        EntityDamageByEntityEvent event = damage(cube, fixture.cow);
+        when(event.getCause()).thenReturn(EntityDamageEvent.DamageCause.ENTITY_EXPLOSION);
+        fixture.handler.onEntityDamage(event);
+        verify(event).setCancelled(true);
+
+        Location wilderness = new Location(fixture.cow.getWorld(), 100, 64, 100);
+        when(fixture.cow.getLocation()).thenReturn(wilderness);
+        EntityDamageByEntityEvent outside = damage(cube, fixture.cow);
+        when(outside.getCause()).thenReturn(EntityDamageEvent.DamageCause.ENTITY_EXPLOSION);
+        fixture.handler.onEntityDamage(outside);
+        verify(outside, never()).setCancelled(true);
     }
 
     @Test
@@ -197,7 +218,7 @@ class ClaimedAnimalAggressionTest {
 
             DataStore dataStore = mock(DataStore.class);
             when(dataStore.getPlayerData(OWNER_ID)).thenReturn(new PlayerData());
-            when(dataStore.getClaimAt(any(Location.class), eq(false), any())).thenReturn(claim);
+            when(dataStore.getClaimAt(eq(claimed), eq(false), any())).thenReturn(claim);
 
             this.handler = new EntityDamageHandler(dataStore, plugin);
         }

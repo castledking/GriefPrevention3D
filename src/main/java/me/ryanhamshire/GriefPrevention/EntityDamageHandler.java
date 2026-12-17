@@ -911,6 +911,8 @@ public class EntityDamageHandler implements Listener {
         // if not a player, explosive, or ranged/area of effect attack, allow
         if (attacker == null
                 && damageSourceType != EntityType.CREEPER
+                && !(event.cause() == EntityDamageEvent.DamageCause.ENTITY_EXPLOSION
+                        && isNamedEntityType(damageSourceType, "SULFUR_CUBE"))
                 && damageSourceType != EntityType.WITHER
                 && !isEndCrystal(damageSourceType)
                 && !isNamedEntityType(damageSourceType, "AREA_EFFECT_CLOUD")
@@ -1164,7 +1166,7 @@ public class EntityDamageHandler implements Listener {
 
         // if not a player and not an explosion, always allow
         if (attacker == null && damageSourceType != EntityType.CREEPER && damageSourceType != EntityType.WITHER
-                && !isNamedEntityType(damageSourceType, "TNT", "PRIMED_TNT")) {
+                && !isNamedEntityType(damageSourceType, "TNT", "PRIMED_TNT", "SULFUR_CUBE")) {
             return;
         }
 

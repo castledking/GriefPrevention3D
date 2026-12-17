@@ -2,6 +2,8 @@ package me.ryanhamshire.GriefPrevention;
 
 import org.bukkit.World;
 import org.bukkit.Location;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Vehicle;
 import org.bukkit.event.vehicle.VehicleDamageEvent;
@@ -28,6 +30,26 @@ class VehicleDamageTrustTest {
     @AfterEach
     void clearPlugin() {
         GriefPrevention.instance = null;
+    }
+
+    @Test
+    void sulfurCubesCannotDestroyClaimedVehicles() {
+        Fixture fixture = new Fixture(false);
+        Entity cube = mock(Entity.class);
+        EntityType type = mock(EntityType.class);
+        when(type.name()).thenReturn("SULFUR_CUBE");
+        when(cube.getType()).thenReturn(type);
+        when(fixture.event.getAttacker()).thenReturn(cube);
+        fixture.handler.onVehicleDamage(fixture.event);
+        verify(fixture.event).setCancelled(true);
+    }
+
+    @Test
+    void environmentalDamageStillDestroysClaimedVehicles() {
+        Fixture fixture = new Fixture(false);
+        when(fixture.event.getAttacker()).thenReturn(null);
+        fixture.handler.onVehicleDamage(fixture.event);
+        verify(fixture.event, never()).setCancelled(true);
     }
 
     @Test
