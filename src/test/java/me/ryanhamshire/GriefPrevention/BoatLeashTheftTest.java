@@ -14,10 +14,17 @@ import java.util.UUID;
 import java.util.logging.Logger;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.event.player.PlayerUnleashEntityEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.World;
 import org.bukkit.entity.Boat;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Sheep;
 import org.bukkit.event.entity.PlayerLeashEntityEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.junit.jupiter.api.AfterAll;
@@ -75,6 +82,42 @@ class BoatLeashTheftTest {
         verify(fixture.event, never()).setCancelled(true);
     }
 
+    @Test
+    void normalLeadRemovalRequiresContainerTrust() {
+        Fixture fixture = new Fixture(true, false);
+        PlayerUnleashEntityEvent event = mock(PlayerUnleashEntityEvent.class);
+        Player player = fixture.event.getPlayer();
+        Boat boat = (Boat) fixture.event.getEntity();
+        when(event.getPlayer()).thenReturn(player);
+        when(event.getEntity()).thenReturn(boat);
+        fixture.handler.onPlayerUnleashEntity(event);
+        verify(event).setCancelled(true);
+    }
+
+    @Test
+    void shearsCannotCutAClaimedBoatLeadWithoutTrust() {
+        verify(new Fixture(true, false).useShears()).setCancelled(true);
+    }
+
+    @Test
+    void shearsRespectContainerTrustAndTheftSettings() {
+        verify(new Fixture(true, true).useShears(), never()).setCancelled(true);
+        verify(new Fixture(false, false).useShears(), never()).setCancelled(true);
+    }
+
+    @Test
+    void anUntrustedPlayerCannotShearAClaimedSheep() {
+        Fixture fixture = new Fixture(true, false);
+        Sheep sheep = mock(Sheep.class);
+        Boat boat = (Boat) fixture.event.getEntity();
+        World world = boat.getWorld();
+        Location location = boat.getLocation();
+        when(sheep.getWorld()).thenReturn(world);
+        when(sheep.getLocation()).thenReturn(location);
+        when(sheep.getType()).thenReturn(EntityType.SHEEP);
+        verify(fixture.useShears(sheep)).setCancelled(true);
+    }
+
     private static final class Fixture {
         private final PlayerLeashEntityEvent event = mock(PlayerLeashEntityEvent.class);
         private final PlayerEventHandler handler;
@@ -111,10 +154,30 @@ class BoatLeashTheftTest {
             when(claim.checkPermission(eq(player), eq(ClaimPermission.Container), any()))
                     .thenReturn(trusted ? null : () -> "no container trust here");
 
+            when(claim.checkPermission(eq(player), eq(ClaimPermission.Container), any(), any()))
+                    .thenReturn(trusted ? null : () -> "no container trust here");
+
             when(this.event.getPlayer()).thenReturn(player);
             when(this.event.getEntity()).thenReturn(boat);
 
             this.handler = new PlayerEventHandler(dataStore, plugin);
+        }
+
+        PlayerInteractEntityEvent useShears() {
+            return useShears(event.getEntity());
+        }
+
+        PlayerInteractEntityEvent useShears(Entity target) {
+            Player player = event.getPlayer();
+            PlayerInteractEntityEvent use = mock(PlayerInteractEntityEvent.class);
+            when(use.getPlayer()).thenReturn(player);
+            when(use.getRightClicked()).thenReturn(target);
+            when(use.getHand()).thenReturn(EquipmentSlot.OFF_HAND);
+            ItemStack shears = mock(ItemStack.class);
+            when(shears.getType()).thenReturn(Material.SHEARS);
+            when(GriefPrevention.instance.getItemInHand(player, EquipmentSlot.OFF_HAND)).thenReturn(shears);
+            handler.onPlayerInteractEntity(use);
+            return use;
         }
 
         /** Boats became one entity type per wood in 1.21.2; any of them will do. */

@@ -87,6 +87,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.entity.AbstractHorse;
 import org.bukkit.entity.Animals;
+import org.bukkit.entity.Boat;
 import org.bukkit.entity.CopperGolem;
 import org.bukkit.entity.Creature;
 import org.bukkit.entity.Donkey;
@@ -94,6 +95,7 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Fish;
 import org.bukkit.entity.Hanging;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Llama;
 import org.bukkit.entity.Mule;
 import org.bukkit.entity.Player;
@@ -1546,7 +1548,7 @@ public class PlayerEventHandler implements Listener {
         Entity entity = event.getEntity();
 
         // Only handle boats; leashing them is theft protection, like leashing claimed creatures.
-        if (!instance.config_claims_preventTheft || !entity.getType().name().contains("BOAT")) {
+        if (!instance.config_claims_preventTheft || !(entity instanceof Boat)) {
             return;
         }
 
@@ -1774,11 +1776,13 @@ public class PlayerEventHandler implements Listener {
 
         ItemStack itemInHand = instance.getItemInHand(player, CompatUtil.getInteractEntityEventHand(event));
 
-        // if preventing theft, prevent leashing claimed creatures and boats
+        // Shears can cut leads without a cancellable PlayerUnleashEntityEvent.
+        // Check the clicked entity before vanilla detaches its leads.
         if (
             instance.config_claims_preventTheft &&
-            CompatUtil.isLead(itemInHand.getType()) &&
-            (entity.getType().name().contains("BOAT") || entity instanceof Creature)
+            (CompatUtil.isLead(itemInHand.getType()) || itemInHand.getType() == Material.SHEARS) &&
+            (entity instanceof Boat || entity instanceof Creature ||
+                (entity instanceof LivingEntity && ((LivingEntity) entity).isLeashed()))
         ) {
             Claim claim = this.dataStore.getClaimAt(entity.getLocation(), false, playerData.lastClaim);
             if (claim != null) {
