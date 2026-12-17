@@ -309,6 +309,10 @@ public class GriefPrevention extends JavaPlugin {
     public boolean config_pvp_punishLogout; // whether to kill players who log out during PvP combat
     public int config_pvp_combatTimeoutSeconds; // how long combat is considered to continue after the most recent
     // damage
+    boolean combatBorderEnabled;
+    boolean combatBorderTeleports;
+    boolean combatBorderGlass;
+    double combatBorderPush;
     public boolean config_pvp_allowCombatItemDrop; // whether a player can drop items during combat to hide them
     public boolean config_pvp_allowContainerAccess; // whether players may access claimed containers during PvP combat
     public boolean config_pvp_allowRespawnAnchor; // whether players may use respawn anchors during PvP combat
@@ -594,6 +598,7 @@ public class GriefPrevention extends JavaPlugin {
         // player events
         playerEventHandler = new PlayerEventHandler(this.dataStore, this);
         pluginManager.registerEvents(playerEventHandler, this);
+        pluginManager.registerEvents(new CombatBorder(this), this);
 
         // /scrollresize sessions intercept scrolling and claim tool clicks while active
         scrollResizeHandler = new ScrollResizeHandler(this, this.dataStore);
@@ -1329,6 +1334,10 @@ public class GriefPrevention extends JavaPlugin {
 
         this.config_pvp_protectFreshSpawns = config.getBoolean("GriefPrevention.PvP.ProtectFreshSpawns", true);
         this.config_pvp_punishLogout = config.getBoolean("GriefPrevention.PvP.PunishLogout", true);
+        this.combatBorderEnabled = config.getBoolean("GriefPrevention.PvP.AntiBorderHopping.Enabled", false);
+        this.combatBorderTeleports = config.getBoolean("GriefPrevention.PvP.AntiBorderHopping.BlockTeleports", true);
+        this.combatBorderGlass = config.getBoolean("GriefPrevention.PvP.AntiBorderHopping.ShowBarrier", true);
+        this.combatBorderPush = Math.max(0, Math.min(4, config.getDouble("GriefPrevention.PvP.AntiBorderHopping.PushBackForce", 0.6)));
         this.config_pvp_combatTimeoutSeconds = config.getInt("GriefPrevention.PvP.CombatTimeoutSeconds", 15);
         this.config_pvp_allowCombatItemDrop = config.getBoolean("GriefPrevention.PvP.AllowCombatItemDrop", false);
         this.config_pvp_allowContainerAccess = config.getBoolean("GriefPrevention.PvP.AllowContainerAccess", false);
@@ -1707,6 +1716,10 @@ public class GriefPrevention extends JavaPlugin {
         }
         outConfig.set("GriefPrevention.PvP.ProtectFreshSpawns", this.config_pvp_protectFreshSpawns);
         outConfig.set("GriefPrevention.PvP.PunishLogout", this.config_pvp_punishLogout);
+        outConfig.set("GriefPrevention.PvP.AntiBorderHopping.Enabled", this.combatBorderEnabled);
+        outConfig.set("GriefPrevention.PvP.AntiBorderHopping.BlockTeleports", this.combatBorderTeleports);
+        outConfig.set("GriefPrevention.PvP.AntiBorderHopping.ShowBarrier", this.combatBorderGlass);
+        outConfig.set("GriefPrevention.PvP.AntiBorderHopping.PushBackForce", this.combatBorderPush);
         outConfig.set("GriefPrevention.PvP.CombatTimeoutSeconds", this.config_pvp_combatTimeoutSeconds);
         outConfig.set("GriefPrevention.PvP.AllowCombatItemDrop", this.config_pvp_allowCombatItemDrop);
         outConfig.set("GriefPrevention.PvP.AllowContainerAccess", this.config_pvp_allowContainerAccess);

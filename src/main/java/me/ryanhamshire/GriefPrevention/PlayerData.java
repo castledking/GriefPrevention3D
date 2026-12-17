@@ -173,6 +173,7 @@ public boolean isIgnoringClaims()
 
     //pvp
     public long lastPvpTimestamp = 0;
+    long nextCombatBorderFeedback;
     public String lastPvpPlayer = "";
 
     //safety confirmation for deleting multi-subdivision claims

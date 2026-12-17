@@ -1,6 +1,7 @@
 package com.griefprevention.fabric.mixin;
 
 import com.griefprevention.fabric.FabricScrollResize;
+import com.griefprevention.fabric.FabricCombatBorder;
 import com.griefprevention.fabric.FabricBlockPlaceClimbProtection;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
@@ -26,7 +27,8 @@ abstract class ServerGamePacketListenerImplMixin
     @Inject(method = "handleMovePlayer", at = @At("HEAD"), cancellable = true)
     private void griefPrevention$denyRejectedBlockSteps(ServerboundMovePlayerPacket packet, CallbackInfo callback)
     {
-        if (FabricBlockPlaceClimbProtection.beforeMove(player,
+        if (FabricCombatBorder.beforeMove(player, packet.getX(player.getX()), packet.getY(player.getY()), packet.getZ(player.getZ()))
+                || FabricBlockPlaceClimbProtection.beforeMove(player,
                 packet.getX(player.getX()), packet.getY(player.getY()), packet.getZ(player.getZ()),
                 packet.getYRot(player.getYRot()), packet.getXRot(player.getXRot())))
         {

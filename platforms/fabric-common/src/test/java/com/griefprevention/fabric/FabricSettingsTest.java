@@ -22,6 +22,44 @@ class FabricSettingsTest
     Path dataFolder;
 
     @Test
+    void combatBordersAreOptInAndReloadable() throws Exception
+    {
+        FabricDataFolder.ensureDefaults(dataFolder, LOGGER);
+        FabricSettings settings = new FabricSettings(dataFolder, LOGGER);
+        assertFalse(settings.combatBorder.enabled);
+        assertTrue(settings.combatBorder.blockTeleports);
+        assertTrue(settings.combatBorder.showBarrier);
+        assertEquals(15000L, settings.combatBorder.timeoutMillis);
+        assertEquals(0.6, settings.combatBorder.pushBackForce);
+
+        Path config = dataFolder.resolve("config.yml");
+        String enabled = """
+                GriefPrevention:
+                  PvP:
+                    CombatTimeoutSeconds: 20
+                    AntiBorderHopping:
+                      Enabled: true
+                      BlockTeleports: false
+                      ShowBarrier: false
+                      PushBackForce: 0
+                """;
+        Files.writeString(config, enabled);
+        settings.reload();
+        assertTrue(settings.combatBorder.enabled);
+        assertEquals(20000L, settings.combatBorder.timeoutMillis);
+        assertFalse(settings.combatBorder.blockTeleports);
+        assertFalse(settings.combatBorder.showBarrier);
+        assertEquals(0.0, settings.combatBorder.pushBackForce);
+
+        Files.writeString(config, enabled.replace("Seconds: 20", "Seconds: 0"));
+        settings.reload();
+        assertFalse(settings.combatBorder.enabled);
+        Files.writeString(config, enabled.replace("Force: 0", "Force: invalid"));
+        settings.reload();
+        assertFalse(settings.combatBorder.enabled);
+    }
+
+    @Test
     void blockPlaceClimbingProtectionIsOptInAndReloadable() throws Exception
     {
         FabricDataFolder.ensureDefaults(this.dataFolder, LOGGER);

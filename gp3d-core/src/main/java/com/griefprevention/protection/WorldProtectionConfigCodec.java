@@ -171,6 +171,22 @@ public final class WorldProtectionConfigCodec
         return bool(values.get(key), fallback, section + "." + key);
     }
 
+    public synchronized CombatBorderSettings decodeCombatBorder(String input) throws WorldProtectionConfigException {
+        Object loaded = load(input);
+        if (loaded == null) return CombatBorderSettings.OFF;
+        Map<String, Object> root = optionalMap(stringMap(loaded, "config root").get(ROOT), ROOT);
+        Map<String, Object> pvp = optionalMap(root.get(PVP), PVP);
+        Map<String, Object> border = optionalMap(pvp.get("AntiBorderHopping"), "PvP.AntiBorderHopping");
+        Object timeout = pvp.getOrDefault("CombatTimeoutSeconds", 15);
+        Object force = border.getOrDefault("PushBackForce", 0.6);
+        if (!(timeout instanceof Integer) || !(force instanceof Number) || !Double.isFinite(((Number) force).doubleValue())) {
+            throw new WorldProtectionConfigException("Expected integer CombatTimeoutSeconds and numeric PushBackForce");
+        }
+        return new CombatBorderSettings(bool(border.get("Enabled"), false, "AntiBorderHopping.Enabled"),
+                (Integer) timeout, bool(border.get("BlockTeleports"), true, "AntiBorderHopping.BlockTeleports"),
+                bool(border.get("ShowBarrier"), true, "AntiBorderHopping.ShowBarrier"), ((Number) force).doubleValue());
+    }
+
     private @Nullable Object load(@NotNull String input) throws WorldProtectionConfigException
     {
         try

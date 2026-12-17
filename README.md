@@ -18,6 +18,27 @@ Stop _responding_ to grief and prevent it instead. GriefPrevention stops grief b
 
 ---
 
+## Combat borders (Bukkit, Fabric and NeoForge)
+
+To stop combat-tagged players from retreating into PvP-safe claims, set `AntiBorderHopping.Enabled` to `true` in the existing PvP section of `config.yml`. On existing Fabric and NeoForge installations, add the missing keys under the existing `GriefPrevention.PvP` section. The defaults are shown below.
+
+```yaml
+GriefPrevention:
+  PvP:
+    CombatTimeoutSeconds: 15
+    AntiBorderHopping:
+      Enabled: false
+      BlockTeleports: true
+      ShowBarrier: true
+      PushBackForce: 0.6
+```
+
+Keep GP3D's combat timeout above zero. Both combatants use that timer, even when entering their own claims. On Fabric and NeoForge, successful PvP hits start or refresh the timer and death or disconnect clears it. The border follows existing PvP protection settings and 3D subdivision heights. Players already in a protected area can move around or leave.
+
+- `BlockTeleports` blocks player teleports into safe claims, including pearls and command teleports.
+- `ShowBarrier` briefly shows red glass to the blocked player at the point of contact. It never places real blocks.
+- `PushBackForce` controls horizontal knockback from 0 to 4. Set it to 0 to block entry without knockback.
+
 ## Key Features
 
 - **3D Subdivisions**

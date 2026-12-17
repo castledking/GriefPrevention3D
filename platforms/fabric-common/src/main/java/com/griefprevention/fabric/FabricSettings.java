@@ -7,6 +7,7 @@ import com.griefprevention.claims.ClaimToolConfigException;
 import com.griefprevention.claims.ClaimToolSettings;
 import com.griefprevention.claims.ClaimTransferSettings;
 import com.griefprevention.protection.BlockUseSettings;
+import com.griefprevention.protection.CombatBorderSettings;
 import com.griefprevention.protection.EnderPearlSettings;
 import com.griefprevention.protection.WorldProtectionConfigCodec;
 import com.griefprevention.protection.WorldProtectionConfigException;
@@ -59,6 +60,7 @@ final class FabricSettings
     boolean requireIgnoreClaimsInAdminClaims() { return requireIgnoreClaimsInAdminClaims; }
     boolean autoIgnoreClaimsEnabled() { return autoIgnoreClaimsEnabled; }
     boolean protectBrittleIce() { return protectBrittleIce; }
+    volatile CombatBorderSettings combatBorder = CombatBorderSettings.OFF;
     private volatile boolean protectFreshSpawns = true;
     private volatile boolean lockDeathDropsPvp;
     private volatile boolean lockDeathDropsNonPvp = true;
@@ -245,6 +247,12 @@ final class FabricSettings
         this.requireIgnoreClaimsInAdminClaims = protectionSwitch(contents, "", "RequireIgnoreClaimsInAdminClaims", false);
         this.autoIgnoreClaimsEnabled = protectionSwitch(contents, "", "AutoIgnoreClaims", false);
         this.preventCushionMount = protectionSwitch(contents, "Claims", "PreventCushionMount", false);
+        try {
+            this.combatBorder = worldCodec.decodeCombatBorder(contents);
+        } catch (WorldProtectionConfigException exception) {
+            this.combatBorder = CombatBorderSettings.OFF;
+            this.logger.error("Invalid combat border settings, disabling anti-border hopping", exception);
+        }
         this.protectFreshSpawns = protectionSwitch(contents, "PvP", "ProtectFreshSpawns", true);
         this.lockDeathDropsPvp = protectionSwitch(contents, "ProtectItemsDroppedOnDeath", "PvPWorlds", false);
         this.lockDeathDropsNonPvp = protectionSwitch(contents, "ProtectItemsDroppedOnDeath", "NonPvPWorlds", true);

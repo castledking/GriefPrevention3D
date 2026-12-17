@@ -42,6 +42,12 @@ final class FabricDataFolder
               LimitTreeGrowth: false
               PvP:
                 ProtectFreshSpawns: true
+                CombatTimeoutSeconds: 15
+                AntiBorderHopping:
+                  Enabled: false
+                  BlockTeleports: true
+                  ShowBarrier: true
+                  PushBackForce: 0.6
                 AllowContainerAccess: false
                 AllowRespawnAnchor: false
                 ProtectPlayersInLandClaims:

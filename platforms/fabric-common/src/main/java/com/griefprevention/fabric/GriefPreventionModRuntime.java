@@ -58,6 +58,7 @@ public final class GriefPreventionModRuntime
         alerts.register();
         FabricWorldProtection.install(claims, settings, feedback, alerts);
         FabricBlockPlaceClimbProtection.install(claims, settings);
+        FabricCombatBorder.install(settings);
         FabricFakeBlockVisualization visualization = new FabricFakeBlockVisualization(claims, settings);
         FabricClaimResizer resizer = new FabricClaimResizer(claims, visualization, feedback, settings);
         FabricRestoreNature restoreNature = new FabricRestoreNature(claims, visualization, feedback, modes, settings, logger);

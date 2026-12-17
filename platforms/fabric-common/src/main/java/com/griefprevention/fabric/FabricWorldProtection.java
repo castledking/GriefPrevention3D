@@ -142,7 +142,7 @@ public final class FabricWorldProtection
             @NotNull FluidState fluid)
     {
         FabricWorldProtection protection = active;
-        // Fluids may always fall straight down, as on Paper: claims span every height.
+        // Keep the same straight-down exception as the Bukkit listener.
         if (protection == null || direction == Direction.DOWN || !(level instanceof ServerLevel serverLevel))
         {
             return true;
@@ -691,6 +691,12 @@ public final class FabricWorldProtection
         ClaimSnapshot b = rootClaim(second);
         return java.util.Objects.equals(a.id(), b.id())
                 || a.ownerId() != null && a.ownerId().equals(b.ownerId());
+    }
+
+    static boolean combatSafe(ServerLevel level, BlockPos pos) {
+        FabricWorldProtection protection = active;
+        return protection != null && FabricVersionCompat.isPvpAllowed(level) && protection.applies(level)
+                && protection.isSafeZone(protection.claims.findClaimAt(level, pos));
     }
 
     private boolean isSafeZone(@Nullable ClaimSnapshot claim)
