@@ -19,10 +19,6 @@ public final class FluidFlowPolicy
      * restricted, and into other top-level claims of the same owner; a subdivision flows only into
      * itself.
      *
-     * <p>Paper's own implementation drifts from its matrix: it lets any top-level claim flow into an
-     * unrestricted subdivision that touches its border, even another owner's, and lets a parent flow
-     * into a restricted subdivision. This follows the matrix.
-     *
      * @param from the claim the fluid flows from, or null for the wilderness
      * @param to the claim it would flow into, or null for the wilderness
      * @param toRestricted whether {@code to} is a subdivision that inherits nothing from its parent

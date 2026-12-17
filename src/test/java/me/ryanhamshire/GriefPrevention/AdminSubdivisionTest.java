@@ -139,6 +139,22 @@ class AdminSubdivisionTest {
         Mockito.verify(plugin.dataStore, Mockito.times(trust == ClaimPermission.Manage ? 2 : 0)).saveClaim(child);
     }
 
+    @Test
+    void onlyTheParentMayFlowIntoAnUnrestrictedSubdivision() {
+        Claim parent = claim(21L, OWNER_ID, 0, 0, 20, 20);
+        Claim child = subdivision(parent, 22L, 16, 4, 20, 8);
+        Claim neighbor = claim(23L, STAFF_ID, 21, 0, 40, 20);
+        Claim sameOwner = claim(24L, OWNER_ID, 21, 0, 40, 20);
+        assertFalse(BlockEventHandler.isFluidFlowAllowed(null, child, false));
+        assertFalse(BlockEventHandler.isFluidFlowAllowed(neighbor, child, false));
+        assertFalse(BlockEventHandler.isFluidFlowAllowed(sameOwner, child, false));
+        assertTrue(BlockEventHandler.isFluidFlowAllowed(parent, child, false));
+        assertTrue(BlockEventHandler.isFluidFlowAllowed(sameOwner, parent, false));
+        child.setSubclaimRestrictions(true);
+        assertFalse(BlockEventHandler.isFluidFlowAllowed(parent, child, false));
+        assertTrue(BlockEventHandler.isFluidFlowAllowed(child, child, false));
+    }
+
     private static Player player(UUID id) {
         Player player = mock(Player.class);
         when(player.getUniqueId()).thenReturn(id);

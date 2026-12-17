@@ -1592,10 +1592,10 @@ public class BlockEventHandler implements Listener {
      * @param creativeRulesApply Whether creative rules apply to the world where claims are located.
      * @return `true` if fluid flow is allowed, `false` otherwise.
      */
-    private boolean isFluidFlowAllowed(Claim from, Claim to, boolean creativeRulesApply) {
+    static boolean isFluidFlowAllowed(Claim from, Claim to, boolean creativeRulesApply) {
         // Special case: if in a world with creative rules,
         // don't allow fluids to flow into wilderness.
-        if (creativeRulesApply && to == null) return false;
+        if (to == null) return !creativeRulesApply;
 
         // The fluid flow should be allowed or denied based on the specific combination
         // of source and destination claim types. The following matrix outlines these
@@ -1628,22 +1628,15 @@ public class BlockEventHandler implements Listener {
         //     Yes = fluid flow allowed
         //     - = fluid flow not allowed
 
-        boolean fromWilderness = from == null;
-        boolean toWilderness = to == null;
-        boolean sameClaim = from != null && to != null && Objects.equals(from.getID(), to.getID());
-        boolean sameOwner = from != null && to != null && Objects.equals(from.getOwnerID(), to.getOwnerID());
-        boolean sameRoot = from != null && to != null && Objects.equals(rootOf(from).getID(), rootOf(to).getID());
-        boolean isToSubdivision = to != null && to.parent != null;
-        boolean isToRestrictedSubdivision = isToSubdivision && to != null && to.getSubclaimRestrictions();
-        boolean isFromSubdivision = from != null && from.parent != null;
-
-        if (toWilderness) return true;
-        if (fromWilderness) return false;
-        if (sameClaim) return true;
-        if (!isFromSubdivision && isToSubdivision && sameRoot) return true;
-        if (isFromSubdivision) return false;
-        if (isToSubdivision) return !isToRestrictedSubdivision;
-        return sameOwner;
+        if (from == null) return false;
+        if (from == to || (from.getID() != null && from.getID().equals(to.getID()))) return true;
+        if (from.parent != null) return false;
+        if (to.parent != null) {
+            Claim root = rootOf(to);
+            return !to.getSubclaimRestrictions() &&
+                (from == root || (from.getID() != null && from.getID().equals(root.getID())));
+        }
+        return Objects.equals(from.getOwnerID(), to.getOwnerID());
     }
 
     @EventHandler(ignoreCancelled = true, priority = EventPriority.LOWEST)
