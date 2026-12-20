@@ -272,6 +272,8 @@ Messages:
   Build: Build
   Containers: Containers
   Access: Access
+  PvP: PvP
+  PvE: PvE
   Neighbor: Neighbor
   HasSubclaimRestriction: This subclaim does not inherit permissions from the parent
   StartBlockMath: '{0} blocks from play + {1} bonus = {2} total.'

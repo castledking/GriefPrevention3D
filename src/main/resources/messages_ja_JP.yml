@@ -266,6 +266,8 @@ Messages:
   Build: 建築
   Containers: コンテナ
   Access: アクセス
+  PvP: PvP
+  PvE: PvE
   Neighbor: 隣接者
   HasSubclaimRestriction: このサブクレームは親クレームから権限を継承しません
   StartBlockMath: '{0} ブロック（プレイ時間由来）+ {1}（ボーナス）= 合計 {2}'

@@ -266,6 +266,8 @@ Messages:
   Build: Construir
   Containers: Contêineres
   Access: Acesso
+  PvP: PvP
+  PvE: PvE
   Neighbor: Vizinho
   HasSubclaimRestriction: Esta subdivisão não herda permissões do terreno protegido principal
   StartBlockMath: '{0} blocos por tempo de jogo + {1} bônus = {2} no total.'

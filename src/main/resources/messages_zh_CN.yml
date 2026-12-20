@@ -266,6 +266,8 @@ Messages:
   Build: 建造
   Containers: 容器
   Access: 访问
+  PvP: PvP
+  PvE: PvE
   Neighbor: 邻居
   HasSubclaimRestriction: 此子领地不从父领地继承权限
   StartBlockMath: '{0} 个来自游戏时间的方块 + {1} 个额外方块 = 共 {2} 个。'

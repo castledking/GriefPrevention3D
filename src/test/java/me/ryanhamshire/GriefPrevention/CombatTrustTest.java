@@ -5,7 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -14,6 +18,7 @@ import com.griefprevention.test.ServerMocks;
 import java.util.Collections;
 import java.util.UUID;
 import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.Server;
 import org.bukkit.entity.Player;
@@ -21,6 +26,8 @@ import org.bukkit.plugin.PluginManager;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 @SuppressWarnings("null")
 class CombatTrustTest {
@@ -50,6 +57,32 @@ class CombatTrustTest {
     static void afterAll() {
         GriefPrevention.instance = null;
         ServerMocks.unsetBukkitServer();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "false, false, 'Manage Build Containers Access'",
+            "true, false, 'Manage Build Containers Access PvP'",
+            "false, true, 'Manage Build Containers Access PvE'",
+            "true, true, 'Manage Build Containers Access PvP PvE'"
+    })
+    void trustListUsesShortLabelsOnlyForEnabledCombatTrusts(boolean pvp, boolean pve, String expected) {
+        GriefPrevention plugin = mock(GriefPrevention.class);
+        plugin.config_claims_allowPvPTrust = pvp;
+        plugin.config_claims_allowPvETrust = pve;
+        plugin.dataStore = mock(DataStore.class);
+        Player sender = player(OWNER_ID);
+        Location location = new Location(null, 5, 64, 5);
+        when(sender.getLocation()).thenReturn(location);
+        when(plugin.dataStore.getPlayerData(OWNER_ID)).thenReturn(new PlayerData());
+        when(plugin.dataStore.getClaimAt(location, false, null)).thenReturn(mock(Claim.class));
+        when(plugin.dataStore.getMessage(any(Messages.class))).thenAnswer(call ->
+                call.<Messages>getArgument(0).defaultValue);
+        doCallRealMethod().when(plugin).handleTrustListCommand(sender, new String[0]);
+
+        plugin.handleTrustListCommand(sender, new String[0]);
+
+        verify(sender).sendMessage(argThat((String message) -> expected.equals(ChatColor.stripColor(message))));
     }
 
     @Test

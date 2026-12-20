@@ -266,6 +266,8 @@ Messages:
   Build: Buduj
   Containers: Skrzynie
   Access: Dostęp
+  PvP: PvP
+  PvE: PvE
   Neighbor: Sąsiad
   HasSubclaimRestriction: Ten podpodział nie dziedziczy uprawnień z terenu nadrzędnego
   StartBlockMath: '{0} bloków z gry + {1} dodatkowych = {2} łącznie.'

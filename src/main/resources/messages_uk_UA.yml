@@ -266,6 +266,8 @@ Messages:
   Build: "Будівництво"
   Containers: "Контейнери"
   Access: "Доступ"
+  PvP: PvP
+  PvE: PvE
   Neighbor: "Сусід"
   HasSubclaimRestriction: "Цей підрозділ не успадковує дозволи від батьківської території"
   StartBlockMath: "{0} блоків за гру + {1} додаткових = {2} всього."

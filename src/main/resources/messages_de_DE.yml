@@ -266,6 +266,8 @@ Messages:
   Build: Bauen
   Containers: Kisten
   Access: Zugriff
+  PvP: PvP
+  PvE: PvE
   Neighbor: Nachbar
   HasSubclaimRestriction: Diese Unterteilung erbt keine Berechtigungen vom Elterngebiet
   StartBlockMath: "{0} Blöcke durch Spielzeit + {1} Bonus = {2} insgesamt."

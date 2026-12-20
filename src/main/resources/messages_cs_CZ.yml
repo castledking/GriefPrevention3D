@@ -266,6 +266,8 @@ Messages:
   Build: Stavět
   Containers: Truhly
   Access: Přístup
+  PvP: PvP
+  PvE: PvE
   Neighbor: Soused
   HasSubclaimRestriction: Tato subdivize nedědí oprávnění od nadřazeného claimu
   StartBlockMath: "{0} bloků ze hry + {1} bonusových = {2} celkem."

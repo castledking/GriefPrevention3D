@@ -5519,8 +5519,8 @@ public class GriefPrevention extends JavaPlugin {
                 " " +
                 ChatColor.BLUE +
                 this.dataStore.getMessage(Messages.Access) +
-                (this.config_claims_allowPvPTrust ? " " + ChatColor.RED + this.dataStore.getMessage(Messages.PvPTrustPermission) : "") +
-                (this.config_claims_allowPvETrust ? " " + ChatColor.DARK_AQUA + this.dataStore.getMessage(Messages.PvETrustPermission) : "") +
+                (this.config_claims_allowPvPTrust ? " " + ChatColor.RED + this.dataStore.getMessage(Messages.PvP) : "") +
+                (this.config_claims_allowPvETrust ? " " + ChatColor.DARK_AQUA + this.dataStore.getMessage(Messages.PvE) : "") +
                 (neighbors.isEmpty() ? "" : " " + ChatColor.LIGHT_PURPLE + this.dataStore.getMessage(Messages.Neighbor))
         );
 

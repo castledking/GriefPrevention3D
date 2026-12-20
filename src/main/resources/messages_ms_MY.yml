@@ -266,6 +266,8 @@ Messages:
   Build: Bina
   Containers: Bekas
   Access: Akses
+  PvP: PvP
+  PvE: PvE
   Neighbor: Jiran
   HasSubclaimRestriction: Subkawasan ini tidak mewarisi kebenaran daripada induknya
   StartBlockMath: '{0} blok daripada bermain + {1} bonus = {2} jumlah.'

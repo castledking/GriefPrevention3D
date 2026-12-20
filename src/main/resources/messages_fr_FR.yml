@@ -266,6 +266,8 @@ Messages:
   Build: Construire
   Containers: Coffres
   Access: Accès
+  PvP: PvP
+  PvE: PvE
   Neighbor: Voisin
   HasSubclaimRestriction: "Cette sous-division n'hérite pas des permissions du parent"
   StartBlockMath: "{0} blocs de jeu + {1} supplément = {2} total."

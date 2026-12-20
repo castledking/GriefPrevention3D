@@ -267,6 +267,8 @@ Messages:
   Build: İnşa Et
   Containers: Sandıklar
   Access: Erişim
+  PvP: PvP
+  PvE: PvE
   Neighbor: Komşu
   HasSubclaimRestriction: Bu alt bölge, ana bölgeden izinleri devralmaz
   StartBlockMath: '{0} blok oyundan + {1} bonus = {2} toplam.'
