@@ -4,6 +4,7 @@ import com.griefprevention.compat.PotionEffectTypeCompat;
 import org.bukkit.Location;
 import org.bukkit.entity.Animals;
 import org.bukkit.entity.AreaEffectCloud;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Monster;
 import org.bukkit.entity.Phantom;
@@ -39,7 +40,7 @@ public final class AreaEffectCloudApplyEventHandler implements Listener {
             // Apply the same creature protection as splash potions, before access trust or
             // non-player sources can bypass it. This also covers ordinary base potions.
             event.getAffectedEntities().removeIf(affected ->
-                    entityDamageHandler.checkGriefPotionPermission(source, affected, event) != null);
+                    entityDamageHandler.checkGriefPotionPermission(source, affected, event, false) != null);
         }
 
         // Only handle player-thrown potions
@@ -48,6 +49,7 @@ public final class AreaEffectCloudApplyEventHandler implements Listener {
         Player thrower = (Player) source;
 
         Collection<PotionEffect> effects = cloud.getCustomEffects();
+        boolean checkCombat = entityDamageHandler.instance.config_claims_allowPvETrust && hasDamagingEffect(cloud);
         boolean isHarmful = effects.stream().anyMatch(effect -> {
             PotionEffectType type = effect.getType();
             return type.equals(PotionEffectType.POISON) ||
@@ -71,6 +73,10 @@ public final class AreaEffectCloudApplyEventHandler implements Listener {
                 return false;
             }
             else if (affected instanceof LivingEntity) {
+                // A damaging cloud needs combat trust even if the thrower already has access trust.
+                if (checkCombat && (affected instanceof Animals || affected.getType() == EntityType.VILLAGER)) {
+                    return entityDamageHandler.checkGriefPotionPermission(thrower, affected, event, true) != null;
+                }
                 Location loc = affected.getLocation();
                 Claim claim = this.entityDamageHandler.dataStore.getClaimAt(loc, false, null);
 
@@ -99,6 +105,22 @@ public final class AreaEffectCloudApplyEventHandler implements Listener {
 
             return false;
         });
+    }
+
+    @SuppressWarnings("deprecation")
+    private static boolean hasDamagingEffect(@NotNull AreaEffectCloud cloud) {
+        if (cloud.getCustomEffects().stream().anyMatch(effect -> PotionEffectTypeCompat.isDamaging(effect.getType())))
+            return true;
+
+        PotionType base;
+        try {
+            base = cloud.getBasePotionType();
+        } catch (NoSuchMethodError ignored) {
+            base = cloud.getBasePotionData().getType();
+        }
+        if (base == null) return false;
+        String name = base.name();
+        return name.endsWith("POISON") || name.endsWith("HARMING") || name.equals("INSTANT_DAMAGE");
     }
 
     private static boolean hasWeavingEffect(@NotNull AreaEffectCloud cloud) {

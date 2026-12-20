@@ -225,13 +225,8 @@ public abstract class KnockbackProtectionHandler implements Listener
         }
         else if (entity instanceof Creature && instance.config_claims_preventTheft)
         {
-            // Creatures require container trust, matching handleCreatureDamageByEntity,
-            // but skip monsters - they are never protected. With PvE combat trust enabled,
-            // hurting or shoving creatures requires an explicit PvE grant instead.
             if (EntityDamageHandler.isHostile(entity)) return;
-            requiredPermission = instance.config_claims_allowPvETrust
-                    ? ClaimPermission.PVE
-                    : ClaimPermission.Container;
+            requiredPermission = EntityDamageHandler.creatureCombatPermission(instance);
         }
         else
         {

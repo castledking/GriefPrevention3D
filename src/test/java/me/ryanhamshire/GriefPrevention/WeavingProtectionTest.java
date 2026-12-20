@@ -67,6 +67,7 @@ class WeavingProtectionTest {
         when(owner.getUniqueId()).thenReturn(OWNER_ID);
         when(server.getOfflinePlayer(OWNER_ID)).thenReturn(owner);
         Bukkit.setServer(server);
+        when(PotionEffectType.POISON.getCategory()).thenReturn(PotionEffectTypeCategory.HARMFUL);
         when(PotionEffectType.WEAVING.getCategory()).thenReturn(PotionEffectTypeCategory.HARMFUL);
         when(PotionEffectType.REGENERATION.getCategory()).thenReturn(PotionEffectTypeCategory.BENEFICIAL);
     }
@@ -243,6 +244,30 @@ class WeavingProtectionTest {
         assertTrue(f.applyPotion(route, f.player, f.entity(EntityType.COW, f.inside), PotionEffectType.REGENERATION));
     }
 
+    @ParameterizedTest
+    @EnumSource(PotionRoute.class)
+    void pveTrustAllowsDamageButDoesNotGrantWeaving(PotionRoute route) {
+        Fixture f = new Fixture();
+        f.plugin.config_claims_allowPvETrust = true;
+        f.claim.setPermission(PLAYER_ID.toString(), ClaimPermission.PVE);
+        LivingEntity cow = f.entity(EntityType.COW, f.inside);
+        assertTrue(f.applyPotion(route, f.player, cow, PotionEffectType.POISON));
+        assertFalse(f.applyPotion(route, f.player, cow, PotionEffectType.WEAVING));
+        assertFalse(f.applyPotion(route, f.player, f.entity(EntityType.VILLAGER, f.inside), PotionEffectType.POISON));
+    }
+
+    @ParameterizedTest
+    @EnumSource(PotionRoute.class)
+    void containerTrustAloneCannotPoisonAnimalsWithPveTrustEnabled(PotionRoute route) {
+        Fixture f = new Fixture();
+        f.claim.setPermission(PLAYER_ID.toString(), ClaimPermission.Container);
+        LivingEntity cow = f.entity(EntityType.COW, f.inside);
+        assertTrue(f.applyPotion(route, f.player, cow, PotionEffectType.POISON));
+        f.plugin.config_claims_allowPvETrust = true;
+        assertFalse(f.applyPotion(route, f.player, cow, PotionEffectType.POISON));
+        assertTrue(f.applyPotion(route, f.player, cow, PotionEffectType.WEAVING));
+    }
+
     private enum PotionRoute { SPLASH, LINGERING_CUSTOM, LINGERING_BASE }
 
     private static final class Fixture {
@@ -264,6 +289,8 @@ class WeavingProtectionTest {
             when(plugin.claimsEnabledForWorld(world)).thenReturn(true);
             when(store.getPlayerData(PLAYER_ID)).thenReturn(playerData);
             when(store.getMessage(eq(Messages.NoDamageClaimedEntity), anyString())).thenReturn("No permission");
+            when(store.getMessage(eq(Messages.NoPvETrust), anyString())).thenReturn("No PvE trust");
+            when(store.getMessage(eq(Messages.NoBuildPermission), anyString())).thenReturn("No Build trust");
             when(player.getUniqueId()).thenReturn(PLAYER_ID);
             when(player.getType()).thenReturn(EntityType.PLAYER);
             when(player.getWorld()).thenReturn(world);
@@ -364,7 +391,7 @@ class WeavingProtectionTest {
             when(cloud.getSource()).thenReturn(source);
             if (route == PotionRoute.LINGERING_BASE) {
                 when(cloud.getBasePotionType()).thenReturn(type == PotionEffectType.WEAVING
-                        ? PotionType.WEAVING : PotionType.REGENERATION);
+                        ? PotionType.WEAVING : type == PotionEffectType.POISON ? PotionType.POISON : PotionType.REGENERATION);
             } else {
                 when(cloud.getCustomEffects()).thenReturn(Collections.singletonList(effect));
             }

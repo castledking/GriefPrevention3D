@@ -1,5 +1,6 @@
 package me.ryanhamshire.GriefPrevention;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -8,6 +9,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -17,6 +19,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Server;
 import org.bukkit.World;
+import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Cow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
@@ -31,6 +34,8 @@ import org.bukkit.plugin.PluginManager;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Animals in a claim may not be used to get around its protection: a pet needs its owner's trust to
@@ -55,6 +60,39 @@ class ClaimedAnimalAggressionTest {
     static void afterAll() {
         GriefPrevention.instance = null;
         ServerMocks.unsetBukkitServer();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "false, Container, true",
+            "false, PVE, false",
+            "true, Container, false",
+            "true, PVE, true"
+    })
+    void creatureCombatUsesTheConfiguredTrust(boolean pveEnabled, ClaimPermission grant, boolean allowed) {
+        Fixture f = new Fixture(false);
+        f.handler.instance.config_claims_allowPvETrust = pveEnabled;
+        f.grant(grant);
+
+        EntityDamageByEntityEvent melee = damage(f.owner, f.cow);
+        f.handler.onEntityDamage(melee);
+        verify(melee, allowed ? never() : times(1)).setCancelled(true);
+
+        Arrow arrow = mock(Arrow.class);
+        when(arrow.getShooter()).thenReturn(f.owner);
+        when(arrow.getType()).thenReturn(EntityType.ARROW);
+        EntityDamageByEntityEvent ranged = damage(arrow, f.cow);
+        f.handler.onEntityDamage(ranged);
+        verify(ranged, allowed ? never() : times(1)).setCancelled(true);
+
+        EntityDamageByEntityEvent wolf = damage(f.wolf, f.cow);
+        f.handler.onEntityDamage(wolf);
+        verify(wolf, allowed ? never() : times(1)).setCancelled(true);
+
+        EntityTargetLivingEntityEvent bear = new EntityTargetLivingEntityEvent(
+                f.bear, f.owner, EntityTargetEvent.TargetReason.CLOSEST_PLAYER);
+        f.handler.onEntityTargetLivingEntity(bear);
+        assertEquals(!allowed, bear.isCancelled());
     }
 
     @Test
@@ -171,6 +209,7 @@ class ClaimedAnimalAggressionTest {
         private final Wolf wolf = mock(Wolf.class);
         private final Cow cow = mock(Cow.class);
         private final PolarBear bear = mock(PolarBear.class);
+        private final Claim claim = mock(Claim.class);
         private final EntityDamageHandler handler;
 
         private Fixture(boolean ownerTrusted) {
@@ -205,22 +244,26 @@ class ClaimedAnimalAggressionTest {
             when(this.bear.getWorld()).thenReturn(world);
             when(this.bear.getLocation()).thenReturn(claimed);
 
-            Claim claim = mock(Claim.class);
             when(claim.getOwnerName()).thenReturn("someone");
             when(claim.checkPermission(any(Player.class), any(ClaimPermission.class), any()))
                     .thenReturn(() -> "no trust here");
             when(claim.checkPermission(any(Player.class), any(ClaimPermission.class), any(), any()))
                     .thenReturn(() -> "no trust here");
             if (ownerTrusted) {
-                when(claim.checkPermission(eq(this.owner), eq(ClaimPermission.Container), isNull()))
-                        .thenReturn(null);
+                grant(ClaimPermission.Container);
             }
 
             DataStore dataStore = mock(DataStore.class);
             when(dataStore.getPlayerData(OWNER_ID)).thenReturn(new PlayerData());
             when(dataStore.getClaimAt(eq(claimed), eq(false), any())).thenReturn(claim);
 
+            plugin.dataStore = dataStore;
             this.handler = new EntityDamageHandler(dataStore, plugin);
+        }
+
+        private void grant(ClaimPermission permission) {
+            when(claim.checkPermission(eq(owner), eq(permission), isNull())).thenReturn(null);
+            when(claim.checkPermission(eq(owner), eq(permission), any(), any())).thenReturn(null);
         }
     }
 }

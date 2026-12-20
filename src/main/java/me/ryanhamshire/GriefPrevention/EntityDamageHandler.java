@@ -370,10 +370,13 @@ public class EntityDamageHandler implements Listener {
         return CompatUtil.canCheckEntityType("Llama") && entity instanceof Llama && !instance.config_claims_protectLlamas;
     }
 
+    /** Damage, knockback and indirect attacks must all use the same creature combat permission. */
+    public static @NotNull ClaimPermission creatureCombatPermission(@NotNull GriefPrevention plugin) {
+        return plugin.config_claims_allowPvETrust ? ClaimPermission.PVE : ClaimPermission.Container;
+    }
+
     /**
-     * Checks whether a tamed pet is kept away from a protected animal because its owner lacks the
-     * container trust that hurting the animal needs. Without this, a player whose own attack a claim
-     * refuses could simply let their wolves finish the job.
+     * A pet must not be able to attack a protected animal its owner cannot hurt.
      *
      * @param victim the entity the pet wants to attack
      * @param pet    the pet
@@ -400,16 +403,16 @@ public class EntityDamageHandler implements Listener {
         if (claim == null)
             return false;
 
+        ClaimPermission permission = creatureCombatPermission(instance);
         Player onlineOwner = Bukkit.getPlayer(owner.getUniqueId());
         return onlineOwner != null
-                ? claim.checkPermission(onlineOwner, ClaimPermission.Container, null) != null
-                : claim.checkPermission(owner.getUniqueId(), ClaimPermission.Container, null) != null;
+                ? claim.checkPermission(onlineOwner, permission, null) != null
+                : claim.checkPermission(owner.getUniqueId(), permission, null) != null;
     }
 
     /**
      * A polar bear with cubs nearby attacks any player who comes close. Inside a claim, a player
-     * without container trust is not allowed to hit the bear back, so the bear is not allowed to
-     * attack them either.
+     * who cannot hit the bear back must also be protected from it.
      *
      * @param bear   the entity that would attack
      * @param player the player it would attack
@@ -423,7 +426,7 @@ public class EntityDamageHandler implements Listener {
 
         PlayerData playerData = this.dataStore.getPlayerData(player.getUniqueId());
         Claim claim = this.dataStore.getClaimAt(bear.getLocation(), false, playerData.lastClaim);
-        return claim != null && claim.checkPermission(player, ClaimPermission.Container, null) != null;
+        return claim != null && claim.checkPermission(player, creatureCombatPermission(instance), null) != null;
     }
 
     /**
@@ -953,8 +956,9 @@ public class EntityDamageHandler implements Listener {
         // Do not message players about fireworks to prevent spam due to multi-hits.
         sendMessages &= !isNamedEntityType(damageSourceType, "FIREWORK_ROCKET");
 
+        ClaimPermission permission = creatureCombatPermission(instance);
         Supplier<String> override = null;
-        if (sendMessages) {
+        if (sendMessages && permission == ClaimPermission.Container) {
             final Player finalAttacker = attacker;
             override = () -> {
                 String message = dataStore.getMessage(Messages.NoDamageClaimedEntity, claim.getOwnerName());
@@ -964,11 +968,8 @@ public class EntityDamageHandler implements Listener {
             };
         }
 
-        // Check for permission to access containers.
-        Supplier<String> noContainersReason = claim.checkPermission(attacker, ClaimPermission.Container, event.original(), override);
-
-        // If player has permission, action is allowed.
-        if (noContainersReason == null)
+        Supplier<String> denial = claim.checkPermission(attacker, permission, event.original(), override);
+        if (denial == null)
             return true;
 
         event.setCancelled(true);
@@ -977,7 +978,7 @@ public class EntityDamageHandler implements Listener {
         preventInfiniteBounce(arrow, event.damaged());
 
         if (sendMessages)
-            GriefPrevention.sendRateLimitedErrorMessage(attacker, noContainersReason.get());
+            GriefPrevention.sendRateLimitedErrorMessage(attacker, denial.get());
 
         return true;
     }
@@ -1221,7 +1222,8 @@ public class EntityDamageHandler implements Listener {
     @Nullable Supplier<String> checkGriefPotionPermission(
             @Nullable ProjectileSource source,
             @NotNull LivingEntity affected,
-            @NotNull Event event) {
+            @NotNull Event event,
+            boolean damaging) {
         if (affected == source || !(affected.getType() == EntityType.VILLAGER || affected instanceof Animals))
             return null;
 
@@ -1231,7 +1233,17 @@ public class EntityDamageHandler implements Listener {
 
         Supplier<String> denial = () -> dataStore.getMessage(Messages.NoDamageClaimedEntity, claim.getOwnerName());
         if (source instanceof Player) {
-            return claim.checkPermission((Player) source, ClaimPermission.Container, event, denial);
+            Player thrower = (Player) source;
+            if (damaging && instance.config_claims_allowPvETrust) {
+                Supplier<String> combatDenial = claim.checkPermission(thrower, ClaimPermission.PVE, event);
+                if (combatDenial != null) return combatDenial;
+                // PvE alone must not bypass the additional protection for villagers or owned pets.
+                if (affected.getType() == EntityType.VILLAGER)
+                    return claim.checkPermission(thrower, ClaimPermission.Build, event);
+                if (!(affected instanceof Tameable) || !((Tameable) affected).isTamed())
+                    return null;
+            }
+            return claim.checkPermission(thrower, ClaimPermission.Container, event, denial);
         }
 
         // Dispensers may affect their own claim, but not creatures across a boundary.
@@ -1261,8 +1273,9 @@ public class EntityDamageHandler implements Listener {
             // Restrict some potions on claimed villagers and animals.
             // Griefers could use potions to kill entities or steal them over fences.
             if (getGriefEffects().contains(effectType)) {
+                boolean damaging = PotionEffectTypeCompat.isDamaging(effectType);
                 for (LivingEntity affected : event.getAffectedEntities()) {
-                    Supplier<String> denial = checkGriefPotionPermission(projectileSource, affected, event);
+                    Supplier<String> denial = checkGriefPotionPermission(projectileSource, affected, event, damaging);
                     if (denial != null) {
                         event.setIntensity(affected, 0);
                         if (thrower != null && messagedPlayer.compareAndSet(false, true)) {

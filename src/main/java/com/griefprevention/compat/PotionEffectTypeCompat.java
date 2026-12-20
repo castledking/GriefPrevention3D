@@ -12,7 +12,19 @@ import java.util.Set;
  */
 public final class PotionEffectTypeCompat {
 
+    private static final Set<Object> DAMAGE_EFFECTS = new HashSet<>();
     private static volatile Set<Object> GRIEF_EFFECTS;
+
+    static {
+        addEffectByName(DAMAGE_EFFECTS, "INSTANT_DAMAGE");
+        addEffectByName(DAMAGE_EFFECTS, "HARM"); // Legacy name for INSTANT_DAMAGE
+        addEffectByName(DAMAGE_EFFECTS, "POISON");
+        addEffectByName(DAMAGE_EFFECTS, "WITHER");
+    }
+
+    public static boolean isDamaging(@Nullable Object effectType) {
+        return DAMAGE_EFFECTS.contains(effectType);
+    }
 
     private PotionEffectTypeCompat() {
     }
@@ -27,18 +39,11 @@ public final class PotionEffectTypeCompat {
             return cached;
         }
 
-        Set<Object> effects = new HashSet<>();
-
-        // Try to add modern effect types by name
-        addEffectByName(effects, "INSTANT_DAMAGE");
-        addEffectByName(effects, "POISON");
-        addEffectByName(effects, "WITHER");
+        Set<Object> effects = new HashSet<>(DAMAGE_EFFECTS);
         addEffectByName(effects, "JUMP_BOOST");
         addEffectByName(effects, "LEVITATION");
         addEffectByName(effects, "WEAVING");
 
-        // Legacy fallback names
-        addEffectByName(effects, "HARM");  // Old name for INSTANT_DAMAGE
         addEffectByName(effects, "JUMP");  // Old name for JUMP_BOOST
 
         GRIEF_EFFECTS = effects;
