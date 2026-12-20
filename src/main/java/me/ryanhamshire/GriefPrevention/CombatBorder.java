@@ -78,7 +78,7 @@ final class CombatBorder implements Listener {
         for (int i = -1; i <= 1; i++) {
             for (int j = -1; j <= 1; j++) {
                 Location cell = to.clone().add(x ? 0 : i, vertical ? 0 : j + 1, vertical ? j : x ? i : 0);
-                if (cell.getBlockY() < GriefPrevention.getWorldMinY(world) || cell.getBlockY() >= world.getMaxHeight()
+                if (cell.getBlockY() < GriefPrevention.getWorldMinY(world) || cell.getBlockY() >= GriefPrevention.getWorldMaxY(world)
                         || !world.isChunkLoaded(cell.getBlockX() >> 4, cell.getBlockZ() >> 4)
                         || !cell.getBlock().isEmpty() || !safe(cell)) continue;
                 if (legacy) player.sendBlockChange(cell, glass, (byte) 14);
