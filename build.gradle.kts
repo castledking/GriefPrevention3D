@@ -47,7 +47,11 @@ repositories {
     }
     maven("https://repo.papermc.io/repository/maven-public/")
     maven("https://repo.faststats.dev/releases/")
-    maven("https://repo.extendedclip.com/releases/")
+    // Resolve the compile-only PlaceholderAPI jar from its Modrinth release.
+    exclusiveContent {
+        forRepository { maven("https://api.modrinth.com/maven") }
+        filter { includeModule("maven.modrinth", "placeholderapi") }
+    }
     maven("https://jitpack.io")
     maven("https://repo.codemc.org/repository/maven-public")
     maven("https://repo.purpurmc.org/snapshots")
@@ -143,7 +147,7 @@ dependencies {
     paperApi("io.papermc.paper:paper-api:$paperMinecraftVersion-R0.1-SNAPSHOT")
     compileOnly("org.jetbrains:annotations:26.0.2")
     compileOnly("com.github.MilkBowl:VaultAPI:1.7.1")
-    compileOnly("me.clip:placeholderapi:2.11.6")
+    compileOnly("maven.modrinth:placeholderapi:2.11.6")
 
     add("compatLegacyCompileOnly", "org.bukkit:bukkit:$legacyBukkitVersion-R0.1-SNAPSHOT")
     add("compatModernCompileOnly", "dev.faststats.metrics:core:0.33.0")
@@ -179,10 +183,10 @@ dependencies {
     gpExpansionCompatCompileClasspath("com.github.MilkBowl:VaultAPI:1.7") {
         exclude(group = "org.bukkit", module = "bukkit")
     }
-    gpExpansionCompatCompileClasspath("net.kyori:adventure-text-minimessage:4.17.0")
-    gpExpansionCompatCompileClasspath("net.kyori:adventure-text-serializer-legacy:4.17.0")
-    gpExpansionCompatCompileClasspath("net.kyori:adventure-text-serializer-plain:4.17.0")
-    gpExpansionCompatCompileClasspath("me.clip:placeholderapi:2.11.6")
+    gpExpansionCompatCompileClasspath("net.kyori:adventure-text-minimessage:5.2.0")
+    gpExpansionCompatCompileClasspath("net.kyori:adventure-text-serializer-legacy:5.2.0")
+    gpExpansionCompatCompileClasspath("net.kyori:adventure-text-serializer-plain:5.2.0")
+    gpExpansionCompatCompileClasspath("maven.modrinth:placeholderapi:2.11.6")
     gpExpansionCompatCompileClasspath("commons-lang:commons-lang:2.6")
     gpExpansionCompatCompileClasspath("org.jetbrains:annotations:26.0.2")
     // GPExpansion's optional BlueMap and Dynmap markers, as its pom.xml declares them.
