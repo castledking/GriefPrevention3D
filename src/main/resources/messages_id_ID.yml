@@ -67,7 +67,6 @@ Messages:
   ShapedClaimsDisabled: Klaim berbentuk dilumpuhkan di server ini.
   ShapedSubClaimsDisabled: Subdivisi berbentuk dilumpuhkan di server ini.
   ScrollResizeStart: "Ukuran kembali gulir: lihat pada satu sisi, kemudian gulir ke atas untuk menolaknya menjauhi anda atau ke bawah untuk menariknya ke arah anda. Klik kanan untuk menggunakan; klik kiri atau jatuhkan (Q) untuk membatalkan."
-  ScrollResizeStartCorner: "Ukuran kembali gulir: lihat sepanjang satu sisi pada sudut yang anda pilih, kemudian gulir ke atas untuk menolaknya menjauhi anda atau ke bawah untuk menariknya ke arah anda. Klik kanan untuk menggunakan; klik kiri atau jatuhkan (Q) untuk membatalkan."
   ScrollResizeNeedTool: "Pegang sekop emas untuk menggunakan ukuran kembali gulir."
   ScrollResizeNoClaim: "Berdiri di dalam klaim, atau klik kanan salah satu sudutnya dengan sekop emas anda, kemudian gunakan /scrollresize."
   ScrollResizeSize: "{0} x {1}"

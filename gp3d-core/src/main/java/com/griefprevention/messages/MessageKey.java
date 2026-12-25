@@ -326,9 +326,6 @@ public enum MessageKey
     SCROLL_RESIZE_START(
             "ScrollResizeStart",
             "Scroll resize: look at a side, then scroll up to push it away from you or down to pull it toward you. Right-click to apply; left-click or drop (Q) to cancel."),
-    SCROLL_RESIZE_START_CORNER(
-            "ScrollResizeStartCorner",
-            "Scroll resize: look along a side at the corner you selected, then scroll up to push it away from you or down to pull it toward you. Right-click to apply; left-click or drop (Q) to cancel."),
     SCROLL_RESIZE_NEED_TOOL("ScrollResizeNeedTool", "Hold your claim tool to use scroll resize."),
     SCROLL_RESIZE_NO_CLAIM(
             "ScrollResizeNoClaim",

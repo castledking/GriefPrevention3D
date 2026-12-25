@@ -954,10 +954,10 @@ final class FabricClaimToolHooks
     }
 
     /**
-     * The corner a player selected for a resize by right-clicking it, which {@code /scrollresize}
-     * limits itself to, as Paper's {@code claimResizing} and {@code lastShovelLocation}.
+     * The claim a player selected for a resize by right-clicking one of its corners, as Paper's
+     * {@code claimResizing}.
      */
-    @Nullable SelectedCorner selectedCorner(@NotNull ServerPlayer player)
+    @Nullable Long selectedClaimId(@NotNull ServerPlayer player)
     {
         ClaimToolSession session = this.sessions.get(player.getUUID());
         if (session == null || session.mode != SessionMode.RESIZE
@@ -965,16 +965,16 @@ final class FabricClaimToolHooks
         {
             return null;
         }
-        return new SelectedCorner(session.claimId, session.firstCorner);
+        return session.claimId;
     }
 
     /** The nib-selected claim, or the most specific claim at the player's current block. */
     @Nullable ClaimSnapshot selectedOrCurrentClaim(@NotNull ServerPlayer player)
     {
-        SelectedCorner selection = selectedCorner(player);
-        if (selection != null)
+        Long selectedId = selectedClaimId(player);
+        if (selectedId != null)
         {
-            return this.claims.claimById(selection.claimId());
+            return this.claims.claimById(selectedId);
         }
         ClaimSnapshot current = this.claims.findClaimAt(FabricVersionCompat.level(player), player.blockPosition());
         if (current != null)
@@ -1377,29 +1377,6 @@ final class FabricClaimToolHooks
             return false;
         }
         return null;
-    }
-
-    /** A claim and the corner of it the player clicked to resize it. */
-    static final class SelectedCorner
-    {
-        private final long claimId;
-        private final @NotNull BlockPos corner;
-
-        SelectedCorner(long claimId, @NotNull BlockPos corner)
-        {
-            this.claimId = claimId;
-            this.corner = corner;
-        }
-
-        long claimId()
-        {
-            return this.claimId;
-        }
-
-        @NotNull BlockPos corner()
-        {
-            return this.corner;
-        }
     }
 
     private enum ClaimTool

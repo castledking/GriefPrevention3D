@@ -68,7 +68,6 @@ Messages:
   ShapedClaimsDisabled: "Shaped claims be disabled on this server, matey."
   ShapedSubClaimsDisabled: Shaped subdivisions be disabled on this server.
   ScrollResizeStart: "Scroll resize, arrr: look at a side, then scroll up to shove it away from ye or down to haul it toward ye. Right-click to make it so; left-click or drop (Q) to belay that."
-  ScrollResizeStartCorner: "Scroll resize, arrr: look along a side at the corner ye picked, then scroll up to shove it away from ye or down to haul it toward ye. Right-click to make it so; left-click or drop (Q) to belay that."
   ScrollResizeNeedTool: "Hold yer golden shovel to use scroll resize."
   ScrollResizeNoClaim: "Stand in a claim, or right-click one o' its corners with yer golden shovel, then run /scrollresize."
   ScrollResizeSize: "{0} x {1}"

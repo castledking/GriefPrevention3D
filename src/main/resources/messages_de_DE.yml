@@ -67,7 +67,6 @@ Messages:
   ShapedClaimsDisabled: Formgebiete sind auf diesem Server deaktiviert.
   ShapedSubClaimsDisabled: "Formgebiete sind auf diesem Server deaktiviert."
   ScrollResizeStart: "Scroll-Größenänderung: Schau auf eine Seite und scrolle nach oben, um sie von dir wegzuschieben, oder nach unten, um sie zu dir heranzuziehen. Rechtsklick zum Übernehmen; Linksklick oder Fallenlassen (Q) zum Abbrechen."
-  ScrollResizeStartCorner: "Scroll-Größenänderung: Schau an der ausgewählten Ecke entlang einer Seite und scrolle nach oben, um sie von dir wegzuschieben, oder nach unten, um sie zu dir heranzuziehen. Rechtsklick zum Übernehmen; Linksklick oder Fallenlassen (Q) zum Abbrechen."
   ScrollResizeNeedTool: "Halte eine Goldschaufel in der Hand, um die Scroll-Größenänderung zu verwenden."
   ScrollResizeNoClaim: "Stelle dich in ein Gebiet oder rechtsklicke mit deiner Goldschaufel auf eine seiner Ecken und verwende dann /scrollresize."
   ScrollResizeSize: "{0} x {1}"

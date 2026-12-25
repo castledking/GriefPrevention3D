@@ -37,6 +37,7 @@ import com.griefprevention.claims.editor.ClaimEditor;
 import com.griefprevention.claims.editor.ClaimEditorSession;
 import com.griefprevention.claims.editor.ClaimEditorSkeleton;
 import com.griefprevention.claims.editor.ClaimExtension;
+import com.griefprevention.claims.editor.ScrollResizeGeometry;
 import com.griefprevention.claims.editor.SegmentSelection;
 import com.griefprevention.commands.CommandAliasConfiguration;
 import com.griefprevention.commands.TabCompletions;
@@ -7600,13 +7601,18 @@ public class GriefPrevention extends JavaPlugin {
         int edgeIndex,
         int amount
     ) {
+        // Without a direction the editor moves edges south or east, which is inward for the north and west sides.
+        int[] outward = ScrollResizeGeometry.outwardNormal(polygon, edgeIndex);
+        OrthogonalDirection direction = outward[0] != 0
+            ? (outward[0] > 0 ? OrthogonalDirection.EAST : OrthogonalDirection.WEST)
+            : (outward[1] > 0 ? OrthogonalDirection.SOUTH : OrthogonalDirection.NORTH);
         Long claimId = claim.getID();
         ClaimEditResult result = ClaimExtension.expandSegment(
             claimId == null ? 0L : claimId,
             claim.parent != null,
             polygon,
             edgeIndex,
-            null,
+            direction,
             amount
         );
         return result.success() ? result.preview().polygon() : null;

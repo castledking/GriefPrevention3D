@@ -6,9 +6,7 @@ import com.griefprevention.geometry.OrthogonalPolygon;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.EnumSet;
 import java.util.List;
-import java.util.Set;
 
 /**
  * Geometry for {@code /scrollresize}: how a hotbar scroll maps to a resize step, which side of a claim the
@@ -23,8 +21,9 @@ public final class ScrollResizeGeometry
     public static final int MAX_Y = 4;
     public static final int MAX_Z = 5;
 
-    // Matches /extendclaim: looking further up or down than this targets the top or bottom of a 3D claim.
+    // Matches /extendclaim: away from the claim, looking further up or down than this means its top or bottom.
     private static final double VERTICAL_LOOK_THRESHOLD = 0.75;
+    private static final int AIM_MARGIN = 1;
 
     public enum Face
     {
@@ -44,19 +43,6 @@ public final class ScrollResizeGeometry
             this.dx = dx;
             this.dy = dy;
             this.dz = dz;
-        }
-
-        public @NotNull Face opposite()
-        {
-            switch (this)
-            {
-                case WEST: return EAST;
-                case EAST: return WEST;
-                case DOWN: return UP;
-                case UP: return DOWN;
-                case NORTH: return SOUTH;
-                default: return NORTH;
-            }
         }
     }
 
@@ -99,95 +85,16 @@ public final class ScrollResizeGeometry
         return wrapped;
     }
 
-    public static @NotNull EnumSet<Face> allFaces(boolean is3D)
-    {
-        return is3D ? EnumSet.allOf(Face.class) : EnumSet.of(Face.WEST, Face.EAST, Face.NORTH, Face.SOUTH);
-    }
-
     /**
-     * The sides reachable from a selected corner: two horizontal sides, plus both vertical sides for a 3D claim so
-     * aiming up or down can choose either height boundary. A claim one block thick on an axis has both of that axis's
-     * sides at every corner, so a 1x1x1 claim keeps all six. A point that isn't a corner of the bounds leaves every
-     * side available.
+     * Chooses the side a scroll step should move: the one the player aims at, wherever the session started and
+     * wherever they have walked or flown since.
+     *
+     * <p>From outside the claim that is the side the crosshair is on, so looking down at a claim moves its top; from
+     * inside it is the side ahead, so aiming at the ground moves the bottom. Aiming up to {@value #AIM_MARGIN} block
+     * past an edge still counts, as corners are easy to miss from a distance. When the player looks elsewhere the axis
+     * they look along decides, and the side nearer to them wins over the far one.
      */
-    public static @NotNull EnumSet<Face> cornerFaces(int @NotNull [] bounds, int x, int y, int z, boolean is3D)
-    {
-        EnumSet<Face> faces = EnumSet.noneOf(Face.class);
-        boolean onXSide = addCornerSides(faces, x, bounds[MIN_X], bounds[MAX_X], Face.WEST, Face.EAST);
-        boolean onZSide = addCornerSides(faces, z, bounds[MIN_Z], bounds[MAX_Z], Face.NORTH, Face.SOUTH);
-        boolean onYSide = !is3D || y == bounds[MIN_Y] || y == bounds[MAX_Y];
-        if (!onXSide || !onZSide || !onYSide) return allFaces(is3D);
-
-        if (is3D)
-        {
-            faces.add(Face.DOWN);
-            faces.add(Face.UP);
-        }
-        return faces;
-    }
-
-    private static boolean addCornerSides(
-            @NotNull EnumSet<Face> faces,
-            int coordinate,
-            int min,
-            int max,
-            @NotNull Face minSide,
-            @NotNull Face maxSide)
-    {
-        if (min == max)
-        {
-            if (coordinate != min) return false;
-            faces.add(minSide);
-            faces.add(maxSide);
-            return true;
-        }
-
-        if (coordinate == min) faces.add(minSide);
-        else if (coordinate == max) faces.add(maxSide);
-        else return false;
-        return true;
-    }
-
-    /**
-     * Picks the side the camera points at. Looking steeply up or down picks the top or bottom when allowed;
-     * otherwise the dominant horizontal axis decides, and the side facing the camera wins when both sides of that
-     * axis are allowed.
-     */
-    public static @Nullable Face pickFace(double lookX, double lookY, double lookZ, @NotNull Set<Face> allowed)
-    {
-        if (Math.abs(lookY) > VERTICAL_LOOK_THRESHOLD)
-        {
-            Face vertical = pickOnAxis(allowed, lookY > 0 ? Face.UP : Face.DOWN);
-            if (vertical != null) return vertical;
-        }
-
-        boolean alongX = Math.abs(lookX) >= Math.abs(lookZ);
-        Face facingX = lookX >= 0 ? Face.EAST : Face.WEST;
-        Face facingZ = lookZ >= 0 ? Face.SOUTH : Face.NORTH;
-
-        Face face = pickOnAxis(allowed, alongX ? facingX : facingZ);
-        if (face != null) return face;
-
-        face = pickOnAxis(allowed, alongX ? facingZ : facingX);
-        if (face != null) return face;
-
-        return allowed.isEmpty() ? null : allowed.iterator().next();
-    }
-
-    private static @Nullable Face pickOnAxis(@NotNull Set<Face> allowed, @NotNull Face preferred)
-    {
-        if (allowed.contains(preferred)) return preferred;
-        Face opposite = preferred.opposite();
-        return allowed.contains(opposite) ? opposite : null;
-    }
-
-    /**
-     * Chooses the side a scroll step should move. A steep vertical aim is deliberate: looking down selects the bottom
-     * boundary and looking up selects the top, even when the ray first enters the claim through the opposite face.
-     * Otherwise, the ray selects the surface it reaches; a miss or a disallowed corner face falls back to the camera's
-     * main axis.
-     */
-    public static @Nullable Face targetFace(
+    public static @NotNull Face targetFace(
             double eyeX,
             double eyeY,
             double eyeZ,
@@ -195,21 +102,44 @@ public final class ScrollResizeGeometry
             double lookY,
             double lookZ,
             int @NotNull [] bounds,
-            boolean is3D,
-            @NotNull Set<Face> allowed)
+            boolean is3D)
     {
-        if (is3D && Math.abs(lookY) > VERTICAL_LOOK_THRESHOLD)
+        Face aimed = rayFace(eyeX, eyeY, eyeZ, lookX, lookY, lookZ, bounds, is3D);
+        if (aimed != null) return aimed;
+
+        int[] margin = {
+                bounds[MIN_X] - AIM_MARGIN, bounds[MIN_Y] - AIM_MARGIN, bounds[MIN_Z] - AIM_MARGIN,
+                bounds[MAX_X] + AIM_MARGIN, bounds[MAX_Y] + AIM_MARGIN, bounds[MAX_Z] + AIM_MARGIN
+        };
+        // From within the margin the ray would leave through the far side, which is not what it just missed.
+        if (!contains(margin, eyeX, eyeY, eyeZ, is3D))
         {
-            Face vertical = lookY > 0 ? Face.UP : Face.DOWN;
-            if (allowed.contains(vertical)) return vertical;
+            aimed = rayFace(eyeX, eyeY, eyeZ, lookX, lookY, lookZ, margin, is3D);
+            if (aimed != null) return aimed;
         }
 
-        Face face = rayFace(eyeX, eyeY, eyeZ, lookX, lookY, lookZ, bounds, is3D);
-        if (face == null || !allowed.contains(face))
+        if (is3D && Math.abs(lookY) > VERTICAL_LOOK_THRESHOLD)
         {
-            face = pickFace(lookX, lookY, lookZ, allowed);
+            return sideOnAxis(eyeY, lookY, bounds[MIN_Y], bounds[MAX_Y] + 1, Face.DOWN, Face.UP);
         }
-        return face;
+        return Math.abs(lookX) >= Math.abs(lookZ)
+                ? sideOnAxis(eyeX, lookX, bounds[MIN_X], bounds[MAX_X] + 1, Face.WEST, Face.EAST)
+                : sideOnAxis(eyeZ, lookZ, bounds[MIN_Z], bounds[MAX_Z] + 1, Face.NORTH, Face.SOUTH);
+    }
+
+    private static @NotNull Face sideOnAxis(
+            double eye, double look, double min, double max, @NotNull Face minSide, @NotNull Face maxSide)
+    {
+        if (eye < min) return minSide;
+        if (eye > max) return maxSide;
+        return look >= 0 ? maxSide : minSide;
+    }
+
+    private static boolean contains(int @NotNull [] bounds, double x, double y, double z, boolean is3D)
+    {
+        return x >= bounds[MIN_X] && x <= bounds[MAX_X] + 1
+                && z >= bounds[MIN_Z] && z <= bounds[MAX_Z] + 1
+                && (!is3D || (y >= bounds[MIN_Y] && y <= bounds[MAX_Y] + 1));
     }
 
     /**
@@ -306,8 +236,8 @@ public final class ScrollResizeGeometry
     }
 
     /**
-     * The outward direction of a shaped outline's edge as {@code {dx, dz}}: the direction the claim editor moves the
-     * edge for a positive expansion. Z grows southward, so a positive signed area is a clockwise loop on the map.
+     * The outward direction of a shaped outline's edge as {@code {dx, dz}}, away from the claim. Z grows southward, so
+     * a positive signed area is a clockwise loop on the map.
      */
     public static int @NotNull [] outwardNormal(@NotNull OrthogonalPolygon polygon, int edgeIndex)
     {
@@ -327,47 +257,38 @@ public final class ScrollResizeGeometry
     }
 
     /**
-     * Picks which of the two edges meeting at a shaped claim's corner the camera points along: looking along X moves
-     * the edge that runs north-south, looking along Z moves the edge that runs east-west.
+     * The edge of a shaped outline the player's line of sight reaches first, seen from above. The outline runs through
+     * the claim's border blocks, so each edge is a strip one block wide; where two meet, the side of the corner block
+     * the ray enters through decides.
+     *
+     * @return the edge's index in {@link OrthogonalPolygon#edges()}, or {@code null} if the ray reaches none
      */
-    public static @Nullable Integer cornerEdge(
+    public static @Nullable Integer rayEdge(
             @NotNull OrthogonalPolygon polygon,
-            @NotNull OrthogonalPoint2i corner,
+            double eyeX,
+            double eyeZ,
             double lookX,
             double lookZ)
     {
-        Integer runsAlongZ = null;
-        Integer runsAlongX = null;
+        Integer best = null;
+        double bestDistance = Double.POSITIVE_INFINITY;
+        boolean bestFacesRay = false;
         List<OrthogonalEdge2i> edges = polygon.edges();
         for (int i = 0; i < edges.size(); i++)
         {
             OrthogonalEdge2i edge = edges.get(i);
-            if (!edge.start().equals(corner) && !edge.end().equals(corner)) continue;
+            RaySlab slab = new RaySlab();
+            if (!slab.clip(eyeX, lookX, edge.minX(), edge.maxX() + 1, Face.WEST, Face.EAST)) continue;
+            if (!slab.clip(eyeZ, lookZ, edge.minZ(), edge.maxZ() + 1, Face.NORTH, Face.SOUTH)) continue;
+            // An edge the player stands on is not ahead of them.
+            if (slab.near > slab.far || slab.near < 0 || slab.nearFace == null) continue;
 
-            if (edge.isVertical()) runsAlongZ = i;
-            else if (edge.isHorizontal()) runsAlongX = i;
-        }
-
-        boolean alongX = Math.abs(lookX) >= Math.abs(lookZ);
-        Integer preferred = alongX ? runsAlongZ : runsAlongX;
-        return preferred != null ? preferred : (alongX ? runsAlongX : runsAlongZ);
-    }
-
-    /** Finds where a selected corner ended up after its edge moved, within {@code maxDistance} blocks. */
-    public static @Nullable OrthogonalPoint2i nearestCorner(
-            @NotNull OrthogonalPolygon polygon,
-            @NotNull OrthogonalPoint2i previous,
-            int maxDistance)
-    {
-        OrthogonalPoint2i best = null;
-        int bestDistance = Integer.MAX_VALUE;
-        for (OrthogonalPoint2i corner : polygon.corners())
-        {
-            int distance = Math.abs(corner.x() - previous.x()) + Math.abs(corner.z() - previous.z());
-            if (distance <= maxDistance && distance < bestDistance)
+            boolean facesRay = edge.isVertical() == (slab.nearFace.dx != 0);
+            if (slab.near < bestDistance || (slab.near == bestDistance && facesRay && !bestFacesRay))
             {
-                best = corner;
-                bestDistance = distance;
+                best = i;
+                bestDistance = slab.near;
+                bestFacesRay = facesRay;
             }
         }
         return best;

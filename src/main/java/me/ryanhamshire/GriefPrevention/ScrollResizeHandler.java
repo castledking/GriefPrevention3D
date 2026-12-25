@@ -36,7 +36,6 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
-import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -134,9 +133,8 @@ public class ScrollResizeHandler implements Listener
         PlayerData playerData = this.dataStore.getPlayerData(playerId);
         this.sessions.remove(playerId);
 
-        // A claim selected by right-clicking one of its corners limits the session to the sides at that corner.
+        // Right-clicking a corner selects the claim to resize; the camera still reaches every side of it.
         Claim claim;
-        Location corner = null;
         Claim selected = playerData.claimResizing != null && playerData.claimResizing.inDataStore
                 ? playerData.claimResizing
                 : null;
@@ -155,7 +153,6 @@ public class ScrollResizeHandler implements Listener
         else if (selected != null)
         {
             claim = selected;
-            corner = playerData.lastShovelLocation;
         }
         else
         {
@@ -179,13 +176,10 @@ public class ScrollResizeHandler implements Listener
         playerData.lastShovelLocation = null;
 
         long now = System.currentTimeMillis();
-        Session session = new Session(claim, corner, player.getInventory().getHeldItemSlot(), now);
+        Session session = new Session(claim, player.getInventory().getHeldItemSlot(), now);
         this.sessions.put(playerId, session);
 
-        GriefPrevention.sendMessage(
-                player,
-                TextMode.Instr,
-                session.isCornerSelection() ? Messages.ScrollResizeStartCorner : Messages.ScrollResizeStart);
+        GriefPrevention.sendMessage(player, TextMode.Instr, Messages.ScrollResizeStart);
         requestRender(player, session);
         scheduleTick(player, session);
     }
@@ -334,9 +328,14 @@ public class ScrollResizeHandler implements Listener
         Vector look = player.getLocation().getDirection();
         if (session.shaped)
         {
-            Integer edgeIndex = session.corner != null
-                    ? ScrollResizeGeometry.cornerEdge(session.polygon, session.corner, look.getX(), look.getZ())
-                    : this.plugin.resolveShapedSegmentForPlayer(session.polygon, player.getLocation());
+            // The segment the player stands in front of, as /expandclaim; otherwise the one they aim at from afar.
+            Location location = player.getLocation();
+            Integer edgeIndex = this.plugin.resolveShapedSegmentForPlayer(session.polygon, location);
+            if (edgeIndex == null)
+            {
+                edgeIndex = ScrollResizeGeometry.rayEdge(
+                        session.polygon, location.getX(), location.getZ(), look.getX(), look.getZ());
+            }
             if (edgeIndex == null)
             {
                 sendStatus(player, session, TextMode.Err, message(player, Messages.ScrollResizeNoSegment), true);
@@ -352,27 +351,16 @@ public class ScrollResizeHandler implements Listener
                 return;
             }
 
-            if (session.corner != null)
-            {
-                OrthogonalPoint2i moved = ScrollResizeGeometry.nearestCorner(next, session.corner, Math.abs(amount));
-                if (moved != null) session.corner = moved;
-            }
             session.polygon = next;
         }
         else
         {
-            // A steep vertical aim selects the top/bottom boundary the player intends; otherwise the side the ray
-            // hits wins, with a fallback when it misses or hits a side a corner selection doesn't reach.
             Location eye = player.getEyeLocation();
             Face face = ScrollResizeGeometry.targetFace(
                     eye.getX(), eye.getY(), eye.getZ(), look.getX(), look.getY(), look.getZ(),
-                    session.bounds, session.claim.is3D(), session.allowedFaces);
-            int[] next = null;
-            if (face != null)
-            {
-                double facing = ScrollResizeGeometry.facing(face, look.getX(), look.getY(), look.getZ());
-                next = ScrollResizeGeometry.step(session.bounds, face, ScrollResizeGeometry.directedStep(scroll, facing));
-            }
+                    session.bounds, session.claim.is3D());
+            double facing = ScrollResizeGeometry.facing(face, look.getX(), look.getY(), look.getZ());
+            int[] next = ScrollResizeGeometry.step(session.bounds, face, ScrollResizeGeometry.directedStep(scroll, facing));
             if (next == null)
             {
                 sendStatus(player, session, TextMode.Err, message(player, Messages.ScrollResizeLimit), true);
@@ -861,10 +849,8 @@ public class ScrollResizeHandler implements Listener
         private final boolean shaped;
         private final int @NotNull [] originalBounds;
         private int @NotNull [] bounds;
-        private final @NotNull EnumSet<Face> allowedFaces;
         private final @Nullable OrthogonalPolygon originalPolygon;
         private OrthogonalPolygon polygon;
-        private @Nullable OrthogonalPoint2i corner;
         private int clientSlot;
         private long lastScrollMillis;
         private long lastActivityMillis;
@@ -876,7 +862,7 @@ public class ScrollResizeHandler implements Listener
         private @Nullable String lastChatStatus;
         private long lastChatStatusMillis;
 
-        private Session(@NotNull Claim claim, @Nullable Location selectedCorner, int heldSlot, long now)
+        private Session(@NotNull Claim claim, int heldSlot, long now)
         {
             this.claim = claim;
             this.shaped = claim.isShaped();
@@ -893,39 +879,11 @@ public class ScrollResizeHandler implements Listener
             };
             this.bounds = this.originalBounds.clone();
 
-            if (this.shaped)
-            {
-                this.originalPolygon = claim.getBoundaryPolygon();
-                this.polygon = this.originalPolygon;
-                OrthogonalPoint2i point = selectedCorner == null
-                        ? null
-                        : new OrthogonalPoint2i(selectedCorner.getBlockX(), selectedCorner.getBlockZ());
-                this.corner = point != null && this.polygon.corners().contains(point) ? point : null;
-                this.allowedFaces = ScrollResizeGeometry.allFaces(false);
-            }
-            else
-            {
-                this.originalPolygon = null;
-                this.polygon = null;
-                this.corner = null;
-                this.allowedFaces = selectedCorner == null
-                        ? ScrollResizeGeometry.allFaces(claim.is3D())
-                        : ScrollResizeGeometry.cornerFaces(
-                                this.bounds,
-                                selectedCorner.getBlockX(),
-                                selectedCorner.getBlockY(),
-                                selectedCorner.getBlockZ(),
-                                claim.is3D());
-            }
+            this.originalPolygon = this.shaped ? claim.getBoundaryPolygon() : null;
+            this.polygon = this.originalPolygon;
 
             this.clientSlot = heldSlot;
             this.lastActivityMillis = now;
-        }
-
-        private boolean isCornerSelection()
-        {
-            if (this.shaped) return this.corner != null;
-            return this.allowedFaces.size() < ScrollResizeGeometry.allFaces(this.claim.is3D()).size();
         }
 
         private boolean hasChanges()

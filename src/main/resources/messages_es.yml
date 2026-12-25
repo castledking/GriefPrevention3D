@@ -67,7 +67,6 @@ Messages:
   ShapedClaimsDisabled: Los terrenos con forma estan desactivados en este servidor.
   ShapedSubClaimsDisabled: Las subdivisiones con forma están deshabilitadas en este servidor.
   ScrollResizeStart: "Redimensionar con la rueda: mira un lado y desplaza hacia arriba para alejarlo de ti o hacia abajo para acercarlo. Clic derecho para aplicar; clic izquierdo o soltar (Q) para cancelar."
-  ScrollResizeStartCorner: "Redimensionar con la rueda: mira a lo largo de un lado de la esquina que seleccionaste y desplaza hacia arriba para alejarlo de ti o hacia abajo para acercarlo. Clic derecho para aplicar; clic izquierdo o soltar (Q) para cancelar."
   ScrollResizeNeedTool: "Sostén tu pala de oro para redimensionar con la rueda."
   ScrollResizeNoClaim: "Colócate dentro de un terreno protegido, o haz clic derecho en una de sus esquinas con tu pala de oro, y luego usa /scrollresize."
   ScrollResizeSize: "{0} x {1}"

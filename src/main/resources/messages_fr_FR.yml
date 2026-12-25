@@ -67,7 +67,6 @@ Messages:
   ShapedClaimsDisabled: Les terrains personnalisés sont désactivés sur ce serveur.
   ShapedSubClaimsDisabled: Les subdivisions personnalisées sont désactivées sur ce serveur.
   ScrollResizeStart: "Redimensionnement à la molette : regardez un côté, puis faites défiler vers le haut pour l'éloigner de vous ou vers le bas pour le rapprocher. Clic droit pour appliquer ; clic gauche ou lâcher (Q) pour annuler."
-  ScrollResizeStartCorner: "Redimensionnement à la molette : regardez le long d'un côté du coin sélectionné, puis faites défiler vers le haut pour l'éloigner de vous ou vers le bas pour le rapprocher. Clic droit pour appliquer ; clic gauche ou lâcher (Q) pour annuler."
   ScrollResizeNeedTool: "Tenez votre pelle en or pour redimensionner à la molette."
   ScrollResizeNoClaim: "Placez-vous dans un terrain, ou faites un clic droit sur l'un de ses coins avec votre pelle en or, puis utilisez /scrollresize."
   ScrollResizeSize: "{0} x {1}"

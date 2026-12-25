@@ -68,7 +68,6 @@ Messages:
   ShapedClaimsDisabled: Şekilli bölgeler bu sunucuda devre dışı.
   ShapedSubClaimsDisabled: Şekilli alt bölgeler bu sunucuda devre dışı.
   ScrollResizeStart: "Kaydırarak boyutlandırma: bir kenara bakın, onu sizden uzağa itmek için yukarı, size doğru çekmek için aşağı kaydırın. Uygulamak için sağ tıklayın; iptal etmek için sol tıklayın veya bırakın (Q)."
-  ScrollResizeStartCorner: "Kaydırarak boyutlandırma: seçtiğiniz köşedeki bir kenar boyunca bakın, onu sizden uzağa itmek için yukarı, size doğru çekmek için aşağı kaydırın. Uygulamak için sağ tıklayın; iptal etmek için sol tıklayın veya bırakın (Q)."
   ScrollResizeNeedTool: "Kaydırarak boyutlandırmayı kullanmak için altın bir kürek tutun."
   ScrollResizeNoClaim: "Bir bölgenin içinde durun veya altın kürekle köşelerinden birine sağ tıklayın, ardından /scrollresize kullanın."
   ScrollResizeSize: "{0} x {1}"

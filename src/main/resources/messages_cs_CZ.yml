@@ -67,7 +67,6 @@ Messages:
   ShapedClaimsDisabled: Tvarované claimy jsou na tomto serveru zakázány.
   ShapedSubClaimsDisabled: "Tvarované subdivize jsou na tomto serveru zakázány."
   ScrollResizeStart: "Změna velikosti kolečkem: podívej se na stranu a posuň kolečkem nahoru, abys ji odsunul od sebe, nebo dolů, abys ji přitáhl k sobě. Pravým kliknutím potvrdíš; levým kliknutím nebo zahozením (Q) zrušíš."
-  ScrollResizeStartCorner: "Změna velikosti kolečkem: podívej se podél strany u vybraného rohu a posuň kolečkem nahoru, abys ji odsunul od sebe, nebo dolů, abys ji přitáhl k sobě. Pravým kliknutím potvrdíš; levým kliknutím nebo zahozením (Q) zrušíš."
   ScrollResizeNeedTool: "Pro změnu velikosti kolečkem drž zlatou lopatu."
   ScrollResizeNoClaim: "Stůj uvnitř claimu nebo klikni zlatou lopatou pravým tlačítkem na jeden z jeho rohů a pak použij /scrollresize."
   ScrollResizeSize: "{0} x {1}"

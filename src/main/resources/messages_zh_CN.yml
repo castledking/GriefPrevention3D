@@ -67,7 +67,6 @@ Messages:
   ShapedClaimsDisabled: 此服务器上已禁用自定义形状领地。
   ShapedSubClaimsDisabled: 此服务器已禁用自定义形状子领地。
   ScrollResizeStart: "滚轮调整：看向一条边，向上滚动将它推离你，向下滚动将它拉近你。右键应用；左键或丢弃（Q）取消。"
-  ScrollResizeStartCorner: "滚轮调整：沿着所选角落的一条边看去，向上滚动将它推离你，向下滚动将它拉近你。右键应用；左键或丢弃（Q）取消。"
   ScrollResizeNeedTool: "手持金铲子才能使用滚轮调整。"
   ScrollResizeNoClaim: "请站在领地内，或用金铲子右键单击领地的一个角落，然后使用 /scrollresize。"
   ScrollResizeSize: "{0} x {1}"

@@ -81,7 +81,6 @@ public enum Messages
     ShapedSubdivisionMode("Shaped subdivision mode. Right-click inside one of your claims to place corners, then click your first corner again to close the subdivision. Click an existing shaped subdivision's boundary to reshape it. Use /basicclaims to exit."),
     ShapedSubClaimsDisabled("Shaped subdivisions are disabled on this server."),
     ScrollResizeStart("Scroll resize: look at a side, then scroll up to push it away from you or down to pull it toward you. Right-click to apply; left-click or drop (Q) to cancel."),
-    ScrollResizeStartCorner("Scroll resize: look along a side at the corner you selected, then scroll up to push it away from you or down to pull it toward you. Right-click to apply; left-click or drop (Q) to cancel."),
     ScrollResizeNeedTool("Hold your claim tool to use scroll resize."),
     ScrollResizeNoClaim("Stand in a claim, or right-click one of its corners with your claim tool, then run /scrollresize."),
     ScrollResizeSize("{0} x {1}", "0: width; 1: length"),

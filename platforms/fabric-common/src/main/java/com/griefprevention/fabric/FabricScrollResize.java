@@ -28,7 +28,6 @@ import org.apache.logging.log4j.Logger;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -221,15 +220,14 @@ public final class FabricScrollResize
         ServerLevel level = FabricVersionCompat.level(player);
         this.sessions.remove(player.getUUID());
 
-        // A claim selected by right-clicking one of its corners limits the session to the sides there.
-        FabricClaimToolHooks.SelectedCorner selection = this.tools.selectedCorner(player);
-        ClaimSnapshot selected = selection == null ? null : this.claims.claimById(selection.claimId());
+        // Right-clicking a corner selects the claim to resize; the camera still reaches every side of it.
+        Long selectedId = this.tools.selectedClaimId(player);
+        ClaimSnapshot selected = selectedId == null ? null : this.claims.claimById(selectedId);
         ClaimSnapshot standingIn = this.claims.findClaimAt(level, player.blockPosition());
         // The subdivision the player looks at wins over a leftover selection of the claim around it
         // and over where they stand, so claims too small to stand in are easy to target.
         ClaimSnapshot lookingAt = claimAtTarget(player, level);
         ClaimSnapshot claim;
-        BlockPos corner = null;
         if (lookingAt != null && depth(lookingAt) > depth(selected) && depth(lookingAt) > depth(standingIn))
         {
             claim = lookingAt;
@@ -237,7 +235,6 @@ public final class FabricScrollResize
         else if (selected != null)
         {
             claim = selected;
-            corner = selection.corner();
         }
         else
         {
@@ -261,12 +258,10 @@ public final class FabricScrollResize
         }
 
         this.tools.clearSelection(player);
-        Session session = new Session(claim, level, corner, remainingClaimBlocks(player, claim));
+        Session session = new Session(claim, level, remainingClaimBlocks(player, claim));
         session.clientSlot = ((InventoryAccessor) player.getInventory()).griefPrevention$getSelected();
         this.sessions.put(player.getUUID(), session);
-        sender.send(TextMode.INSTRUCTION, session.cornerSelection
-                ? MessageKey.SCROLL_RESIZE_START_CORNER
-                : MessageKey.SCROLL_RESIZE_START);
+        sender.send(TextMode.INSTRUCTION, MessageKey.SCROLL_RESIZE_START);
         return true;
     }
 
@@ -384,19 +379,12 @@ public final class FabricScrollResize
 
     private void applyStep(@NotNull ServerPlayer player, @NotNull Session session, int scroll)
     {
-        // A steep vertical aim selects the top/bottom boundary the player intends; otherwise the
-        // side the line of sight hits wins, with a fallback when it misses or hits a disallowed side.
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getViewVector(1.0F);
         Face face = ScrollResizeGeometry.targetFace(
-                eye.x, eye.y, eye.z, look.x, look.y, look.z,
-                session.bounds, session.threeDimensional, session.allowedFaces);
-        int[] next = null;
-        if (face != null)
-        {
-            double facing = ScrollResizeGeometry.facing(face, look.x, look.y, look.z);
-            next = ScrollResizeGeometry.step(session.bounds, face, ScrollResizeGeometry.directedStep(scroll, facing));
-        }
+                eye.x, eye.y, eye.z, look.x, look.y, look.z, session.bounds, session.threeDimensional);
+        double facing = ScrollResizeGeometry.facing(face, look.x, look.y, look.z);
+        int[] next = ScrollResizeGeometry.step(session.bounds, face, ScrollResizeGeometry.directedStep(scroll, facing));
         if (next == null)
         {
             this.feedback.sendActionBar(player, TextMode.ERROR, this.feedback.format(MessageKey.SCROLL_RESIZE_LIMIT));
@@ -613,8 +601,6 @@ public final class FabricScrollResize
         private final boolean threeDimensional;
         private final int @NotNull [] originalBounds;
         private int @NotNull [] bounds;
-        private final @NotNull EnumSet<Face> allowedFaces;
-        private final boolean cornerSelection;
         private final int originalArea;
         /** The owner's claim blocks left before the resize, for a top-level claim of their own. */
         private final @Nullable Integer remainingBefore;
@@ -630,7 +616,6 @@ public final class FabricScrollResize
         private Session(
                 @NotNull ClaimSnapshot claim,
                 @NotNull ServerLevel level,
-                @Nullable BlockPos corner,
                 @Nullable Integer remainingBefore)
         {
             this.claimId = Objects.requireNonNull(claim.id());
@@ -641,12 +626,6 @@ public final class FabricScrollResize
                     bounds.minX(), bounds.minY(), bounds.minZ(), bounds.maxX(), bounds.maxY(), bounds.maxZ()
             };
             this.bounds = this.originalBounds.clone();
-            EnumSet<Face> all = ScrollResizeGeometry.allFaces(this.threeDimensional);
-            this.allowedFaces = corner == null
-                    ? all
-                    : ScrollResizeGeometry.cornerFaces(
-                            this.bounds, corner.getX(), corner.getY(), corner.getZ(), this.threeDimensional);
-            this.cornerSelection = this.allowedFaces.size() < all.size();
             this.originalArea = bounds.area();
             this.remainingBefore = remainingBefore;
         }

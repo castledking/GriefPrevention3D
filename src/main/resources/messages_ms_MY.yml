@@ -67,7 +67,6 @@ Messages:
   ShapedClaimsDisabled: Kawasan tuntutan berbentuk dilumpuhkan di pelayan ini.
   ShapedSubClaimsDisabled: Subbahagian berbentuk dilumpuhkan di pelayan ini.
   ScrollResizeStart: "Saiz semula tatal: lihat pada satu sisi, kemudian tatal ke atas untuk menolaknya menjauhi anda atau ke bawah untuk menariknya ke arah anda. Klik kanan untuk menggunakan; klik kiri atau jatuhkan (Q) untuk membatalkan."
-  ScrollResizeStartCorner: "Saiz semula tatal: lihat sepanjang satu sisi pada bucu yang anda pilih, kemudian tatal ke atas untuk menolaknya menjauhi anda atau ke bawah untuk menariknya ke arah anda. Klik kanan untuk menggunakan; klik kiri atau jatuhkan (Q) untuk membatalkan."
   ScrollResizeNeedTool: "Pegang penyodok emas untuk menggunakan saiz semula tatal."
   ScrollResizeNoClaim: "Berdiri di dalam kawasan tuntutan, atau klik kanan salah satu bucunya dengan penyodok emas anda, kemudian gunakan /scrollresize."
   ScrollResizeSize: "{0} x {1}"

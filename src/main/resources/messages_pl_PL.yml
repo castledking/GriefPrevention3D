@@ -67,7 +67,6 @@ Messages:
   ShapedClaimsDisabled: Tereny o dowolnym kształcie są wyłączone na tym serwerze.
   ShapedSubClaimsDisabled: Podziały o dowolnym kształcie są wyłączone na tym serwerze.
   ScrollResizeStart: "Zmiana rozmiaru kółkiem: spójrz na bok i przewiń w górę, aby odsunąć go od siebie, lub w dół, aby przysunąć go do siebie. Prawy przycisk, aby zastosować; lewy przycisk lub wyrzucenie (Q), aby anulować."
-  ScrollResizeStartCorner: "Zmiana rozmiaru kółkiem: spójrz wzdłuż boku przy wybranym narożniku i przewiń w górę, aby odsunąć go od siebie, lub w dół, aby przysunąć go do siebie. Prawy przycisk, aby zastosować; lewy przycisk lub wyrzucenie (Q), aby anulować."
   ScrollResizeNeedTool: "Trzymaj złotą łopatę, aby zmieniać rozmiar kółkiem."
   ScrollResizeNoClaim: "Stań wewnątrz terenu albo kliknij prawym przyciskiem złotą łopatą jeden z jego narożników, a potem użyj /scrollresize."
   ScrollResizeSize: "{0} x {1}"

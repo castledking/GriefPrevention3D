@@ -14,9 +14,12 @@ import com.griefprevention.claims.editor.ScrollResizeGeometry.Face;
 import com.griefprevention.geometry.OrthogonalEdge2i;
 import com.griefprevention.geometry.OrthogonalPoint2i;
 import com.griefprevention.geometry.OrthogonalPolygon;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.bukkit.Location;
 import org.junit.jupiter.api.Test;
@@ -48,42 +51,6 @@ class ScrollResizeGeometryTest {
     }
 
     @Test
-    void insideAClaimTheCameraPicksAnySide() {
-        EnumSet<Face> all2D = ScrollResizeGeometry.allFaces(false);
-        assertEquals(Face.EAST, ScrollResizeGeometry.pickFace(1, 0, 0.2, all2D));
-        assertEquals(Face.NORTH, ScrollResizeGeometry.pickFace(0.1, 0, -1, all2D));
-        assertEquals(Face.SOUTH, ScrollResizeGeometry.pickFace(0.1, 0.95, 0.2, all2D), "2D claims have no top");
-
-        EnumSet<Face> all3D = ScrollResizeGeometry.allFaces(true);
-        assertEquals(Face.UP, ScrollResizeGeometry.pickFace(0.1, 0.9, 0.1, all3D));
-        assertEquals(Face.DOWN, ScrollResizeGeometry.pickFace(0.1, -0.9, 0.1, all3D));
-    }
-
-    @Test
-    void aCornerSelectionOnlyReachesTheSidesAtThatCorner() {
-        int[] bounds = {0, 60, 0, 10, 60, 10};
-        EnumSet<Face> faces = ScrollResizeGeometry.cornerFaces(bounds, 10, 60, 0, false);
-
-        assertEquals(EnumSet.of(Face.EAST, Face.NORTH), faces);
-        // Looking west still moves the east side: the camera only picks the axis.
-        assertEquals(Face.EAST, ScrollResizeGeometry.pickFace(-1, 0, 0, faces));
-        assertEquals(Face.NORTH, ScrollResizeGeometry.pickFace(0, 0, 1, faces));
-    }
-
-    @Test
-    void a3DCornerAddsTheTopOrBottom() {
-        int[] bounds = {0, 70, 0, 5, 80, 5};
-        assertEquals(EnumSet.of(Face.WEST, Face.SOUTH, Face.DOWN, Face.UP), ScrollResizeGeometry.cornerFaces(bounds, 0, 80, 5, true));
-        assertEquals(EnumSet.of(Face.EAST, Face.NORTH, Face.DOWN, Face.UP), ScrollResizeGeometry.cornerFaces(bounds, 5, 70, 0, true));
-    }
-
-    @Test
-    void aPointThatIsNotACornerLeavesEverySide() {
-        int[] bounds = {0, 60, 0, 10, 60, 10};
-        assertEquals(ScrollResizeGeometry.allFaces(false), ScrollResizeGeometry.cornerFaces(bounds, 4, 60, 0, false));
-    }
-
-    @Test
     void stepsMoveOneSideAndNeverCollapseTheClaim() {
         int[] bounds = {0, 60, 0, 10, 60, 10};
 
@@ -93,32 +60,6 @@ class ScrollResizeGeometryTest {
 
         int[] thin = {0, 60, 0, 0, 60, 10};
         assertNull(ScrollResizeGeometry.step(thin, Face.EAST, -1));
-    }
-
-    @Test
-    void aShapedCornerPicksTheEdgeTheCameraLooksAlong() {
-        OrthogonalPolygon polygon = OrthogonalPolygon.fromRectangle(0, 0, 10, 10);
-        OrthogonalPoint2i corner = new OrthogonalPoint2i(10, 0);
-
-        Integer alongX = ScrollResizeGeometry.cornerEdge(polygon, corner, 1, 0);
-        Integer alongZ = ScrollResizeGeometry.cornerEdge(polygon, corner, 0, 1);
-
-        assertNotNull(alongX);
-        assertNotNull(alongZ);
-        OrthogonalEdge2i xEdge = polygon.edges().get(alongX);
-        OrthogonalEdge2i zEdge = polygon.edges().get(alongZ);
-        assertEquals(10, xEdge.start().x());
-        assertEquals(10, xEdge.end().x());
-        assertEquals(0, zEdge.start().z());
-        assertEquals(0, zEdge.end().z());
-    }
-
-    @Test
-    void aMovedCornerIsFoundNearItsOldSpot() {
-        OrthogonalPolygon polygon = OrthogonalPolygon.fromRectangle(0, 0, 11, 10);
-        assertEquals(new OrthogonalPoint2i(11, 0),
-                ScrollResizeGeometry.nearestCorner(polygon, new OrthogonalPoint2i(10, 0), 1));
-        assertNull(ScrollResizeGeometry.nearestCorner(polygon, new OrthogonalPoint2i(5, 5), 1));
     }
 
     @Test
@@ -145,36 +86,28 @@ class ScrollResizeGeometryTest {
         ));
         claim.setShapedCorners(lShape.corners());
 
-        int eastEdge = -1;
-        for (int i = 0; i < lShape.edges().size(); i++) {
-            OrthogonalEdge2i edge = lShape.edges().get(i);
-            if (edge.isVertical() && edge.start().x() == 20) eastEdge = i;
+        // Players may draw the outline either way round.
+        List<OrthogonalPoint2i> reversed = new ArrayList<>(lShape.closedPath());
+        Collections.reverse(reversed);
+        for (OrthogonalPolygon polygon : Arrays.asList(lShape, OrthogonalPolygon.fromClosedPath(reversed))) {
+            assertEquals(6, polygon.edges().size());
+            for (int i = 0; i < polygon.edges().size(); i++) {
+                OrthogonalEdge2i edge = polygon.edges().get(i);
+                int[] outward = ScrollResizeGeometry.outwardNormal(polygon, i);
+                for (int amount : new int[] {1, -1}) {
+                    OrthogonalPolygon moved = plugin.expandShapedSegment(claim, polygon, i, amount);
+                    assertNotNull(moved);
+                    Set<OrthogonalPoint2i> expected = new HashSet<>(polygon.corners());
+                    for (OrthogonalPoint2i corner : Arrays.asList(edge.start(), edge.end())) {
+                        expected.remove(corner);
+                        expected.add(new OrthogonalPoint2i(
+                                corner.x() + outward[0] * amount, corner.z() + outward[1] * amount));
+                    }
+                    assertEquals(expected, new HashSet<>(moved.corners()), edge + " by " + amount);
+                    assertEquals(amount > 0, moved.cellCount() > polygon.cellCount(), edge + " by " + amount);
+                }
+            }
         }
-
-        OrthogonalPolygon grown = plugin.expandShapedSegment(claim, lShape, eastEdge, 1);
-        OrthogonalPolygon shrunk = plugin.expandShapedSegment(claim, lShape, eastEdge, -1);
-
-        assertNotNull(grown);
-        assertNotNull(shrunk);
-        assertEquals(21, grown.maxX());
-        assertEquals(19, shrunk.maxX());
-        assertEquals(0, grown.minX());
-        assertEquals(0, shrunk.minX());
-        assertArrayEquals(new int[] {1, 0}, ScrollResizeGeometry.outwardNormal(lShape, eastEdge),
-                "the normal used to flip scrolling must match the direction the editor grows the edge");
-    }
-
-    @Test
-    void aSingleBlockCornerReachesEverySide() {
-        int[] bounds = {5, 70, 5, 5, 70, 5};
-        assertEquals(ScrollResizeGeometry.allFaces(true), ScrollResizeGeometry.cornerFaces(bounds, 5, 70, 5, true));
-    }
-
-    @Test
-    void aOneBlockThickClaimKeepsBothSidesOfThatAxisAtItsCorners() {
-        int[] bounds = {3, 70, 0, 3, 80, 10};
-        assertEquals(EnumSet.of(Face.WEST, Face.EAST, Face.NORTH, Face.DOWN, Face.UP),
-                ScrollResizeGeometry.cornerFaces(bounds, 3, 80, 0, true));
     }
 
     @Test
@@ -201,24 +134,73 @@ class ScrollResizeGeometryTest {
         }
     }
 
-    @Test
-    void lookingDownOnASingleBlockTargetsItsTop() {
-        int[] bounds = {5, 70, 5, 5, 70, 5};
-        // Eyes two blocks above the block, looking almost straight down at it.
-        Face face = ScrollResizeGeometry.rayFace(5.5, 72.6, 5.5, 0.05, -0.99, 0.05, bounds, true);
-
-        assertEquals(Face.UP, face);
+    /** The side targeted by a player at (x, y, z) whose crosshair is on (atX, atY, atZ). */
+    private static Face aim(int[] bounds, boolean is3D, double x, double y, double z, double atX, double atY, double atZ) {
+        double dx = atX - x, dy = atY - y, dz = atZ - z;
+        double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        return ScrollResizeGeometry.targetFace(x, y, z, dx / length, dy / length, dz / length, bounds, is3D);
     }
 
     @Test
-    void aimingAtTheGroundSelectsAndResizesTheBottomBoundary() {
-        int[] bounds = {5, 60, 5, 10, 69, 10};
-        EnumSet<Face> allowed = ScrollResizeGeometry.cornerFaces(bounds, 5, 69, 5, true);
+    void walkingAroundASubdivisionReachesEverySideFromOutside() {
+        int[] bounds = {0, 60, 0, 9, 69, 9};
+        assertEquals(Face.WEST, aim(bounds, true, -6, 65, 5, 0, 65, 5));
+        assertEquals(Face.EAST, aim(bounds, true, 16, 65, 5, 10, 65, 5));
+        assertEquals(Face.NORTH, aim(bounds, true, 5, 65, -6, 5, 65, 0));
+        assertEquals(Face.SOUTH, aim(bounds, true, 5, 65, 16, 5, 65, 10));
+        assertEquals(Face.UP, aim(bounds, true, 5, 80, 5, 5, 70, 5.5));
+        assertEquals(Face.DOWN, aim(bounds, true, 5, 50, 5, 5, 60, 5.5));
+    }
 
-        // The ray enters this subdivision through its top, but the steep downward aim selects its bottom boundary.
-        assertEquals(Face.UP, ScrollResizeGeometry.rayFace(7.5, 72.6, 7.5, 0.05, -0.99, 0.05, bounds, true));
-        Face face = ScrollResizeGeometry.targetFace(
-                7.5, 72.6, 7.5, 0.05, -0.99, 0.05, bounds, true, allowed);
+    @Test
+    void flyingAboveASubdivisionASteepAimAtASideStillMovesThatSide() {
+        int[] bounds = {0, 60, 0, 9, 69, 9};
+        // Hovering east of it and looking about 65 degrees down at the middle of its east side.
+        assertEquals(Face.EAST, aim(bounds, true, 13, 71, 5, 10, 64.5, 5));
+        assertEquals(Face.NORTH, aim(bounds, true, 5, 71, -3, 5, 64.5, 0));
+        // And from below, looking steeply up at the west side.
+        assertEquals(Face.WEST, aim(bounds, true, -3, 58, 5, 0, 65, 5));
+    }
+
+    @Test
+    void aimingAtACornerMovesASideOfThatCorner() {
+        int[] bounds = {0, 60, 0, 9, 69, 9};
+        // The south-east corner post, seen from the east and from the south.
+        assertEquals(Face.EAST, aim(bounds, true, 18, 65, 8, 10, 65, 9.5));
+        assertEquals(Face.SOUTH, aim(bounds, true, 8, 65, 18, 9.5, 65, 10));
+        // The north-west one, on the far side of where that session may have started.
+        assertEquals(Face.WEST, aim(bounds, true, -8, 65, 1, 0, 65, 0.5));
+        assertEquals(Face.NORTH, aim(bounds, true, 1, 65, -8, 0.5, 65, 0));
+    }
+
+    @Test
+    void narrowlyMissingTheClaimStillMovesTheNearSide() {
+        int[] bounds = {0, 60, 0, 9, 69, 9};
+        // Half a block past the south-east corner, then half a block over the top edge: never the far side.
+        assertEquals(Face.EAST, aim(bounds, true, 18, 65, 9, 10, 65, 10.5));
+        assertEquals(Face.EAST, aim(bounds, true, 18, 70.4, 5, 10, 70.4, 5));
+        assertEquals(Face.EAST, aim(bounds, false, 18, 65, 9, 10, 65, 10.5));
+    }
+
+    @Test
+    void lookingPastTheClaimMovesTheSideNearestThePlayer() {
+        int[] bounds = {0, 60, 0, 9, 69, 9};
+        // West of the claim, whichever way along X the camera points.
+        assertEquals(Face.WEST, ScrollResizeGeometry.targetFace(-10, 65, 20, 1, 0, 0, bounds, true));
+        assertEquals(Face.WEST, ScrollResizeGeometry.targetFace(-10, 65, 20, -1, 0, 0, bounds, true));
+        // Beside it, between its two ends: the end ahead.
+        assertEquals(Face.EAST, ScrollResizeGeometry.targetFace(5, 65, 20, 1, 0, 0, bounds, true));
+        assertEquals(Face.WEST, ScrollResizeGeometry.targetFace(5, 65, 20, -1, 0, 0, bounds, true));
+        // Standing next to it and looking at the ground outside it.
+        assertEquals(Face.DOWN, ScrollResizeGeometry.targetFace(5, 62, 12, 0, -1, 0, bounds, true));
+        assertEquals(Face.SOUTH, ScrollResizeGeometry.targetFace(5, 62, 12, 0, -0.95, 0.31, bounds, false),
+                "2D claims have no bottom");
+    }
+
+    @Test
+    void insideAClaimAimingAtTheGroundMovesTheBottom() {
+        int[] bounds = {5, 60, 5, 10, 69, 10};
+        Face face = aim(bounds, true, 7.5, 61.6, 7.5, 7.6, 60, 7.6);
         assertEquals(Face.DOWN, face);
 
         double facing = ScrollResizeGeometry.facing(face, 0.05, -0.99, 0.05);
@@ -226,6 +208,47 @@ class ScrollResizeGeometryTest {
         int[] pulledToward = ScrollResizeGeometry.step(bounds, face, ScrollResizeGeometry.directedStep(-1, facing));
         assertArrayEquals(new int[] {5, 59, 5, 10, 69, 10}, pushedAway);
         assertArrayEquals(new int[] {5, 61, 5, 10, 69, 10}, pulledToward);
+    }
+
+    @Test
+    void lookingDownOnAClaimFromAboveMovesItsTop() {
+        assertEquals(Face.UP, aim(new int[] {5, 70, 5, 5, 70, 5}, true, 5.5, 72.6, 5.5, 5.6, 71, 5.6));
+        assertEquals(Face.UP, aim(new int[] {5, 60, 5, 10, 69, 10}, true, 7.5, 72.6, 7.5, 7.6, 70, 7.6));
+    }
+
+    @Test
+    void theCameraReachesEverySegmentOfAShapedOutline() {
+        // An L: the north part is x 0..8, the south part x 0..20 from z 12.
+        OrthogonalPolygon lShape = OrthogonalPolygon.fromClosedPath(Arrays.asList(
+            new OrthogonalPoint2i(0, 0),
+            new OrthogonalPoint2i(8, 0),
+            new OrthogonalPoint2i(8, 12),
+            new OrthogonalPoint2i(20, 12),
+            new OrthogonalPoint2i(20, 20),
+            new OrthogonalPoint2i(0, 20),
+            new OrthogonalPoint2i(0, 0)
+        ));
+        assertEdge(lShape, true, 0, -10, 5, 0, 6);
+        assertEdge(lShape, true, 8, 25, 2, 9, 4);
+        assertEdge(lShape, false, 12, 25, 2, 15, 12);
+        assertEdge(lShape, true, 20, 30, 10, 21, 15);
+        assertEdge(lShape, false, 20, 30, 30, 15, 21);
+        assertEdge(lShape, false, 0, -10, -10, 4, 0);
+        // The two sides of the south-east corner block belong to the two segments that meet there.
+        assertEdge(lShape, true, 20, 30, 18, 21, 20.5);
+        assertEdge(lShape, false, 20, 18, 30, 20.5, 21);
+        // From inside, the segment ahead; looking away from the claim, none.
+        assertEdge(lShape, true, 0, 4, 5, 0, 6);
+        assertNull(ScrollResizeGeometry.rayEdge(lShape, 30, 10, 1, 0));
+    }
+
+    private static void assertEdge(
+            OrthogonalPolygon polygon, boolean runsAlongZ, int coordinate, double x, double z, double atX, double atZ) {
+        Integer index = ScrollResizeGeometry.rayEdge(polygon, x, z, atX - x, atZ - z);
+        assertNotNull(index);
+        OrthogonalEdge2i edge = polygon.edges().get(index);
+        assertEquals(runsAlongZ, edge.isVertical());
+        assertEquals(coordinate, runsAlongZ ? edge.start().x() : edge.start().z());
     }
 
     @Test
