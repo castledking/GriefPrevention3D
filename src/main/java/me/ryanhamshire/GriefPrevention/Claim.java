@@ -91,13 +91,21 @@ public class Claim
      public boolean allowAllNeighbors = false;
 
      //permissions for this claim, see ClaimPermission class
-     //holds interaction trust only (build/container/access) - manager status lives in managerIdentifiers
+     //holds interaction trust only (build/container/access) - manager status lives in managers
      private HashMap<String, ClaimPermission> playerIDToClaimPermissionMap = new HashMap<>();
 
-    //players/permissions who may hand out trust in this claim. tracked separately from the
-    //interaction trust map so granting manage trust does not overwrite an explicit interaction
-    //grant, and losing manage trust does not take that explicit grant away
-    private final HashSet<String> managerIdentifiers = new HashSet<>();
+    /**
+     * Players/permissions who may hand out trust in this claim. Tracked separately from the interaction trust map so
+     * granting manage trust does not overwrite an explicit interaction grant, and losing manage trust does not take
+     * that explicit grant away.
+     *
+     * <p>Addons built for GriefPrevention 16, such as RealEstate and Parties, read and change this list directly, so
+     * its name and type have to stay as they are.
+     *
+     * @deprecated use {@link #isManager}, {@link #addManager} and {@link #dropManager}
+     */
+    @Deprecated
+    public ArrayList<String> managers = new ArrayList<>();
 
     //players/permissions explicitly denied in this claim (override parent inheritance)
     private final HashSet<String> deniedPermissions = new HashSet<>();
@@ -289,7 +297,7 @@ public class Claim
          this.autoNeighbors = new ArrayList<>(claim.autoNeighbors);
          this.allowAllNeighbors = claim.allowAllNeighbors;
          this.playerIDToClaimPermissionMap = new HashMap<>(claim.playerIDToClaimPermissionMap);
-        this.managerIdentifiers.addAll(claim.managerIdentifiers);
+        this.managers = new ArrayList<>(claim.managers);
         this.deniedPermissions.addAll(claim.deniedPermissions);
          this.inDataStore = false; //since it's a copy of a claim, not in datastore!
          this.areExplosivesAllowed = claim.areExplosivesAllowed;
@@ -473,7 +481,7 @@ public class Claim
              }
          }
 
-        return new ClaimTrustSnapshot(this.getOwnerID(), permissions, this.managerIdentifiers,
+        return new ClaimTrustSnapshot(this.getOwnerID(), permissions, this.managers,
                 neighborIdentifiers, this.deniedPermissions, this.pvpTrusted, this.pveTrusted);
      }
 
@@ -774,7 +782,7 @@ public class Claim
          if (level == ClaimPermission.PVP) return this.pvpTrusted.contains(normalizedIdentifier);
          if (level == ClaimPermission.PVE) return this.pveTrusted.contains(normalizedIdentifier);
 
-         if (this.managerIdentifiers.contains(normalizedIdentifier)
+         if (this.managers.contains(normalizedIdentifier)
                  && level.isGrantedBy(ClaimPermission.Manage))
              return true;
 
@@ -795,7 +803,7 @@ public class Claim
 
         // Check permission-based ClaimPermission across both trust tracks
         Set<String> nodes = new HashSet<>(this.playerIDToClaimPermissionMap.keySet());
-        nodes.addAll(this.managerIdentifiers);
+        nodes.addAll(this.managers);
         nodes.addAll(this.pvpTrusted);
         nodes.addAll(this.pveTrusted);
 
@@ -1148,7 +1156,7 @@ public class Claim
         // against ClaimPermission.Manage keep working.  Use isManager to test manager status.
         if (interactionLevel != null) return interactionLevel;
 
-        return this.managerIdentifiers.contains(normalized) ? ClaimPermission.Manage : null;
+        return this.managers.contains(normalized) ? ClaimPermission.Manage : null;
     }
 
     /**
@@ -1160,7 +1168,7 @@ public class Claim
     public boolean isManager(@Nullable String playerID)
     {
         String normalized = normalizeIdentifier(playerID);
-        return !normalized.isEmpty() && this.managerIdentifiers.contains(normalized);
+        return !normalized.isEmpty() && this.managers.contains(normalized);
     }
 
     //grants manage trust to a player or the public, leaving interaction trust untouched
@@ -1169,7 +1177,7 @@ public class Claim
         String normalized = normalizeIdentifier(playerID);
         if (normalized.isEmpty()) return;
 
-        this.managerIdentifiers.add(normalized);
+        if (!this.managers.contains(normalized)) this.managers.add(normalized);
     }
 
     //revokes manage trust, leaving interaction trust untouched
@@ -1181,7 +1189,7 @@ public class Claim
             return;
         }
 
-        this.managerIdentifiers.remove(normalized);
+        this.managers.removeIf(normalized::equals);
 
         for (Claim child : this.children)
         {
@@ -1287,7 +1295,7 @@ public class Claim
         }
 
         this.playerIDToClaimPermissionMap.remove(normalized);
-        this.managerIdentifiers.remove(normalized);
+        this.managers.removeIf(normalized::equals);
         this.neighbors.remove(normalized);
         this.pvpTrusted.remove(normalized);
         this.pveTrusted.remove(normalized);
@@ -1347,7 +1355,7 @@ public class Claim
             }
             changed = true;
         }
-        changed |= replaceIdentifier(this.managerIdentifiers, oldId, newId);
+        changed |= replaceIdentifier(this.managers, oldId, newId);
         changed |= replaceIdentifier(this.neighbors, oldId, newId);
         changed |= replaceIdentifier(this.autoNeighbors, oldId, newId);
         changed |= replaceIdentifier(this.pvpTrusted, oldId, newId);
@@ -1374,7 +1382,7 @@ public class Claim
         {
             return false;
         }
-        if (this.playerIDToClaimPermissionMap.containsKey(id) || this.managerIdentifiers.contains(id)
+        if (this.playerIDToClaimPermissionMap.containsKey(id) || this.managers.contains(id)
                 || this.neighbors.contains(id) || this.autoNeighbors.contains(id)
                 || this.pvpTrusted.contains(id) || this.pveTrusted.contains(id))
         {
@@ -1408,7 +1416,7 @@ public class Claim
      public void clearPermissions()
      {
          this.playerIDToClaimPermissionMap.clear();
-         this.managerIdentifiers.clear();
+         this.managers.clear();
          //deny entries are part of this claim's trust state, so a full reset drops them too.
          //leaving them would make a subdivision keep refusing trust the parent grants it later.
          this.deniedPermissions.clear();
@@ -1449,7 +1457,7 @@ public class Claim
          }
 
          //manage trust is tracked separately, so a player can appear here and in a trust list above
-         managers.addAll(this.managerIdentifiers);
+         managers.addAll(this.managers);
      }
 
      //gets neighbor trust list

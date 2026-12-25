@@ -21,10 +21,12 @@ import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -82,6 +84,8 @@ class AddonCompatibilitySurfaceTest {
             field(Claim.class, "ownerID");
             field(Claim.class, "parent");
             field(Claim.class, "children");
+            // RealEstate and Parties are compiled against this exact field type.
+            assertEquals(ArrayList.class, Claim.class.getField("managers").getType());
             method(Claim.class, "getID");
             method(Claim.class, "getOwnerID");
             method(Claim.class, "setOwnerID", UUID.class);

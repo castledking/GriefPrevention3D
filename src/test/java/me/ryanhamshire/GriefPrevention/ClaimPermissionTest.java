@@ -1,5 +1,7 @@
 package me.ryanhamshire.GriefPrevention;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -11,6 +13,7 @@ import com.griefprevention.test.ServerMocks;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -179,6 +182,42 @@ class ClaimPermissionTest {
         assertTrue(builders.isEmpty());
         assertTrue(containers.isEmpty());
         assertTrue(managers.isEmpty());
+    }
+
+    /** RealEstate and Parties, built for GriefPrevention 16, use the list itself instead of the methods. */
+    @Test
+    @SuppressWarnings("deprecation")
+    void addonsCanChangeManagersThroughTheOldList() {
+        String id = TRUSTED_MANAGER_ID.toString();
+        Player player = trustedManager();
+        Claim claim = claim(Collections.singletonList(id), Collections.emptyList());
+
+        claim.managers.add(id);
+        assertTrue(claim.isManager(id));
+        assertNull(claim.checkPermission(player, ClaimPermission.Manage, null));
+        assertTrue(new Claim(claim).isManager(id));
+        ArrayList<String> saved = new ArrayList<>();
+        claim.getPermissions(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), saved);
+        assertEquals(Collections.singletonList(id), saved);
+        assertEquals(Collections.singleton(id), claim.getTrustSnapshot().managerIdentifiers());
+
+        claim.managers.remove(id);
+        assertFalse(claim.isManager(id));
+        assertNotNull(claim.checkPermission(player, ClaimPermission.Manage, null));
+        assertNull(claim.checkPermission(player, ClaimPermission.Build, null));
+
+        claim.addManager(id.toUpperCase(Locale.ROOT));
+        claim.addManager(id);
+        assertEquals(Collections.singletonList(id), claim.managers);
+
+        // An addon may add a player who is already a manager; dropping them once has to be enough.
+        claim.managers.add(id);
+        claim.dropManager(id);
+        assertTrue(claim.managers.isEmpty());
+
+        claim.addManager(id);
+        claim.managers.clear();
+        assertFalse(claim.isManager(id));
     }
 
     private static Player trustedManager() {
