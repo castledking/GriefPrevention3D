@@ -1,7 +1,9 @@
 package com.griefprevention.fabric;
 
+import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.claims.ClaimTrustLevel;
+import com.griefprevention.compat.Compat;
 import com.griefprevention.fabric.mixin.EntityAccessor;
 import com.griefprevention.messages.MessageKey;
 import com.griefprevention.persistence.ClaimDocument;
@@ -17,12 +19,10 @@ import com.griefprevention.protection.PvpProtectionPolicy;
 import com.griefprevention.protection.WorldProtectionSettings;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
-import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
@@ -106,12 +106,14 @@ public final class FabricWorldProtection
     public static boolean mayBreakBrittleIce(@NotNull Level level, @NotNull BlockPos pos, @Nullable Entity entity)
     {
         FabricWorldProtection protection = active;
-        if (protection == null || !(level instanceof ServerLevel serverLevel)) return true;
+        if (protection == null || !(level instanceof ServerLevel)) return true;
+        ServerLevel serverLevel = (ServerLevel) level;
         if (!protection.settings.protectBrittleIce()) return true;
         ClaimSnapshot claim = protection.claims.findClaimAt(serverLevel, pos);
         if (claim == null) return true;
-        if (entity instanceof ServerPlayer player)
+        if (entity instanceof ServerPlayer)
         {
+            ServerPlayer player = (ServerPlayer) entity;
             if (protection.claims.isIgnoringClaims(player.getUUID())) return true;
             if (protection.claims.allows(claim, player, ClaimTrustLevel.ACCESS)) return true;
             protection.feedback.denied(player, claim, ClaimTrustLevel.ACCESS);
@@ -143,10 +145,11 @@ public final class FabricWorldProtection
     {
         FabricWorldProtection protection = active;
         // Keep the same straight-down exception as the Bukkit listener.
-        if (protection == null || direction == Direction.DOWN || !(level instanceof ServerLevel serverLevel))
+        if (protection == null || direction == Direction.DOWN || !(level instanceof ServerLevel))
         {
             return true;
         }
+        ServerLevel serverLevel = (ServerLevel) level;
         if (!protection.applies(serverLevel))
         {
             return true;
@@ -191,10 +194,11 @@ public final class FabricWorldProtection
             @NotNull List<BlockPos> toDestroy)
     {
         FabricWorldProtection protection = active;
-        if (protection == null || !(level instanceof ServerLevel serverLevel) || !protection.applies(serverLevel))
+        if (protection == null || !(level instanceof ServerLevel) || !protection.applies((ServerLevel) level))
         {
             return true;
         }
+        ServerLevel serverLevel = (ServerLevel) level;
         PistonMode mode = protection.settings.world().pistonMode();
         if (mode == PistonMode.IGNORED)
         {
@@ -261,10 +265,11 @@ public final class FabricWorldProtection
     public static @NotNull FireVerdict mayBurn(@NotNull Level level, @NotNull BlockPos burning, @NotNull BlockPos fire)
     {
         FabricWorldProtection protection = active;
-        if (protection == null || !(level instanceof ServerLevel serverLevel) || !protection.applies(serverLevel))
+        if (protection == null || !(level instanceof ServerLevel) || !protection.applies((ServerLevel) level))
         {
             return FireVerdict.ALLOW;
         }
+        ServerLevel serverLevel = (ServerLevel) level;
         boolean allowed = FirePolicy.mayBurn(
                 protection.settings.world(),
                 protection.claims.findClaimAt(serverLevel, burning),
@@ -350,13 +355,15 @@ public final class FabricWorldProtection
     public static boolean mayTrample(@Nullable Entity entity, @NotNull Level level, @NotNull BlockPos pos)
     {
         FabricWorldProtection protection = active;
-        if (protection == null || entity == null || !(level instanceof ServerLevel serverLevel))
+        if (protection == null || entity == null || !(level instanceof ServerLevel))
         {
             return true;
         }
+        ServerLevel serverLevel = (ServerLevel) level;
         boolean applies = protection.applies(serverLevel);
-        if (entity instanceof Player player)
+        if (entity instanceof Player)
         {
+            Player player = (Player) entity;
             if (!applies)
             {
                 return true;
@@ -400,10 +407,11 @@ public final class FabricWorldProtection
     public static boolean mayWitherGrief(@NotNull Level level, @NotNull BlockPos pos)
     {
         FabricWorldProtection protection = active;
-        if (protection == null || !(level instanceof ServerLevel serverLevel) || !protection.applies(serverLevel))
+        if (protection == null || !(level instanceof ServerLevel) || !protection.applies((ServerLevel) level))
         {
             return true;
         }
+        ServerLevel serverLevel = (ServerLevel) level;
         return FabricExplosionProtection.mayWitherBreak(serverLevel, pos);
     }
 
@@ -411,10 +419,11 @@ public final class FabricWorldProtection
     public static boolean mayMobChangeClaimedBlock(@NotNull Level level, @NotNull BlockPos pos)
     {
         FabricWorldProtection protection = active;
-        if (protection == null || !(level instanceof ServerLevel serverLevel) || !protection.applies(serverLevel))
+        if (protection == null || !(level instanceof ServerLevel) || !protection.applies((ServerLevel) level))
         {
             return true;
         }
+        ServerLevel serverLevel = (ServerLevel) level;
         return protection.claims.findClaimAt(serverLevel, pos) == null;
     }
 
@@ -452,8 +461,9 @@ public final class FabricWorldProtection
         {
             ClaimSnapshot claim = protection.claims.findClaimAt(level, pos);
             if (claim == null) continue;
-            if (creator instanceof ServerPlayer player)
+            if (creator instanceof ServerPlayer)
             {
+                ServerPlayer player = (ServerPlayer) creator;
                 if (!protection.claims.allows(claim, player, ClaimTrustLevel.BUILD))
                 {
                     protection.feedback.denied(player, claim, ClaimTrustLevel.BUILD);
@@ -479,7 +489,7 @@ public final class FabricWorldProtection
      */
     public static boolean mayDamage(@NotNull Entity target, @NotNull Level targetLevel, @NotNull DamageSource source)
     {
-        Player attacker = source.getEntity() instanceof Player player ? player : null;
+        Player attacker = source.getEntity() instanceof Player ? (Player) source.getEntity() : null;
         return mayDamage(target, targetLevel, attacker, source.getDirectEntity(), source);
     }
 
@@ -501,13 +511,15 @@ public final class FabricWorldProtection
             @Nullable DamageSource damageSource)
     {
         FabricWorldProtection protection = active;
-        if (protection == null || !(targetLevel instanceof ServerLevel level) || target instanceof Enemy)
+        if (protection == null || !(targetLevel instanceof ServerLevel) || target instanceof Enemy)
         {
             return true;
         }
+        ServerLevel level = (ServerLevel) targetLevel;
 
-        if (target instanceof Player defender)
+        if (target instanceof Player)
         {
+            Player defender = (Player) target;
             return attacker == null || attacker == defender || protection.mayFight(level, attacker, defender);
         }
         if (!protection.applies(level))
@@ -535,7 +547,7 @@ public final class FabricWorldProtection
             }
             // Environmental damage such as lava cauldrons should still destroy vehicles.
             if (damageSource != null && direct == null && damageSource.getEntity() == null
-                    && !damageSource.is(DamageTypeTags.IS_EXPLOSION) && !damageSource.is(DamageTypeTags.IS_PROJECTILE))
+                    && !FabricDamageKinds.isExplosion(damageSource) && !FabricDamageKinds.isProjectile(damageSource))
             {
                 return true;
             }
@@ -554,8 +566,8 @@ public final class FabricWorldProtection
             }
             // Paper: a dispenser inside the claim may shoot its own claim's armor stand apart;
             // a dispenser outside it (or any other non-player source) may not.
-            if (target instanceof ArmorStand && direct instanceof Projectile projectile
-                    && protection.dispenserInSameClaim(level, claim, projectile))
+            if (target instanceof ArmorStand && direct instanceof Projectile
+                    && protection.dispenserInSameClaim(level, claim, direct))
             {
                 return true;
             }
@@ -565,7 +577,7 @@ public final class FabricWorldProtection
         {
             if (attacker != null)
             {
-                if (target instanceof TamableAnimal pet && pet.isOwnedBy(attacker))
+                if (target instanceof TamableAnimal && ((TamableAnimal) target).isOwnedBy(attacker))
                 {
                     return true;
                 }
@@ -577,7 +589,7 @@ public final class FabricWorldProtection
                 return protection.claims.findClaimAt(level, target.blockPosition()) == null;
             }
             // Protect tamed pets in claims from environmental/easy damage sources.
-            if (target instanceof TamableAnimal pet && pet.isTame()
+            if (target instanceof TamableAnimal && ((TamableAnimal) target).isTame()
                     && protection.claims.findClaimAt(level, target.blockPosition()) != null
                     && damageSource != null && protection.isEasyPetDamage(damageSource))
             {
@@ -637,7 +649,7 @@ public final class FabricWorldProtection
     public static boolean freshImmune(Player player) {
         FabricWorldProtection protection = active;
         if (protection == null || !protection.settings.protectFreshSpawns() || !player.getInventory().isEmpty()
-                || player.getAbilities().instabuild || player instanceof ServerPlayer serverPlayer && protection.claims.hasPermission(serverPlayer, "griefprevention.nopvpimmunity", false)) {
+                || player.getAbilities().instabuild || player instanceof ServerPlayer && protection.claims.hasPermission((ServerPlayer) player, "griefprevention.nopvpimmunity", false)) {
             FRESH.remove(player);
             return false;
         }
@@ -654,7 +666,7 @@ public final class FabricWorldProtection
                 ClaimSnapshot claim = protection.claims.findClaimAt(level, entity.blockPosition());
                 if (claim == null) return false;
                 String reason = SPAWN_REASONS.remove(entity);
-                String type = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).getPath();
+                String type = FabricRegistries.typeId(entity).getPath();
                 if (!(entity instanceof ArmorStand) && !type.equals("iron_golem") && !type.equals("snow_golem")
                         && !"SPAWN_ITEM_USE".equals(reason) && !"DISPENSER".equals(reason)) return false;
                 while (claim.parentId() != null) {
@@ -663,7 +675,7 @@ public final class FabricWorldProtection
                     claim = parent;
                 }
                 if (claim.ownerId() != null && claim.bounds().area() <= 10000) {
-                    var b = claim.bounds();
+                    ClaimBounds b = claim.bounds();
                     final ClaimSnapshot root = claim;
                     int count = level.getEntities(entity, new net.minecraft.world.phys.AABB(b.minX(), b.minY(), b.minZ(), b.maxX()+1.0, b.maxY()+1.0, b.maxZ()+1.0),
                             other -> !(other instanceof Player) && root.bounds().contains(other.blockPosition().getX(), other.blockPosition().getY(), other.blockPosition().getZ(), !root.threeDimensional())).size();
@@ -671,10 +683,10 @@ public final class FabricWorldProtection
                 }
             }
         }
-        var context = FabricMutationContext.current();
-        if (context != null && context.death() && context.actor() instanceof ServerPlayer player
-                && entity instanceof net.minecraft.world.entity.item.ItemEntity item
-                && protection.settings.lockDeathDrops(FabricVersionCompat.isPvpAllowed(level))) item.setTarget(player.getUUID());
+        FabricMutationContext.Context context = FabricMutationContext.current();
+        if (context != null && context.death() && context.actor() instanceof ServerPlayer
+                && entity instanceof net.minecraft.world.entity.item.ItemEntity
+                && protection.settings.lockDeathDrops(FabricVersionCompat.isPvpAllowed(level))) ((net.minecraft.world.entity.item.ItemEntity) entity).setTarget(((ServerPlayer) context.actor()).getUUID());
         return true;
     }
     private ClaimSnapshot rootClaim(ClaimSnapshot claim) {
@@ -716,11 +728,7 @@ public final class FabricWorldProtection
     {
         try
         {
-            if (source.is(net.minecraft.tags.DamageTypeTags.IS_FIRE)
-                    || source.is(net.minecraft.tags.DamageTypeTags.IS_EXPLOSION)
-                    || source.is(net.minecraft.tags.DamageTypeTags.IS_FALL)
-                    || source.is(net.minecraft.tags.DamageTypeTags.IS_DROWNING)
-                    || source.is(net.minecraft.tags.DamageTypeTags.IS_FREEZING))
+            if (FabricDamageKinds.isEnvironmental(source))
             {
                 return true;
             }
@@ -744,8 +752,9 @@ public final class FabricWorldProtection
         {
             return true;
         }
-        if (creature && attacker instanceof ServerPlayer player)
+        if (creature && attacker instanceof ServerPlayer)
         {
+            ServerPlayer player = (ServerPlayer) attacker;
             // Paper names the owner of the creature rather than the missing trust level.
             this.feedback.sendRateLimitedError(player, MessageKey.NO_DAMAGE_CLAIMED_ENTITY,
                     this.feedback.ownerName(player, claim));
@@ -777,8 +786,9 @@ public final class FabricWorldProtection
 
     private void rateLimitedError(@NotNull Player player, @NotNull MessageKey key)
     {
-        if (player instanceof ServerPlayer serverPlayer)
+        if (player instanceof ServerPlayer)
         {
+            ServerPlayer serverPlayer = (ServerPlayer) player;
             this.feedback.sendRateLimitedError(serverPlayer, key);
         }
     }
@@ -789,7 +799,7 @@ public final class FabricWorldProtection
      */
     private static boolean isSulfurCube(@NotNull Entity entity)
     {
-        return SULFUR_CUBE.equals(BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()));
+        return SULFUR_CUBE.equals(FabricRegistries.typeId(entity));
     }
 
     /**
@@ -798,7 +808,7 @@ public final class FabricWorldProtection
      */
     public static boolean isCushion(@NotNull Entity entity)
     {
-        return CUSHION.equals(BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()));
+        return CUSHION.equals(FabricRegistries.typeId(entity));
     }
 
     private static boolean isBuildProtected(@NotNull Entity target)
@@ -821,17 +831,19 @@ public final class FabricWorldProtection
     public static boolean mayPearlLand(@NotNull Projectile pearl, @NotNull HitResult hit)
     {
         FabricWorldProtection protection = active;
-        if (protection == null || !(pearl.getOwner() instanceof ServerPlayer player))
+        if (protection == null || !(pearl.getOwner() instanceof ServerPlayer))
         {
             return true;
         }
+        ServerPlayer player = (ServerPlayer) pearl.getOwner();
         EnderPearlSettings pearls = protection.settings.enderPearls();
         if (!pearls.requireAccessTrust()
-                || !(((EntityAccessor) pearl).griefPrevention$getLevel() instanceof ServerLevel level)
-                || !protection.applies(level))
+                || !(((EntityAccessor) pearl).griefPrevention$getLevel() instanceof ServerLevel)
+                || !protection.applies(((ServerLevel) ((EntityAccessor) pearl).griefPrevention$getLevel())))
         {
             return true;
         }
+        ServerLevel level = (ServerLevel) ((EntityAccessor) pearl).griefPrevention$getLevel();
 
         ClaimSnapshot claim = protection.claims.findClaimAt(level, BlockPos.containing(hit.getLocation()));
         if (claim == null || protection.claims.allows(claim, player, ClaimTrustLevel.ACCESS))
@@ -842,7 +854,7 @@ public final class FabricWorldProtection
         if (pearls.refundDenied() && !player.getAbilities().instabuild)
         {
             player.getInventory().add(new ItemStack(
-                    BuiltInRegistries.ITEM.getValue(Identifier.withDefaultNamespace("ender_pearl"))));
+                    FabricRegistries.item("ender_pearl")));
         }
         return false;
     }
@@ -856,11 +868,12 @@ public final class FabricWorldProtection
     public static boolean mayChorusLand(@NotNull LivingEntity entity, double fromX, double fromY, double fromZ)
     {
         FabricWorldProtection protection = active;
-        if (protection == null || !(entity instanceof ServerPlayer player)
+        if (protection == null || !(entity instanceof ServerPlayer)
                 || !protection.settings.enderPearls().requireAccessTrust())
         {
             return true;
         }
+        ServerPlayer player = (ServerPlayer) entity;
         ServerLevel level = FabricVersionCompat.level(player);
         if (!protection.applies(level))
         {
@@ -881,10 +894,11 @@ public final class FabricWorldProtection
     public static boolean mayLightningStartFire(@NotNull Level level, @NotNull Entity bolt)
     {
         FabricWorldProtection protection = active;
-        if (protection == null || !(level instanceof ServerLevel serverLevel) || !protection.applies(serverLevel))
+        if (protection == null || !(level instanceof ServerLevel) || !protection.applies((ServerLevel) level))
         {
             return true;
         }
+        ServerLevel serverLevel = (ServerLevel) level;
         return protection.claims.findClaimAt(serverLevel, bolt.blockPosition()) == null;
     }
 
@@ -895,12 +909,13 @@ public final class FabricWorldProtection
     public static boolean mayReelIn(@Nullable Player angler, @NotNull Entity hooked)
     {
         FabricWorldProtection protection = active;
-        if (protection == null || !(angler instanceof ServerPlayer player)
+        if (protection == null || !(angler instanceof ServerPlayer)
                 || !(hooked instanceof ArmorStand || hooked instanceof Animal || isSulfurCube(hooked)
                         || isCushion(hooked)))
         {
             return true;
         }
+        ServerPlayer player = (ServerPlayer) angler;
         ServerLevel level = FabricVersionCompat.level(player);
         if (!protection.applies(level))
         {
@@ -928,10 +943,11 @@ public final class FabricWorldProtection
     public static boolean mayFallingBlockLand(@NotNull Level level, @NotNull BlockPos start, @NotNull BlockPos landing)
     {
         FabricWorldProtection protection = active;
-        if (protection == null || !(level instanceof ServerLevel serverLevel) || !protection.applies(serverLevel))
+        if (protection == null || !(level instanceof ServerLevel) || !protection.applies((ServerLevel) level))
         {
             return true;
         }
+        ServerLevel serverLevel = (ServerLevel) level;
         // A falling block that was summoned rather than dropped has no origin; Paper lets those land.
         if (start.equals(BlockPos.ZERO) || (start.getX() == landing.getX() && start.getZ() == landing.getZ()))
         {
@@ -966,12 +982,12 @@ public final class FabricWorldProtection
         FabricWorldProtection protection = active;
         if (protection == null) return true;
 
-        boolean ignoring = source instanceof ServerPlayer player
-                && protection.claims.isIgnoringClaims(player.getUUID())
-                && protection.claims.hasPermission(player, FabricPermissionDefaults.IGNORE_CLAIMS);
+        boolean ignoring = source instanceof ServerPlayer
+                && protection.claims.isIgnoringClaims(((ServerPlayer) source).getUUID())
+                && protection.claims.hasPermission((ServerPlayer) source, FabricPermissionDefaults.IGNORE_CLAIMS);
         return protection.weaving.mayPlaceWeb(protection.claims.worldKey(level), point(pos),
-                source instanceof Player player
-                        ? (claim, trust) -> protection.claims.allows(claim, player, trust)
+                source instanceof Player
+                        ? (claim, trust) -> protection.claims.allows(claim, (Player) source, trust)
                         : null,
                 ignoring);
     }
@@ -983,29 +999,32 @@ public final class FabricWorldProtection
             @Nullable Entity source)
     {
         FabricWorldProtection protection = active;
-        if (protection == null || !(targetLevel instanceof ServerLevel level) || !protection.applies(level))
+        if (protection == null || !(targetLevel instanceof ServerLevel) || !protection.applies((ServerLevel) targetLevel))
         {
             return true;
         }
+        ServerLevel level = (ServerLevel) targetLevel;
 
-        Entity actor = source instanceof AreaEffectCloud cloud ? cloud.getOwner() : source;
-        if (actor instanceof Projectile projectile && projectile.getOwner() != null) actor = projectile.getOwner();
+        Entity actor = source instanceof AreaEffectCloud ? ((AreaEffectCloud) source).getOwner() : source;
+        if (actor instanceof Projectile && ((Projectile) actor).getOwner() != null) actor = ((Projectile) actor).getOwner();
         if (actor == target) return true;
-        if (target instanceof Player defender)
+        if (target instanceof Player)
         {
-            return !(actor instanceof Player attacker) || protection.mayFight(level, attacker, defender);
+            Player defender = (Player) target;
+            return !(actor instanceof Player) || protection.mayFight(level, (Player) actor, defender);
         }
         if (!(target instanceof Animal || target instanceof Villager)) return true;
 
         Entity responsible = actor;
         boolean allowed = protection.weaving.mayApplyToCreature(
                 protection.claims.worldKey(level), point(target.blockPosition()),
-                responsible instanceof Player player
-                        ? (claim, trust) -> protection.claims.allows(claim, player, trust)
+                responsible instanceof Player
+                        ? (claim, trust) -> protection.claims.allows(claim, (Player) responsible, trust)
                         : null,
                 source == null ? null : FabricPotionSources.origin(source));
-        if (!allowed && responsible instanceof Player player)
+        if (!allowed && responsible instanceof Player)
         {
+            Player player = (Player) responsible;
             protection.requireTrust(level, target, player, ClaimTrustLevel.CONTAINER, true);
         }
         return allowed;
@@ -1018,36 +1037,56 @@ public final class FabricWorldProtection
             @Nullable Entity source,
             @NotNull net.minecraft.world.effect.MobEffectInstance effect)
     {
+        return active == null || FabricEffects.isWeaving(effect)
+                || mayApplyPotion(target, targetLevel, source, isNegativePotion(effect), FabricEffects.isJumpBoost(effect));
+    }
+
+    /** Instant damage, or instant health on the undead, which never becomes an effect on its target. */
+    public static boolean mayApplyInstantHarm(
+            @NotNull LivingEntity target,
+            @NotNull Level targetLevel,
+            @Nullable Entity source)
+    {
+        return mayApplyPotion(target, targetLevel, source, true, false);
+    }
+
+    private static boolean mayApplyPotion(
+            @NotNull LivingEntity target,
+            @NotNull Level targetLevel,
+            @Nullable Entity source,
+            boolean harmful,
+            boolean jumpBoost)
+    {
         FabricWorldProtection protection = active;
-        if (protection == null || !(targetLevel instanceof ServerLevel level) || !protection.applies(level))
+        if (protection == null || !(targetLevel instanceof ServerLevel) || !protection.applies((ServerLevel) targetLevel))
         {
             return true;
         }
-        if (effect.getEffect().equals(net.minecraft.world.effect.MobEffects.WEAVING)) return true;
+        ServerLevel level = (ServerLevel) targetLevel;
 
-        Entity actor = source instanceof AreaEffectCloud cloud ? cloud.getOwner() : source;
-        if (actor instanceof Projectile projectile && projectile.getOwner() != null) actor = projectile.getOwner();
+        Entity actor = source instanceof AreaEffectCloud ? ((AreaEffectCloud) source).getOwner() : source;
+        if (actor instanceof Projectile && ((Projectile) actor).getOwner() != null) actor = ((Projectile) actor).getOwner();
         if (actor == target) return true;
 
-        boolean harmful = isNegativePotion(effect);
-        if (target instanceof Player defender)
+        if (target instanceof Player)
         {
+            Player defender = (Player) target;
             if (!harmful) return true;
-            return !(actor instanceof Player attacker) || protection.mayFight(level, attacker, defender);
+            return !(actor instanceof Player) || protection.mayFight(level, (Player) actor, defender);
         }
         if (!(target instanceof Animal || target instanceof Villager)) return true;
-        // By id: the MobEffects field was JUMP before 1.21.5 and JUMP_BOOST after.
-        if (!harmful && !effect.getEffect().is(Identifier.withDefaultNamespace("jump_boost"))) return true;
+        if (!harmful && !jumpBoost) return true;
 
         Entity responsible = actor;
         boolean allowed = protection.weaving.mayApplyToCreature(
                 protection.claims.worldKey(level), point(target.blockPosition()),
-                responsible instanceof Player player
-                        ? (claim, trust) -> protection.claims.allows(claim, player, trust)
+                responsible instanceof Player
+                        ? (claim, trust) -> protection.claims.allows(claim, (Player) responsible, trust)
                         : null,
                 source == null ? null : FabricPotionSources.origin(source));
-        if (!allowed && responsible instanceof Player player)
+        if (!allowed && responsible instanceof Player)
         {
+            Player player = (Player) responsible;
             protection.requireTrust(level, target, player, ClaimTrustLevel.CONTAINER, true);
         }
         return allowed;
@@ -1057,7 +1096,7 @@ public final class FabricWorldProtection
     {
         try
         {
-            return !effect.getEffect().value().isBeneficial();
+            return FabricEffects.isHarmful(effect);
         }
         catch (Throwable ignored)
         {
@@ -1081,12 +1120,14 @@ public final class FabricWorldProtection
     /** Paper limits hoppers, beacons and spawners to one per 100 claim blocks in creative worlds. */
     public static boolean mayPlaceCreativeActive(Level level, BlockPos pos, BlockState state) {
         FabricWorldProtection protection = active;
-        var context = FabricMutationContext.current();
-        if (protection == null || !(level instanceof ServerLevel server) || context == null || context.portal()
-                || !(context.actor() instanceof ServerPlayer player)
-                || protection.claims.hasPermission(player, FabricPermissionDefaults.ADMIN_CLAIMS)
-                || !protection.settings.world().creativeRulesApply(protection.claims.worldKey(server))
+        FabricMutationContext.Context context = FabricMutationContext.current();
+        if (protection == null || !(level instanceof ServerLevel) || context == null || context.portal()
+                || !(context.actor() instanceof ServerPlayer)
+                || protection.claims.hasPermission((ServerPlayer) context.actor(), FabricPermissionDefaults.ADMIN_CLAIMS)
+                || !protection.settings.world().creativeRulesApply(protection.claims.worldKey((ServerLevel) level))
                 || !isCreativeActive(state) || isCreativeActive(level.getBlockState(pos))) return true;
+        ServerPlayer player = (ServerPlayer) context.actor();
+        ServerLevel server = (ServerLevel) level;
         ClaimSnapshot claim = protection.claims.findClaimAt(server, pos);
         if (claim == null) return false;
         while (claim.parentId() != null) {
@@ -1094,14 +1135,14 @@ public final class FabricWorldProtection
             if (parent == null) break;
             claim = parent;
         }
-        var b = claim.bounds();
+        ClaimBounds b = claim.bounds();
         int count = 0;
         for (int x = b.minX() >> 4; x <= b.maxX() >> 4; x++) {
             for (int z = b.minZ() >> 4; z <= b.maxZ() >> 4; z++) {
-                var chunk = server.getChunkSource().getChunkNow(x, z);
+                net.minecraft.world.level.chunk.LevelChunk chunk = server.getChunkSource().getChunkNow(x, z);
                 if (chunk == null) continue;
-                for (var block : chunk.getBlockEntities().values()) {
-                    var at = block.getBlockPos();
+                for (net.minecraft.world.level.block.entity.BlockEntity block : chunk.getBlockEntities().values()) {
+                    BlockPos at = block.getBlockPos();
                     if (b.contains(at.getX(), at.getY(), at.getZ(), !claim.threeDimensional()) && isCreativeActive(block.getBlockState())) count++;
                 }
             }
@@ -1117,21 +1158,21 @@ public final class FabricWorldProtection
     }
 
     public static boolean mayScopedChange(Level level, BlockPos pos) {
-        var context = FabricMutationContext.current();
+        FabricMutationContext.Context context = FabricMutationContext.current();
         if (context == null) return true;
         if (context.silverfish() && !maySilverfishBreakBlocks()) return false;
         if (context.rabbit() && !mayRabbitsEatCrops()) return false;
-        if (context.growthOrigin() != null && level instanceof ServerLevel server)
-            return mayGrowIntoClaims(server, context.growthOrigin(), java.util.List.of(pos));
-        if (context.portal() && level instanceof ServerLevel server)
-            return mayCreatePortal(server, java.util.List.of(pos), context.actor());
+        if (context.growthOrigin() != null && level instanceof ServerLevel)
+            return mayGrowIntoClaims((ServerLevel) level, context.growthOrigin(), Compat.listOf(pos));
+        if (context.portal() && level instanceof ServerLevel)
+            return mayCreatePortal((ServerLevel) level, Compat.listOf(pos), context.actor());
         return true;
     }
 
     public static boolean mayMobDestroy(Level level, BlockPos pos, Entity actor) {
         if (!mayScopedChange(level, pos)) return false;
         if (actor == null) return true;
-        String id = BuiltInRegistries.ENTITY_TYPE.getKey(actor.getType()).getPath();
+        String id = FabricRegistries.typeId(actor).getPath();
         if (id.equals("silverfish")) return maySilverfishBreakBlocks();
         if (id.equals("rabbit")) return mayRabbitsEatCrops();
         if (id.equals("ravager")) return mayRavagersBreakBlocks();
@@ -1139,29 +1180,40 @@ public final class FabricWorldProtection
         return true;
     }
 
-    private record ContainerLocation(ServerLevel level, BlockPos pos) {}
+    private static final class ContainerLocation
+    {
+        private final ServerLevel level;
+        private final BlockPos pos;
+
+        private ContainerLocation(ServerLevel level, BlockPos pos)
+        {
+            this.level = level;
+            this.pos = pos;
+        }
+    }
+
     private static ContainerLocation containerLocation(net.minecraft.world.Container container) {
-        if (container instanceof net.minecraft.world.level.block.entity.BlockEntity block && block.getLevel() instanceof ServerLevel level)
-            return new ContainerLocation(level, block.getBlockPos());
-        if (container instanceof Entity entity && ((com.griefprevention.fabric.mixin.EntityAccessor)entity).griefPrevention$getLevel() instanceof ServerLevel level)
-            return new ContainerLocation(level, entity.blockPosition());
+        if (container instanceof net.minecraft.world.level.block.entity.BlockEntity && ((net.minecraft.world.level.block.entity.BlockEntity) container).getLevel() instanceof ServerLevel)
+            return new ContainerLocation((ServerLevel) ((net.minecraft.world.level.block.entity.BlockEntity) container).getLevel(), ((net.minecraft.world.level.block.entity.BlockEntity) container).getBlockPos());
+        if (container instanceof Entity && ((com.griefprevention.fabric.mixin.EntityAccessor)((Entity) container)).griefPrevention$getLevel() instanceof ServerLevel)
+            return new ContainerLocation(((ServerLevel) ((com.griefprevention.fabric.mixin.EntityAccessor)((Entity) container)).griefPrevention$getLevel()), ((Entity) container).blockPosition());
         return null;
     }
     public static boolean mayTransferItems(net.minecraft.world.Container source, net.minecraft.world.Container destination) {
         FabricWorldProtection protection = active;
         if (protection == null || source == null || !protection.settings.hoppersRequireBuildTrust()) return true;
         if (source instanceof net.minecraft.world.CompoundContainer) {
-            var halves = (com.griefprevention.fabric.mixin.CompoundContainerAccessor) source;
+            com.griefprevention.fabric.mixin.CompoundContainerAccessor halves = (com.griefprevention.fabric.mixin.CompoundContainerAccessor) source;
             return mayTransferItems(halves.griefPrevention$first(), destination) && mayTransferItems(halves.griefPrevention$second(), destination);
         }
         if (destination instanceof net.minecraft.world.CompoundContainer) {
-            var halves = (com.griefprevention.fabric.mixin.CompoundContainerAccessor) destination;
+            com.griefprevention.fabric.mixin.CompoundContainerAccessor halves = (com.griefprevention.fabric.mixin.CompoundContainerAccessor) destination;
             return mayTransferItems(source, halves.griefPrevention$first()) && mayTransferItems(source, halves.griefPrevention$second());
         }
         ContainerLocation from = containerLocation(source), to = containerLocation(destination);
-        if (from == null || to == null || !protection.applies(from.level())) return true;
-        ClaimSnapshot a = protection.claims.findClaimAt(from.level(), from.pos());
-        ClaimSnapshot b = protection.claims.findClaimAt(to.level(), to.pos());
+        if (from == null || to == null || !protection.applies(from.level)) return true;
+        ClaimSnapshot a = protection.claims.findClaimAt(from.level, from.pos);
+        ClaimSnapshot b = protection.claims.findClaimAt(to.level, to.pos);
         return a == null ? b == null : b != null && java.util.Objects.equals(a.id(), b.id());
     }
     public static boolean mayHopperPickup(net.minecraft.world.Container hopper, net.minecraft.world.entity.item.ItemEntity item) {
@@ -1189,10 +1241,11 @@ public final class FabricWorldProtection
     {
         FabricWorldProtection protection = active;
         LecternBlockEntity lectern = LECTERN_MENUS.get(menu);
-        if (protection == null || lectern == null || !(lectern.getLevel() instanceof ServerLevel level))
+        if (protection == null || lectern == null || !(lectern.getLevel() instanceof ServerLevel))
         {
             return true;
         }
+        ServerLevel level = (ServerLevel) lectern.getLevel();
 
         ClaimSnapshot claim = protection.claims.findClaimAt(level, lectern.getBlockPos());
         if (claim == null || protection.claims.allows(claim, player, ClaimTrustLevel.CONTAINER))
@@ -1200,8 +1253,9 @@ public final class FabricWorldProtection
             return true;
         }
         protection.feedback.denied(player, claim, ClaimTrustLevel.CONTAINER);
-        if (player instanceof ServerPlayer serverPlayer)
+        if (player instanceof ServerPlayer)
         {
+            ServerPlayer serverPlayer = (ServerPlayer) player;
             serverPlayer.closeContainer();
         }
         return false;
@@ -1215,11 +1269,13 @@ public final class FabricWorldProtection
     public static boolean mayEditSign(Player player, Level level, BlockPos pos)
     {
         FabricWorldProtection protection = active;
-        if (protection == null || !(player instanceof ServerPlayer serverPlayer)
-                || !(level instanceof ServerLevel serverLevel) || !protection.applies(serverLevel))
+        if (protection == null || !(player instanceof ServerPlayer)
+                || !(level instanceof ServerLevel) || !protection.applies((ServerLevel) level))
         {
             return true;
         }
+        ServerLevel serverLevel = (ServerLevel) level;
+        ServerPlayer serverPlayer = (ServerPlayer) player;
         ClaimSnapshot claim = protection.claims.findClaimAt(serverLevel, pos);
         if (claim == null)
         {

@@ -3,8 +3,9 @@ package com.griefprevention.fabric;
 import com.griefprevention.claims.ClaimBlockConfigCodec;
 import com.griefprevention.claims.ClaimBlockConfigException;
 import com.griefprevention.claims.ClaimBlockSettings;
+import com.griefprevention.compat.Compat;
 import org.jetbrains.annotations.NotNull;
-import org.slf4j.Logger;
+import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -14,126 +15,125 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.util.Locale;
 
 final class FabricDataFolder
 {
     static final String LOCATION_MIGRATION_MARKER = "_fabricDataLocation";
-    private static final String LOCATION_MIGRATION_MARKER_CONTENT = """
-            version=1
-            source=config/GriefPreventionData
-            destination=plugins/GriefPreventionData
-            """;
+    private static final String LOCATION_MIGRATION_MARKER_CONTENT =
+            "version=1\n"
+                    + "source=config/GriefPreventionData\n"
+                    + "destination=plugins/GriefPreventionData\n";
 
     private static final ClaimBlockConfigCodec CLAIM_BLOCK_CONFIG_CODEC = new ClaimBlockConfigCodec();
-    private static final String DEFAULT_CONFIG_TEMPLATE = """
-            # GriefPrevention3D Fabric uses the same data folder name and top-level config shape as the Paper plugin.
-            # Only the options wired by the Fabric port are active right now; /gpreload rereads the claim tool,
-            # visualization, fire, fluid, piston, combat, block-use, raid-trigger and claim expiration options.
-            GriefPrevention:
-              ConfigVersion: 1
-              BlockLandClaimExplosions: true
-              BlockSurfaceCreeperExplosions: true
-              BlockSurfaceOtherExplosions: true
-              PistonMovement: CLAIMS_ONLY
-              EndermenMoveBlocks: false
-              SilverfishBreakBlocks: false
-              CreaturesTrampleCrops: false
-              RabbitsEatCrops: true
-              LimitTreeGrowth: false
-              PvP:
-                ProtectFreshSpawns: true
-                CombatTimeoutSeconds: 15
-                AntiBorderHopping:
-                  Enabled: false
-                  BlockTeleports: true
-                  ShowBarrier: true
-                  PushBackForce: 0.6
-                AllowContainerAccess: false
-                AllowRespawnAnchor: false
-                ProtectPlayersInLandClaims:
-                  PlayerOwnedClaims: true
-                  AdministrativeClaims: true
-                  AdministrativeSubdivisions: true
-              ProtectItemsDroppedOnDeath:
-                PvPWorlds: false
-                NonPvPWorlds: true
-              Claims:
-                InitialBlocks: %d
-                Claim Blocks Accrued Per Hour:
-                  Default: %d
-                Max Accrued Claim Blocks:
-                  Default: %d
-                Accrued Idle Threshold: %d
-                AccruedIdlePercent: %d
-                MaximumNumberOfClaimsPerPlayer: %d
-                AbandonReturnRatio: %s
-                Mode:
-                  world: Survival
-                  world_nether: Disabled
-                  world_the_end: Disabled
-                InvestigationTool: STICK
-                ModificationTool: GOLDEN_SHOVEL
-                MinimumWidth: 5
-                MinimumArea: 100
-                AllowNestedSubClaims: false
-                Allow3DSubdivisions: true
-                AllowShapedClaims: false
-                AllowShapedSubClaims: false
-                ShapedMinimumWidth: 1
-                ShapedMinimumArea: 25
-                AllowTrappedInAdminClaims: false
-                EnderPearlsRequireAccessTrust: true
-                RefundDeniedEnderPearls: true
-                RaidTriggersRequireBuildTrust: true
-                PreventCushionMount: false
-                ProtectBrittleIce: true
-                HoppersRequireBuildTrust: false
-                UseClaimSelectSessions: true
-                UseClaimSelectedMessages: false
-                FireSpreadsInClaims: false
-                FireDamagesInClaims: false
-                ProtectCreatures: true
-                RavagersBreakBlocks: true
-                PreventTheft: true
-                SignsRequireBuildTrust: false
-                VehiclesRequireBuildTrust: false
-                PreventBlockPlaceClimbing: false
-                LockWoodenDoors: false
-                LockTrapDoors: false
-                LockFenceGates: true
-                PreventButtonsSwitches: true
-                LecternReadingRequiresAccessTrust: true
-                TransferClaim:
-                  Enabled: false
-                  Price: 0.0
-                PvPToggle:
-                  Claim:
-                    Enabled: false
-                  Subdivision:
-                    Enabled: false
-                AutomaticNewPlayerClaimsRadius: 4
-                Expiration:
-                  ChestClaimDays: 7
-                  UnusedClaimDays: 0
-                  AllClaims:
-                    DaysInactive: 60
-                    ExceptWhenOwnerHasTotalClaimBlocks: 10000
-                    ExceptWhenOwnerHasBonusClaimBlocks: 5000
-                  AutomaticNatureRestoration:
-                    SurvivalWorlds: false
-              Advanced:
-                ClaimExpirationCheckRate: 60
-              Economy:
-                ClaimBlocksEnabled: false
-                ClaimBlocksMaxBonus: 0
-                ClaimBlocksPurchaseCost: 1.0
-                ClaimBlocksSellValue: 0.5
-              AutoIgnoreClaims: false
-              RequireIgnoreClaimsInAdminClaims: false
-              VisualizationGlow: false
-              FireSpreads: false
-              FireDestroys: false
-            """;
+    private static final String DEFAULT_CONFIG_TEMPLATE =
+            "# GriefPrevention3D Fabric uses the same data folder name and top-level config shape as the Paper plugin.\n"
+                    + "# Only the options wired by the Fabric port are active right now; /gpreload rereads the claim tool,\n"
+                    + "# visualization, fire, fluid, piston, combat, block-use, raid-trigger and claim expiration options.\n"
+                    + "GriefPrevention:\n"
+                    + "  ConfigVersion: 1\n"
+                    + "  BlockLandClaimExplosions: true\n"
+                    + "  BlockSurfaceCreeperExplosions: true\n"
+                    + "  BlockSurfaceOtherExplosions: true\n"
+                    + "  PistonMovement: CLAIMS_ONLY\n"
+                    + "  EndermenMoveBlocks: false\n"
+                    + "  SilverfishBreakBlocks: false\n"
+                    + "  CreaturesTrampleCrops: false\n"
+                    + "  RabbitsEatCrops: true\n"
+                    + "  LimitTreeGrowth: false\n"
+                    + "  PvP:\n"
+                    + "    ProtectFreshSpawns: true\n"
+                    + "    CombatTimeoutSeconds: 15\n"
+                    + "    AntiBorderHopping:\n"
+                    + "      Enabled: false\n"
+                    + "      BlockTeleports: true\n"
+                    + "      ShowBarrier: true\n"
+                    + "      PushBackForce: 0.6\n"
+                    + "    AllowContainerAccess: false\n"
+                    + "    AllowRespawnAnchor: false\n"
+                    + "    ProtectPlayersInLandClaims:\n"
+                    + "      PlayerOwnedClaims: true\n"
+                    + "      AdministrativeClaims: true\n"
+                    + "      AdministrativeSubdivisions: true\n"
+                    + "  ProtectItemsDroppedOnDeath:\n"
+                    + "    PvPWorlds: false\n"
+                    + "    NonPvPWorlds: true\n"
+                    + "  Claims:\n"
+                    + "    InitialBlocks: %d\n"
+                    + "    Claim Blocks Accrued Per Hour:\n"
+                    + "      Default: %d\n"
+                    + "    Max Accrued Claim Blocks:\n"
+                    + "      Default: %d\n"
+                    + "    Accrued Idle Threshold: %d\n"
+                    + "    AccruedIdlePercent: %d\n"
+                    + "    MaximumNumberOfClaimsPerPlayer: %d\n"
+                    + "    AbandonReturnRatio: %s\n"
+                    + "    Mode:\n"
+                    + "      world: Survival\n"
+                    + "      world_nether: Disabled\n"
+                    + "      world_the_end: Disabled\n"
+                    + "    InvestigationTool: STICK\n"
+                    + "    ModificationTool: GOLDEN_SHOVEL\n"
+                    + "    MinimumWidth: 5\n"
+                    + "    MinimumArea: 100\n"
+                    + "    AllowNestedSubClaims: false\n"
+                    + "    Allow3DSubdivisions: true\n"
+                    + "    AllowShapedClaims: false\n"
+                    + "    AllowShapedSubClaims: false\n"
+                    + "    ShapedMinimumWidth: 1\n"
+                    + "    ShapedMinimumArea: 25\n"
+                    + "    AllowTrappedInAdminClaims: false\n"
+                    + "    EnderPearlsRequireAccessTrust: true\n"
+                    + "    RefundDeniedEnderPearls: true\n"
+                    + "    RaidTriggersRequireBuildTrust: true\n"
+                    + "    PreventCushionMount: false\n"
+                    + "    ProtectBrittleIce: true\n"
+                    + "    HoppersRequireBuildTrust: false\n"
+                    + "    UseClaimSelectSessions: true\n"
+                    + "    UseClaimSelectedMessages: false\n"
+                    + "    FireSpreadsInClaims: false\n"
+                    + "    FireDamagesInClaims: false\n"
+                    + "    ProtectCreatures: true\n"
+                    + "    RavagersBreakBlocks: true\n"
+                    + "    PreventTheft: true\n"
+                    + "    SignsRequireBuildTrust: false\n"
+                    + "    VehiclesRequireBuildTrust: false\n"
+                    + "    PreventBlockPlaceClimbing: false\n"
+                    + "    LockWoodenDoors: false\n"
+                    + "    LockTrapDoors: false\n"
+                    + "    LockFenceGates: true\n"
+                    + "    PreventButtonsSwitches: true\n"
+                    + "    LecternReadingRequiresAccessTrust: true\n"
+                    + "    TransferClaim:\n"
+                    + "      Enabled: false\n"
+                    + "      Price: 0.0\n"
+                    + "    PvPToggle:\n"
+                    + "      Claim:\n"
+                    + "        Enabled: false\n"
+                    + "      Subdivision:\n"
+                    + "        Enabled: false\n"
+                    + "    AutomaticNewPlayerClaimsRadius: 4\n"
+                    + "    Expiration:\n"
+                    + "      ChestClaimDays: 7\n"
+                    + "      UnusedClaimDays: 0\n"
+                    + "      AllClaims:\n"
+                    + "        DaysInactive: 60\n"
+                    + "        ExceptWhenOwnerHasTotalClaimBlocks: 10000\n"
+                    + "        ExceptWhenOwnerHasBonusClaimBlocks: 5000\n"
+                    + "      AutomaticNatureRestoration:\n"
+                    + "        SurvivalWorlds: false\n"
+                    + "  Advanced:\n"
+                    + "    ClaimExpirationCheckRate: 60\n"
+                    + "  Economy:\n"
+                    + "    ClaimBlocksEnabled: false\n"
+                    + "    ClaimBlocksMaxBonus: 0\n"
+                    + "    ClaimBlocksPurchaseCost: 1.0\n"
+                    + "    ClaimBlocksSellValue: 0.5\n"
+                    + "  AutoIgnoreClaims: false\n"
+                    + "  RequireIgnoreClaimsInAdminClaims: false\n"
+                    + "  VisualizationGlow: false\n"
+                    + "  FireSpreads: false\n"
+                    + "  FireDestroys: false\n";
     private static final String DEFAULT_CONFIG = defaultConfig(ClaimBlockSettings.upstreamDefaults());
 
     private static final String DEFAULT_MESSAGES = defaultMessages();
@@ -225,10 +225,9 @@ final class FabricDataFolder
             // This validates the complete graph, schema, IDs, and player-data layout before the
             // shared path becomes visible. Any required schema normalization happens only in the copy.
             FabricClaimFileStore.load(staged, logger);
-            Files.writeString(
+            Compat.writeString(
                     staged.resolve(LOCATION_MIGRATION_MARKER),
                     LOCATION_MIGRATION_MARKER_CONTENT,
-                    StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE,
                     StandardOpenOption.TRUNCATE_EXISTING,
                     StandardOpenOption.WRITE
@@ -287,7 +286,7 @@ final class FabricDataFolder
         try
         {
             return LOCATION_MIGRATION_MARKER_CONTENT.equals(
-                    Files.readString(marker, StandardCharsets.UTF_8)
+                    Compat.readString(marker)
             );
         }
         catch (IOException exception)
@@ -338,11 +337,11 @@ final class FabricDataFolder
     {
         if (!Files.exists(file))
         {
-            Files.writeString(file, DEFAULT_CONFIG, StandardCharsets.UTF_8);
+            Compat.writeString(file, DEFAULT_CONFIG);
             return false;
         }
 
-        String existing = Files.readString(file, StandardCharsets.UTF_8);
+        String existing = Compat.readString(file);
         ClaimBlockSettings effectiveSettings = CLAIM_BLOCK_CONFIG_CODEC.decode(existing);
         return mergeAndWrite(file, existing, defaultConfig(effectiveSettings));
     }
@@ -352,11 +351,11 @@ final class FabricDataFolder
     {
         if (!Files.exists(file))
         {
-            Files.writeString(file, defaults, StandardCharsets.UTF_8);
+            Compat.writeString(file, defaults);
             return false;
         }
 
-        String existing = Files.readString(file, StandardCharsets.UTF_8);
+        String existing = Compat.readString(file);
         return mergeAndWrite(file, existing, defaults);
     }
 
@@ -383,10 +382,9 @@ final class FabricDataFolder
         Path temporary = Files.createTempFile(parent, "." + writeTarget.getFileName(), ".tmp");
         try
         {
-            Files.writeString(
+            Compat.writeString(
                     temporary,
                     contents,
-                    StandardCharsets.UTF_8,
                     StandardOpenOption.TRUNCATE_EXISTING,
                     StandardOpenOption.WRITE
             );
@@ -412,7 +410,9 @@ final class FabricDataFolder
 
     private static @NotNull String defaultConfig(@NotNull ClaimBlockSettings settings)
     {
-        return DEFAULT_CONFIG_TEMPLATE.formatted(
+        return String.format(
+                Locale.ROOT,
+                DEFAULT_CONFIG_TEMPLATE,
                 settings.initialBlocks(),
                 settings.blocksAccruedPerHour(),
                 settings.maximumAccruedClaimBlocks(),

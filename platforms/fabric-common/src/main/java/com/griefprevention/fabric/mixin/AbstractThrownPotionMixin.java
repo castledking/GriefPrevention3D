@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.Pseudo;
  * Preserves the launch origin while a splash applies effects or a lingering potion creates its cloud.
  *
  * <p>1.21.5 split {@code ThrownPotion} into {@code AbstractThrownPotion} and its two kinds. The old
- * name is spelled out because NeoForge, which runs under Mojang's names, serves 1.21.3 through 1.21.10
+ * name is spelled out because NeoForge, which runs under Mojang's names, serves 1.21.2 through 1.21.10
  * from one adapter remapped to 1.21.10's names; Fabric finds the class through intermediary either way.
  */
 @Pseudo

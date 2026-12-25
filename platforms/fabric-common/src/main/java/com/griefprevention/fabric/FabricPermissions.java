@@ -1,7 +1,7 @@
 package com.griefprevention.fabric;
 
 import org.jetbrains.annotations.NotNull;
-import org.slf4j.Logger;
+import org.apache.logging.log4j.Logger;
 
 /** Selects an optional Fabric permission provider without making it a hard mod dependency. */
 final class FabricPermissions

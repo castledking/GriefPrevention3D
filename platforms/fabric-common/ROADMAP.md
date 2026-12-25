@@ -1,8 +1,9 @@
 # Fabric Platform Roadmap
 
-Shipping: **one universal jar** for Bukkit/Paper, Fabric **1.21.2 – 1.21.11**, and Fabric **26.1 – 26.4.x**
-(every one of the 16 releases is boot-smoked and linkage-checked by the build). It is about
-1.9 MB; `checkUniversalJar` fails the build past 5 MB. See `README.md` for the layout and the checks.
+Shipping: **one universal jar** for Bukkit/Paper, Fabric **1.14 – 26.4.x**, and NeoForge **1.20.2 – 1.21.11**
+and **26.1.2 – 26.4.x** (every one of the 72 releases is boot-smoked and linkage-checked by the build). It is
+about 5.6 MB, the largest size SpigotMC is known to accept; `checkUniversalJar` fails the build past it. See
+`README.md` for the layout and the checks.
 
 ---
 
@@ -22,7 +23,8 @@ Shipping: **one universal jar** for Bukkit/Paper, Fabric **1.21.2 – 1.21.11**,
       `EntityType.BLOCK_DISPLAY` (moved in 26.2), the removed `AxeItem`/`HoeItem`/`ShovelItem` (26.3), and
       renamed classes (`FarmBlock`, `EnderMan`, and 26.4's `ProjectileDispenseBehavior` →
       `ShootProjectileDispenseBehavior`).
-- [x] Precise Fabric API module dependencies instead of all of `fabric-api`, as LuckPerms declares them.
+- [x] Fabric API is checked at startup instead of in `fabric.mod.json`: its name and its modules differ
+      between 1.14 and 26.x, and a missing or outdated one is reported with the place to get it.
 - [x] Mixin configs at `compatibilityLevel: JAVA_8`, as LuckPerms ships them, so a config never demands
       a newer Java than the release it is gated to runs on.
 - [x] 1.21.2 – 1.21.10 without a new module: the 1.21.11 binary links there except for the calls 1.21.11
@@ -30,34 +32,27 @@ Shipping: **one universal jar** for Bukkit/Paper, Fabric **1.21.2 – 1.21.11**,
       `Transformation` constructor). Player names no longer use `NameAndId`, and the copper golem tag and
       `Entity.level()` are avoided.
 
-### Next: 26.4 and later
+- [x] NeoForge, as LuckPerms does it: `ModPlatform` in the shared code and a thin bridge per loader.
+- [x] Fabric 1.14 – 1.21.1 and NeoForge 1.20.2 – 1.21.1 from the same shared sources: `LegacyWeaver` replaces
+      what each old release lacks with a shim (`platforms/legacy-adapters`). Protection is the same as on
+      current releases. What cannot be: 1.14 – 1.19.3 have no display entities, so `VisualizationGlow` does
+      nothing there, and protections for things a release does not have yet do not apply.
 
-Add the release to `fabricTargets` and widen `fabricMinecraft26Range` in `gradle.properties`. If the
+### Next: 26.5 and later
+
+Add the release to `fabricTargets` and `neoforgeTargets` and widen the 26.x ranges in `gradle.properties`. If the
 linkage check or boot fails, prefer id/tag lookups and `@Pseudo` alternatives in the shared code; only add
 a new adapter module when a release breaks too much for one binary.
 
-### Later: older Fabric releases (1.14 → 1.21.1)
+### Later
 
-Fabric's first stable release was 1.14; there is no official Fabric for 1.8 (Legacy Fabric is a separate
-project and out of scope). Each older range becomes another adapter module compiled from the same shared
-sources, with version-specific sources only where the API diverges:
-
-| Range | Java | Differences to expect (to be confirmed by compiling and linkage-checking) |
-|-------|------|-----------------------------------------------------------------------------|
-| 1.20.5 – 1.21.1 | 21 | Explosions and entity damage use the pre-1.21.2 `Explosion`/`hurt` shapes; `UseItemCallback` returns `InteractionResultHolder`. |
-| 1.17 – 1.20.4 | 16/17 | Display entities arrived in 1.19.4, so no glowing visualization before it. |
-| 1.14 – 1.16.5 | 8 | Oldest Fabric API event set. |
-
-Budget: each adapter adds roughly 130–200 KB, so all of them together stay well under 5 MB. Remaining
-design points for that work:
-
-- The bootstrap and gate are already Java 8 and Loader-API-only. Adapters compiled for Java 21 are never
-  loaded on older runtimes, but `fabric.mod.json` must drop its `java: >=21` floor once a Java 8/17
-  adapter is bundled.
+- Split the jar. All loaders share one file for now, at the largest size SpigotMC is known to accept. The
+  planned Hytale port is when it gets broken up.
 - Move the Fabric claim callbacks (`ClaimCreatedCallback`, …) to a version-neutral API package that
   takes only core types, so Fabric addons need not target one adapter's package.
-- If Forge/NeoForge support is wanted, follow LuckPerms: split `fabric-common` into loader-neutral
-  Minecraft code and a thin Fabric layer.
+
+Out of scope: Fabric for 1.8 (Fabric's first stable release was 1.14; Legacy Fabric is a separate project)
+and Forge, including the 1.20.1 that NeoForge shared with it.
 
 ---
 

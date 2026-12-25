@@ -2,15 +2,14 @@ package com.griefprevention.fabric;
 
 import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.claims.ClaimSnapshot;
+import com.griefprevention.compat.Compat;
 import com.griefprevention.geometry.OrthogonalEdge2i;
 import com.griefprevention.geometry.OrthogonalPoint2i;
 import com.griefprevention.geometry.OrthogonalPolygon;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -78,7 +77,7 @@ final class FabricFakeBlockVisualization
         platform.onPlayerDisconnect((player, disconnected) ->
                 this.activeVisualizations.remove(player.getUUID()));
         platform.onAttackBlock((player, level, hand, pos, direction) -> {
-            if (player instanceof ServerPlayer serverPlayer && handleBlockAttack(serverPlayer, pos))
+            if (player instanceof ServerPlayer && handleBlockAttack((ServerPlayer) player, pos))
             {
                 return InteractionResult.SUCCESS;
             }
@@ -116,7 +115,7 @@ final class FabricFakeBlockVisualization
     {
         Long id = claim.id();
         Request request = id == null
-                ? new BoundsRequest(List.of(new VisualizationTarget(claim.bounds(), styleFor(claim), null)))
+                ? new BoundsRequest(Compat.listOf(new VisualizationTarget(claim.bounds(), styleFor(claim), null)))
                 : new ClaimRequest(id);
         render(player, level, request, player.blockPosition(), clicked.getY());
     }
@@ -153,7 +152,7 @@ final class FabricFakeBlockVisualization
             boolean threeDimensional)
     {
         VisualizationStyle style = threeDimensional ? VisualizationStyle.INITIALIZE_3D : VisualizationStyle.INITIALIZE;
-        render(player, level, new BoundsRequest(List.of(
+        render(player, level, new BoundsRequest(Compat.listOf(
                 new VisualizationTarget(bounds, style, null))), player.blockPosition(), clicked.getY());
     }
 
@@ -174,7 +173,7 @@ final class FabricFakeBlockVisualization
             @NotNull ClaimBounds bounds,
             @NotNull BlockPos clicked)
     {
-        render(player, level, new BoundsRequest(List.of(
+        render(player, level, new BoundsRequest(Compat.listOf(
                 new VisualizationTarget(bounds, VisualizationStyle.CONFLICT, null))), player.blockPosition(), clicked.getY());
     }
 
@@ -184,7 +183,7 @@ final class FabricFakeBlockVisualization
             @NotNull ClaimBounds bounds,
             @NotNull BlockPos clicked)
     {
-        render(player, level, new BoundsRequest(List.of(
+        render(player, level, new BoundsRequest(Compat.listOf(
                 new VisualizationTarget(bounds, VisualizationStyle.RESTORE_NATURE, null))),
                 player.blockPosition(), clicked.getY(), 100L);
     }
@@ -261,7 +260,7 @@ final class FabricFakeBlockVisualization
 
     private static boolean overviewCovers(@NotNull ActiveVisualization active, @NotNull ClaimSnapshot claim)
     {
-        return active.request instanceof NearbyRequest nearby && nearby.covers(claim);
+        return active.request instanceof NearbyRequest && ((NearbyRequest) active.request).covers(claim);
     }
 
     /** Redraws, from the current claims, every visualization a claim change made stale. */
@@ -333,8 +332,9 @@ final class FabricFakeBlockVisualization
             }
             collectFakeBlocks(level, visualizeFrom, height, waterTransparent, target, preGlazedTerracotta, fakeBlocks);
         }
-        if (request instanceof ShapedDraftRequest draft)
+        if (request instanceof ShapedDraftRequest)
         {
+            ShapedDraftRequest draft = (ShapedDraftRequest) request;
             drawShapedDraft(level, visualizeFrom, height, draft.points, fakeBlocks);
         }
         if (fakeBlocks.isEmpty())
@@ -343,7 +343,8 @@ final class FabricFakeBlockVisualization
         }
 
         Map<BlockPos, Integer> glowIds = new HashMap<>();
-        boolean glow = this.settings.tools().visualizationGlow()
+        boolean glow = FabricGlowingDisplays.supported()
+                && this.settings.tools().visualizationGlow()
                 && ClientProtocolLookup.supportsBlockDisplay(player.getUUID());
         try
         {
@@ -956,7 +957,7 @@ final class FabricFakeBlockVisualization
      */
     private static @NotNull BlockState block(@NotNull String id)
     {
-        return BuiltInRegistries.BLOCK.getValue(Identifier.withDefaultNamespace(id)).defaultBlockState();
+        return FabricRegistries.block(id).defaultBlockState();
     }
 
     private static int clamp(int value, int min, int max)
@@ -974,8 +975,15 @@ final class FabricFakeBlockVisualization
     }
 
     /** One claim and its subdivisions, re-read from the repository whenever it is redrawn. */
-    private record ClaimRequest(long claimId) implements Request
+    private static final class ClaimRequest implements Request
     {
+        private final long claimId;
+
+        private ClaimRequest(long claimId)
+        {
+            this.claimId = claimId;
+        }
+
         @Override
         public @NotNull List<VisualizationTarget> targets(@NotNull FabricClaimRepository claims)
         {
@@ -985,13 +993,15 @@ final class FabricFakeBlockVisualization
     }
 
     /** A temporary path that can be redrawn while the player edits an existing claim. */
-    private record ShapedDraftRequest(
-            @Nullable Long baseClaimId,
-            @NotNull List<OrthogonalPoint2i> points) implements Request
+    private static final class ShapedDraftRequest implements Request
     {
-        private ShapedDraftRequest
+        private final @Nullable Long baseClaimId;
+        private final @NotNull List<OrthogonalPoint2i> points;
+
+        private ShapedDraftRequest(@Nullable Long baseClaimId, @NotNull List<OrthogonalPoint2i> points)
         {
-            points = List.copyOf(points);
+            this.baseClaimId = baseClaimId;
+            this.points = Compat.listCopyOf(points);
         }
 
         @Override
@@ -1007,8 +1017,17 @@ final class FabricFakeBlockVisualization
     }
 
     /** Every top-level claim around a point. */
-    private record NearbyRequest(@NotNull String worldKey, @NotNull BlockPos center) implements Request
+    private static final class NearbyRequest implements Request
     {
+        private final @NotNull String worldKey;
+        private final @NotNull BlockPos center;
+
+        private NearbyRequest(@NotNull String worldKey, @NotNull BlockPos center)
+        {
+            this.worldKey = worldKey;
+            this.center = center;
+        }
+
         @NotNull List<ClaimSnapshot> claims(@NotNull FabricClaimRepository repository)
         {
             List<ClaimSnapshot> result = new ArrayList<>();
@@ -1054,8 +1073,15 @@ final class FabricFakeBlockVisualization
     }
 
     /** Fixed bounds that belong to no stored claim, such as a selection or a conflict. */
-    private record BoundsRequest(@NotNull List<VisualizationTarget> targets) implements Request
+    private static final class BoundsRequest implements Request
     {
+        private final @NotNull List<VisualizationTarget> targets;
+
+        private BoundsRequest(@NotNull List<VisualizationTarget> targets)
+        {
+            this.targets = targets;
+        }
+
         @Override
         public @NotNull List<VisualizationTarget> targets(@NotNull FabricClaimRepository claims)
         {
@@ -1063,8 +1089,16 @@ final class FabricFakeBlockVisualization
         }
     }
 
-    private record FakeBlock(@NotNull BlockState state, int glowColor)
+    private static final class FakeBlock
     {
+        private final @NotNull BlockState state;
+        private final int glowColor;
+
+        private FakeBlock(@NotNull BlockState state, int glowColor)
+        {
+            this.state = state;
+            this.glowColor = glowColor;
+        }
     }
 
     private enum VisualizationStyle

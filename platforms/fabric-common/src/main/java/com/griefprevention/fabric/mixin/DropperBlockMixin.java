@@ -1,10 +1,10 @@
 package com.griefprevention.fabric.mixin;
 
 import com.griefprevention.fabric.FabricWorldProtection;
+import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.DropperBlock;
-import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -18,12 +18,11 @@ abstract class DropperBlockMixin
     // DispenserBlock mixin covers it. Keep this for older versions where DropperBlock overrides.
     @Inject(method = "dispenseFrom", at = @At("HEAD"), cancellable = true, require = 0)
     private void griefPrevention$keepDispensingInsideClaims(
-            ServerLevel level,
-            BlockState state,
-            BlockPos pos,
-            CallbackInfo callback)
+            CallbackInfo callback,
+            @Local(argsOnly = true) ServerLevel level,
+            @Local(argsOnly = true) BlockPos pos)
     {
-        if (!FabricWorldProtection.mayDispense(level, state, pos))
+        if (!FabricWorldProtection.mayDispense(level, level.getBlockState(pos), pos))
         {
             callback.cancel();
         }

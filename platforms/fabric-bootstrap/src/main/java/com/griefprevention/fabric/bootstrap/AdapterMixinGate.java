@@ -1,5 +1,6 @@
 package com.griefprevention.fabric.bootstrap;
 
+import com.griefprevention.compat.ReleaseBounds;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
@@ -24,12 +25,15 @@ public final class AdapterMixinGate implements IMixinConfigPlugin
     private static final Set<String> APPLIED_TARGETS = Collections.synchronizedSet(new LinkedHashSet<String>());
 
     private boolean enabled;
+    private int release;
 
     @Override
     public void onLoad(String mixinPackage)
     {
-        FabricAdapter adapter = FabricAdapters.current().selected();
+        FabricAdapters.Selection selection = FabricAdapters.current();
+        FabricAdapter adapter = selection.selected();
         this.enabled = adapter != null && adapter.ownsMixinPackage(mixinPackage);
+        this.release = ReleaseBounds.number(selection.minecraftVersion());
     }
 
     @Override
@@ -41,10 +45,11 @@ public final class AdapterMixinGate implements IMixinConfigPlugin
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName)
     {
+        // Adapters for older releases keep variants of a mixin in packages that say who they are for.
         // A @Pseudo mixin names a class under each of its names across releases. Skipping the names
         // this release lacks here, before Mixin tries to read them, keeps "Error loading class"
         // warnings out of the server log.
-        return this.enabled && classExists(targetClassName);
+        return this.enabled && ReleaseBounds.serves(mixinClassName, this.release) && classExists(targetClassName);
     }
 
     private static boolean classExists(String className)

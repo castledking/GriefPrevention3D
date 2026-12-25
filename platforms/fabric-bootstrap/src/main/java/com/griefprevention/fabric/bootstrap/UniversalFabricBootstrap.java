@@ -1,5 +1,7 @@
 package com.griefprevention.fabric.bootstrap;
 
+import com.griefprevention.compat.AdapterCheck;
+import com.griefprevention.compat.ReleaseBounds;
 import net.fabricmc.api.ModInitializer;
 
 import java.util.List;
@@ -7,11 +9,12 @@ import java.util.List;
 public final class UniversalFabricBootstrap implements ModInitializer
 {
     /**
-     * When true, loads every class the selected adapter's mixins target during startup. Mixins
-     * otherwise apply lazily, the first time the game touches a target, so a broken injection
-     * point would stay hidden until that moment. The boot smoke tests set this.
+     * When true, loads every class the selected adapter's mixins target during startup, and every
+     * class of the adapter. Mixins otherwise apply lazily, the first time the game touches a target,
+     * so a broken injection point would stay hidden until that moment. The boot smoke tests set this.
      */
     static final String VERIFY_MIXINS_PROPERTY = "griefprevention3d.verifyMixins";
+    private static final String FABRIC_API = "net/fabricmc/fabric/";
 
     @Override
     public void onInitialize()
@@ -22,6 +25,7 @@ public final class UniversalFabricBootstrap implements ModInitializer
         {
             throw selection.unavailable();
         }
+        requireFabricApi(selection.minecraftVersion());
 
         try
         {
@@ -36,6 +40,18 @@ public final class UniversalFabricBootstrap implements ModInitializer
             }
             ((FabricPlatformAdapter) candidate).onInitialize();
         }
+        catch (NoClassDefFoundError missing)
+        {
+            if (String.valueOf(missing.getMessage()).contains(FABRIC_API))
+            {
+                throw new IllegalStateException(
+                        "GriefPrevention3D needs a more recent Fabric API. "
+                                + howToGetFabricApi(selection.minecraftVersion()),
+                        missing
+                );
+            }
+            throw missing;
+        }
         catch (ReflectiveOperationException exception)
         {
             throw new IllegalStateException(
@@ -48,7 +64,29 @@ public final class UniversalFabricBootstrap implements ModInitializer
         if (Boolean.getBoolean(VERIFY_MIXINS_PROPERTY))
         {
             verifyMixins(adapter);
+            int classes = AdapterCheck.verify(this.getClass(), adapter.rootPackage(), selection.otherPackages(),
+                    ReleaseBounds.number(selection.minecraftVersion()));
+            System.out.println("GriefPrevention3D verified " + classes + " class(es) for " + adapter + ".");
         }
+    }
+
+    /**
+     * fabric.mod.json cannot ask for Fabric API: what it is called, and which modules it has, depends
+     * on the Minecraft release. All of them have this event.
+     */
+    private void requireFabricApi(String minecraftVersion)
+    {
+        if (this.getClass().getClassLoader().getResource(FABRIC_API + "api/event/player/UseBlockCallback.class") == null)
+        {
+            throw new IllegalStateException(
+                    "GriefPrevention3D needs Fabric API. " + howToGetFabricApi(minecraftVersion));
+        }
+    }
+
+    private static String howToGetFabricApi(String minecraftVersion)
+    {
+        return "Put the latest one for Minecraft " + minecraftVersion
+                + " from https://modrinth.com/mod/fabric-api in the mods folder.";
     }
 
     private void verifyMixins(FabricAdapter adapter)

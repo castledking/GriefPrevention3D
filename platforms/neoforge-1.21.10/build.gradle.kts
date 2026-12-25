@@ -1,10 +1,10 @@
-// NeoForge 1.21.3 through 1.21.10: the 1.21.11 adapter, remapped to 1.21.10's Mojang names.
+// NeoForge 1.21.2 through 1.21.10: the 1.21.11 adapter, remapped to 1.21.10's Mojang names.
 //
 // NeoForge runs Minecraft under Mojang's names, and 1.21.11 renamed hundreds of them
 // (ResourceLocation became Identifier), so the 1.21.11 adapter cannot link on earlier releases.
 // Its code is otherwise what the Fabric 1.21.11 adapter already runs on 1.21.2 and later, so rather
 // than keep a second source tree this rewrites the compiled adapter through Fabric's intermediary
-// names, which do not change between releases, and moves it under its own package. 1.21.3 through
+// names, which do not change between releases, and moves it under its own package. 1.21.2 through
 // 1.21.10 share 1.21.10's names for everything the adapter touches; the NeoForge boot and linkage
 // checks in platforms/fabric-universal.gradle.kts prove it on each of them.
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
@@ -140,7 +140,7 @@ tasks.named("shadowJar") {
 
 tasks.register<ShadowJar>("universalAdapterJar") {
     group = "build"
-    description = "Packages the NeoForge 1.21.3-1.21.10 adapter for the universal jar."
+    description = "Packages the NeoForge 1.21.2-1.21.10 adapter for the universal jar."
     archiveBaseName.set("GriefPrevention3D-NeoForge-$targetMinecraft")
     archiveClassifier.set("universal-adapter")
     configurations.set(emptyList())

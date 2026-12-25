@@ -5,7 +5,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.NotNull;
-import org.slf4j.Logger;
+import org.apache.logging.log4j.Logger;
 
 import java.util.Locale;
 import java.util.regex.Pattern;

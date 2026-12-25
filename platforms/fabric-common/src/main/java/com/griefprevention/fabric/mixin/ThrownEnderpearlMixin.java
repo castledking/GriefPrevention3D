@@ -1,6 +1,7 @@
 package com.griefprevention.fabric.mixin;
 
 import com.griefprevention.fabric.FabricWorldProtection;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
 import net.minecraft.world.phys.HitResult;
@@ -22,7 +23,7 @@ abstract class ThrownEnderpearlMixin
         Projectile pearl = (Projectile) (Object) this;
         if (!FabricWorldProtection.mayPearlLand(pearl, hit))
         {
-            pearl.discard();
+            ((Entity) pearl).discard();
             callback.cancel();
         }
     }

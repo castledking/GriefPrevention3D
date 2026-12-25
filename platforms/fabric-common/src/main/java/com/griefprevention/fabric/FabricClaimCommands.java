@@ -11,7 +11,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.slf4j.Logger;
+import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -448,13 +448,19 @@ final class FabricClaimCommands
         {
             switch (stateArg.trim().toLowerCase(Locale.ROOT))
             {
-                case "true", "on", "enable" -> toggleTo = true;
-                case "false", "off", "disable" -> toggleTo = false;
-                default ->
-                {
+                case "true":
+                case "on":
+                case "enable":
+                    toggleTo = true;
+                    break;
+                case "false":
+                case "off":
+                case "disable":
+                    toggleTo = false;
+                    break;
+                default:
                     sender.sendError(MessageKey.PVP_TOGGLE_USAGE);
                     return true;
-                }
             }
         }
 
@@ -1042,18 +1048,16 @@ final class FabricClaimCommands
         }
         switch (args[0].toLowerCase(Locale.ROOT))
         {
-            case "on", "enable", "true" ->
-            {
+            case "on":
+            case "enable":
+            case "true":
                 return Boolean.TRUE;
-            }
-            case "off", "disable", "false" ->
-            {
+            case "off":
+            case "disable":
+            case "false":
                 return Boolean.FALSE;
-            }
-            default ->
-            {
+            default:
                 return null;
-            }
         }
     }
 

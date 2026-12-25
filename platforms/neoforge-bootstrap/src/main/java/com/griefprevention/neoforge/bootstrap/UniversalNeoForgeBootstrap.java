@@ -1,5 +1,7 @@
 package com.griefprevention.neoforge.bootstrap;
 
+import com.griefprevention.compat.AdapterCheck;
+import com.griefprevention.compat.ReleaseBounds;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
@@ -8,7 +10,7 @@ import java.util.List;
 
 /**
  * Single NeoForge mod entrypoint that dispatches to the bundled adapter matching the running
- * Minecraft version (1.21.3–1.21.10, 1.21.11 or 26.1.2–26.4).
+ * Minecraft version (1.20.2–1.21.1, 1.21.2–1.21.10, 1.21.11 or 26.1.2 and later).
  */
 @Mod(UniversalNeoForgeBootstrap.MOD_ID)
 public final class UniversalNeoForgeBootstrap
@@ -50,6 +52,9 @@ public final class UniversalNeoForgeBootstrap
         if (Boolean.getBoolean(VERIFY_MIXINS_PROPERTY))
         {
             verifyMixins(adapter);
+            int classes = AdapterCheck.verify(this.getClass(), adapter.rootPackage(), selection.otherPackages(),
+                    ReleaseBounds.number(selection.minecraftVersion()));
+            System.out.println("GriefPrevention3D verified " + classes + " class(es) for " + adapter + ".");
         }
     }
 

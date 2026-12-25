@@ -12,12 +12,12 @@ class FabricClaimBlockAccrualTest
     {
         FabricClaimBlockService service = new FabricClaimBlockService(
                 java.nio.file.Path.of("unused"),
-                org.slf4j.helpers.NOPLogger.NOP_LOGGER,
+                org.apache.logging.log4j.LogManager.getLogger("test"),
                 (playerId, permission) -> null
         );
         FabricClaimBlockAccrual accrual = new FabricClaimBlockAccrual(
                 service,
-                org.slf4j.helpers.NOPLogger.NOP_LOGGER
+                org.apache.logging.log4j.LogManager.getLogger("test")
         );
 
         for (long tick = 1; tick < FabricClaimBlockAccrual.DELIVERY_INTERVAL_TICKS; tick++)

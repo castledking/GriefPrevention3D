@@ -303,12 +303,17 @@ final class FabricTrustCommands
         {
             switch (entry.getValue())
             {
-                case BUILD -> builders.add(entry.getKey());
-                case CONTAINER -> containers.add(entry.getKey());
-                case ACCESS -> accessors.add(entry.getKey());
-                default ->
-                {
-                }
+                case BUILD:
+                    builders.add(entry.getKey());
+                    break;
+                case CONTAINER:
+                    containers.add(entry.getKey());
+                    break;
+                case ACCESS:
+                    accessors.add(entry.getKey());
+                    break;
+                default:
+                    break;
             }
         }
 
@@ -427,36 +432,51 @@ final class FabricTrustCommands
      */
     static @Nullable ClaimTrustLevel trustType(@NotNull String type)
     {
-        return switch (type.trim().toLowerCase(Locale.ROOT))
+        switch (type.trim().toLowerCase(Locale.ROOT))
         {
-            case "access" -> ClaimTrustLevel.ACCESS;
-            case "container", "inventory" -> ClaimTrustLevel.CONTAINER;
-            case "build" -> ClaimTrustLevel.BUILD;
-            case "manage", "manager" -> ClaimTrustLevel.MANAGE;
-            default -> null;
-        };
+            case "access":
+                return ClaimTrustLevel.ACCESS;
+            case "container":
+            case "inventory":
+                return ClaimTrustLevel.CONTAINER;
+            case "build":
+                return ClaimTrustLevel.BUILD;
+            case "manage":
+            case "manager":
+                return ClaimTrustLevel.MANAGE;
+            default:
+                return null;
+        }
     }
 
     private static @NotNull String commandPermission(@NotNull ClaimTrustLevel level)
     {
-        return switch (level)
+        switch (level)
         {
-            case ACCESS -> FabricPermissionDefaults.ACCESS_TRUST;
-            case CONTAINER -> FabricPermissionDefaults.CONTAINER_TRUST;
-            case MANAGE -> FabricPermissionDefaults.MANAGE_TRUST;
-            default -> FabricPermissionDefaults.TRUST;
-        };
+            case ACCESS:
+                return FabricPermissionDefaults.ACCESS_TRUST;
+            case CONTAINER:
+                return FabricPermissionDefaults.CONTAINER_TRUST;
+            case MANAGE:
+                return FabricPermissionDefaults.MANAGE_TRUST;
+            default:
+                return FabricPermissionDefaults.TRUST;
+        }
     }
 
     private static @NotNull MessageKey permissionDescription(@NotNull ClaimTrustLevel level)
     {
-        return switch (level)
+        switch (level)
         {
-            case MANAGE -> MessageKey.MANAGE_PERMISSION;
-            case BUILD -> MessageKey.BUILD_PERMISSION;
-            case ACCESS -> MessageKey.ACCESS_PERMISSION;
-            default -> MessageKey.CONTAINERS_PERMISSION;
-        };
+            case MANAGE:
+                return MessageKey.MANAGE_PERMISSION;
+            case BUILD:
+                return MessageKey.BUILD_PERMISSION;
+            case ACCESS:
+                return MessageKey.ACCESS_PERMISSION;
+            default:
+                return MessageKey.CONTAINERS_PERMISSION;
+        }
     }
 
     private static final class Recipient

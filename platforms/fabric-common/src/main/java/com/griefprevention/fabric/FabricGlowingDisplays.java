@@ -2,13 +2,12 @@ package com.griefprevention.fabric;
 
 import com.griefprevention.fabric.mixin.BlockDisplayAccessor;
 import com.griefprevention.fabric.mixin.DisplayAccessor;
+import com.mojang.math.Transformation;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.syncher.SynchedEntityData;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Brightness;
@@ -17,8 +16,13 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.NotNull;
 import org.joml.Quaternionf;
+import org.joml.Quaternionfc;
 import org.joml.Vector3f;
+import org.joml.Vector3fc;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.util.List;
 
 /**
@@ -38,8 +42,16 @@ final class FabricGlowingDisplays
     private static final float VIEW_RANGE = 1.5F;
     private static final int FULL_BRIGHTNESS = 12;
 
+    private static final MethodHandle TRANSFORMATION = transformationConstructor();
+
     private FabricGlowingDisplays()
     {
+    }
+
+    /** Whether this release has block displays, which came with 1.19.4. */
+    static boolean supported()
+    {
+        return true;
     }
 
     /**
@@ -57,7 +69,7 @@ final class FabricGlowingDisplays
         ((BlockDisplayAccessor) display).griefPrevention$setBlockState(state);
 
         DisplayAccessor accessor = (DisplayAccessor) display;
-        accessor.griefPrevention$setTransformation(FabricVersionCompat.transformation(
+        accessor.griefPrevention$setTransformation(transformation(
                 new Vector3f(OUTLINE_OFFSET, OUTLINE_OFFSET, OUTLINE_OFFSET),
                 new Quaternionf(),
                 new Vector3f(OUTLINE_SCALE, OUTLINE_SCALE, OUTLINE_SCALE),
@@ -85,7 +97,7 @@ final class FabricGlowingDisplays
      */
     private static @NotNull EntityType<?> blockDisplayType()
     {
-        return BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.withDefaultNamespace("block_display"));
+        return FabricRegistries.entityType("block_display");
     }
 
     static void remove(@NotNull ServerPlayer player, int @NotNull... entityIds)
@@ -93,6 +105,51 @@ final class FabricGlowingDisplays
         if (entityIds.length > 0)
         {
             player.connection.send(new ClientboundRemoveEntitiesPacket(entityIds));
+        }
+    }
+
+    /** {@code new Transformation(...)}, whose parameters became read-only joml views in 1.21.11. */
+    private static @NotNull Transformation transformation(
+            @NotNull Vector3f translation,
+            @NotNull Quaternionf leftRotation,
+            @NotNull Vector3f scale,
+            @NotNull Quaternionf rightRotation)
+    {
+        try
+        {
+            return (Transformation) TRANSFORMATION.invokeExact(translation, leftRotation, scale, rightRotation);
+        }
+        catch (RuntimeException | Error failure)
+        {
+            throw failure;
+        }
+        catch (Throwable failure)
+        {
+            throw new IllegalStateException(failure);
+        }
+    }
+
+    private static @NotNull MethodHandle transformationConstructor()
+    {
+        MethodType wanted = MethodType.methodType(
+                Transformation.class, Vector3f.class, Quaternionf.class, Vector3f.class, Quaternionf.class);
+        MethodHandles.Lookup lookup = MethodHandles.publicLookup();
+        try
+        {
+            return lookup.findConstructor(Transformation.class, MethodType.methodType(
+                    void.class, Vector3fc.class, Quaternionfc.class, Vector3fc.class, Quaternionfc.class)).asType(wanted);
+        }
+        catch (NoSuchMethodException | IllegalAccessException modernMissing)
+        {
+            try
+            {
+                return lookup.findConstructor(Transformation.class, wanted.changeReturnType(void.class)).asType(wanted);
+            }
+            catch (NoSuchMethodException | IllegalAccessException legacyMissing)
+            {
+                legacyMissing.addSuppressed(modernMissing);
+                throw new IllegalStateException("This Minecraft release has no Transformation constructor GriefPrevention3D knows.", legacyMissing);
+            }
         }
     }
 }

@@ -49,7 +49,7 @@ final class FabricOfflineOperators
         }
         try (Reader reader = Files.newBufferedReader(opsFile, StandardCharsets.UTF_8))
         {
-            JsonElement root = JsonParser.parseReader(reader);
+            JsonElement root = new JsonParser().parse(reader);
             if (!root.isJsonArray())
             {
                 return false;

@@ -1,10 +1,11 @@
 package com.griefprevention.fabric;
 
+import com.griefprevention.compat.Compat;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.slf4j.Logger;
+import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -172,7 +173,7 @@ final class FabricLastSeenStore
         Path temporary = Files.createTempFile(parent, "." + this.file.getFileName(), ".tmp");
         try
         {
-            Files.writeString(temporary, contents, StandardCharsets.UTF_8);
+            Compat.writeString(temporary, contents);
             try
             {
                 Files.move(temporary, this.file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);

@@ -13,10 +13,39 @@ import java.util.WeakHashMap;
 @ApiStatus.Internal
 public final class FabricPotionSources
 {
-    public record Origin(@NotNull String world, @NotNull BlockPoint position) {}
+    public static final class Origin
+    {
+        private final @NotNull String world;
+        private final @NotNull BlockPoint position;
+
+        public Origin(@NotNull String world, @NotNull BlockPoint position)
+        {
+            this.world = world;
+            this.position = position;
+        }
+
+        public @NotNull String world()
+        {
+            return this.world;
+        }
+
+        public @NotNull BlockPoint position()
+        {
+            return this.position;
+        }
+    }
 
     private static final Map<Object, Origin> ORIGINS = Collections.synchronizedMap(new WeakHashMap<>());
-    private record Impact(@Nullable Origin origin) {}
+    private static final class Impact
+    {
+        private final @Nullable Origin origin;
+
+        private Impact(@Nullable Origin origin)
+        {
+            this.origin = origin;
+        }
+    }
+
     private static final ThreadLocal<Impact> IMPACT = new ThreadLocal<>();
 
     private FabricPotionSources() {}
@@ -49,7 +78,7 @@ public final class FabricPotionSources
     public static void inheritImpactOrigin(@NotNull Object cloud)
     {
         Impact impact = IMPACT.get();
-        if (impact != null && impact.origin() != null) remember(cloud, impact.origin());
+        if (impact != null && impact.origin != null) remember(cloud, impact.origin);
     }
 
     public static boolean isPotionImpact()

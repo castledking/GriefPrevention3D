@@ -15,6 +15,8 @@ repositories {
 }
 
 dependencies {
+    // Reads the release bounds in mixin package names; bundled in every jar this is part of.
+    compileOnly(project(":gp3d-core"))
     compileOnly("net.neoforged.fancymodloader:loader:$neoforgeBootstrapFmlVersion")
     compileOnly("net.neoforged:bus:8.0.5")
     // The mixin gate implements Mixin's config-plugin interface, whose hooks mention ASM tree types.
@@ -22,6 +24,8 @@ dependencies {
         isTransitive = false
     }
     compileOnly("org.ow2.asm:asm-tree:9.8")
+    testImplementation("org.ow2.asm:asm-tree:9.8")
+    testImplementation(project(":gp3d-core"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.12.1")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.12.1")
 }
@@ -33,9 +37,16 @@ java {
     withSourcesJar()
 }
 
+// Java 17 classes are compiled against a loader that itself needs Java 21, which only the check of
+// Gradle's dependency metadata objects to.
+configurations.compileClasspath {
+    attributes.attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 21)
+}
+
 tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
-    options.release.set(21)
+    // NeoForge for 1.20.2 through 1.20.4 runs on Java 17.
+    options.release.set(17)
 }
 
 tasks.test {

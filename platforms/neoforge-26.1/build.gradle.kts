@@ -62,7 +62,16 @@ java {
 
 tasks {
     withType<JavaCompile>().configureEach {
-        options.release.set(25)
+        // Every NeoForge release reads the mixin classes of every adapter in the universal jar, and
+        // the Mixin of old ones cannot read more than Java 21.
+        options.release.set(21)
+    }
+
+    // Minecraft and NeoForge themselves are Java 25 and only published as such.
+    listOf("compileClasspath", "runtimeClasspath", "testCompileClasspath", "testRuntimeClasspath").forEach { name ->
+        project.configurations.named(name) {
+            attributes.attribute(TargetJvmVersion.TARGET_JVM_VERSION_ATTRIBUTE, 25)
+        }
     }
 
     jar {

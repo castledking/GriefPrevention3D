@@ -4,6 +4,7 @@ import net.neoforged.fml.loading.FMLLoader;
 
 import java.io.IOException;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -115,6 +116,23 @@ final class NeoForgeAdapters
         NeoForgeAdapter selected()
         {
             return this.selected;
+        }
+
+        /**
+         * @return the packages of the adapters that were not selected, and of the bootstrap
+         */
+        List<String> otherPackages()
+        {
+            List<String> packages = new ArrayList<>();
+            packages.add(NeoForgeAdapters.class.getPackage().getName());
+            for (NeoForgeAdapter adapter : this.adapters)
+            {
+                if (adapter != this.selected)
+                {
+                    packages.add(adapter.rootPackage());
+                }
+            }
+            return packages;
         }
 
         IllegalStateException unavailable()

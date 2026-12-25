@@ -2,14 +2,10 @@ package com.griefprevention.fabric;
 
 import com.griefprevention.protection.CombatBorderSettings;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.Relative;
-import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -82,19 +78,17 @@ public final class FabricCombatBorder {
                 && !FabricWorldProtection.combatSafe(from, player.blockPosition());
     }
 
-    public static boolean denyTeleport(ServerPlayer player, TeleportTransition transition) {
-        if (active(player) == null || !settings.combatBorder.blockTeleports) return false;
-        Vec3 pos = transition.position();
-        var relative = transition.relatives();
-        return entering(player, transition.newLevel(), BlockPos.containing(
-                pos.x + (relative.contains(Relative.X) ? player.getX() : 0),
-                pos.y + (relative.contains(Relative.Y) ? player.getY() : 0),
-                pos.z + (relative.contains(Relative.Z) ? player.getZ() : 0)));
+    /** Whether the player is fighting, so that where a teleport leads has to be known. */
+    public static boolean guardsTeleports(ServerPlayer player) {
+        return active(player) != null && settings.combatBorder.blockTeleports;
     }
 
+    /** @param level the world the player would arrive in */
+    public static boolean denyTeleport(ServerPlayer player, ServerLevel level, double x, double y, double z) {
+        return guardsTeleports(player) && entering(player, level, BlockPos.containing(x, y, z));
+    }
     public static boolean denyTeleport(ServerPlayer player, double x, double y, double z) {
-        return active(player) != null && settings.combatBorder.blockTeleports
-                && entering(player, FabricVersionCompat.level(player), BlockPos.containing(x, y, z));
+        return denyTeleport(player, FabricVersionCompat.level(player), x, y, z);
     }
 
     public static boolean beforeMove(ServerPlayer player, double x, double y, double z) {
@@ -125,7 +119,7 @@ public final class FabricCombatBorder {
         restore(player, tag);
         tag.level = level;
         tag.remainingTicks = 8;
-        var glass = BuiltInRegistries.BLOCK.getValue(Identifier.withDefaultNamespace("red_stained_glass")).defaultBlockState();
+        net.minecraft.world.level.block.state.BlockState glass = FabricRegistries.block("red_stained_glass").defaultBlockState();
         boolean x = player.blockPosition().getX() != to.getX();
         boolean vertical = !x && player.blockPosition().getZ() == to.getZ();
         for (int i = -1; i <= 1; i++) {

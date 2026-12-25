@@ -38,6 +38,14 @@ final class NeoForgeAdapter
         return this.mixins;
     }
 
+    /**
+     * @return the package the adapter's classes are in, which is its entrypoint's
+     */
+    String rootPackage()
+    {
+        return this.entrypoint.substring(0, this.entrypoint.lastIndexOf('.'));
+    }
+
     boolean ownsMixinPackage(String mixinPackage)
     {
         return this.mixins.equals(mixinPackage);

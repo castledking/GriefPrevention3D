@@ -1,6 +1,7 @@
 package com.griefprevention.fabric;
 
 import com.griefprevention.claims.ClaimSnapshot;
+import com.griefprevention.fabric.mixin.EntityAccessor;
 import com.griefprevention.neoforge.bootstrap.NeoForgeRuntime;
 import com.mojang.brigadier.CommandDispatcher;
 import net.minecraft.commands.CommandSourceStack;
@@ -9,6 +10,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.EntityHitResult;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.fml.ModList;
@@ -22,7 +24,6 @@ import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -105,7 +106,7 @@ final class NeoForgeModPlatform implements ModPlatform
     @Override
     public boolean isBefore1_21_11()
     {
-        // The 1.21.10 adapter, remapped from 1.21.11's, serves 1.21.3 through 1.21.10; there
+        // The 1.21.10 adapter, remapped from 1.21.11's, serves 1.21.2 through 1.21.10; there
         // FabricVersionCompat calls the earlier methods by their Mojang names.
         return NeoForgeRuntime.isBefore("1.21.11");
     }
@@ -141,15 +142,16 @@ final class NeoForgeModPlatform implements ModPlatform
     @Override
     public void onEndServerTick(@NotNull Consumer<MinecraftServer> listener)
     {
-        NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> listener.accept(event.getServer()));
+        NeoForgeTickEvents.onEndServerTick(listener);
     }
 
     @Override
     public void onPlayerJoin(@NotNull BiConsumer<ServerPlayer, MinecraftServer> listener)
     {
         NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedInEvent event) -> {
-            if (event.getEntity() instanceof ServerPlayer player)
+            if (event.getEntity() instanceof ServerPlayer)
             {
+                ServerPlayer player = (ServerPlayer) event.getEntity();
                 listener.accept(player, FabricVersionCompat.level(player).getServer());
             }
         });
@@ -159,8 +161,9 @@ final class NeoForgeModPlatform implements ModPlatform
     public void onPlayerDisconnect(@NotNull BiConsumer<ServerPlayer, MinecraftServer> listener)
     {
         NeoForge.EVENT_BUS.addListener((PlayerEvent.PlayerLoggedOutEvent event) -> {
-            if (event.getEntity() instanceof ServerPlayer player)
+            if (event.getEntity() instanceof ServerPlayer)
             {
+                ServerPlayer player = (ServerPlayer) event.getEntity();
                 listener.accept(player, FabricVersionCompat.level(player).getServer());
             }
         });
@@ -257,7 +260,7 @@ final class NeoForgeModPlatform implements ModPlatform
     {
         NeoForge.EVENT_BUS.addListener((AttackEntityEvent event) -> {
             InteractionResult result = listener.onAttackEntity(
-                    event.getEntity(), event.getEntity().level(), InteractionHand.MAIN_HAND, event.getTarget(), null);
+                    event.getEntity(), ((EntityAccessor) event.getEntity()).griefPrevention$getLevel(), InteractionHand.MAIN_HAND, event.getTarget(), null);
             if (result != InteractionResult.PASS)
             {
                 event.setCanceled(true);
@@ -291,10 +294,11 @@ final class NeoForgeModPlatform implements ModPlatform
     private void registerSpecificEntityUse(@NotNull UseEntityListener listener)
     {
         NeoForge.EVENT_BUS.addListener((PlayerInteractEvent.EntityInteractSpecific event) -> {
+            Entity target = event.getTarget();
             EntityHitResult hit = new EntityHitResult(
-                    event.getTarget(), event.getTarget().position().add(event.getLocalPos()));
+                    target, event.getLocalPos().add(target.getX(), target.getY(), target.getZ()));
             InteractionResult result = listener.onUseEntity(
-                    event.getEntity(), event.getLevel(), event.getHand(), event.getTarget(), hit);
+                    event.getEntity(), event.getLevel(), event.getHand(), target, hit);
             if (result != InteractionResult.PASS)
             {
                 event.setCanceled(true);

@@ -2,7 +2,7 @@ package com.griefprevention.fabric;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.helpers.NOPLogger;
+import org.apache.logging.log4j.LogManager;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -24,7 +24,7 @@ class FabricLastSeenStoreTest
     @Test
     void recordedTimesSurviveARestart()
     {
-        FabricLastSeenStore store = new FabricLastSeenStore(this.dataFolder, NOPLogger.NOP_LOGGER);
+        FabricLastSeenStore store = new FabricLastSeenStore(this.dataFolder, LogManager.getLogger("test"));
         assertNull(store.lastSeen(PLAYER));
 
         store.record(PLAYER, 1_700_000_000_000L);
@@ -32,7 +32,7 @@ class FabricLastSeenStoreTest
         store.record(PLAYER, 1_750_000_000_000L);
         store.flush();
 
-        FabricLastSeenStore reloaded = new FabricLastSeenStore(this.dataFolder, NOPLogger.NOP_LOGGER);
+        FabricLastSeenStore reloaded = new FabricLastSeenStore(this.dataFolder, LogManager.getLogger("test"));
         assertEquals(1_750_000_000_000L, reloaded.lastSeen(PLAYER));
         assertEquals(1_600_000_000_000L, reloaded.lastSeen(OTHER));
     }
@@ -40,7 +40,7 @@ class FabricLastSeenStoreTest
     @Test
     void flushingWithoutChangesWritesNothing()
     {
-        new FabricLastSeenStore(this.dataFolder, NOPLogger.NOP_LOGGER).flush();
+        new FabricLastSeenStore(this.dataFolder, LogManager.getLogger("test")).flush();
 
         assertFalse(Files.exists(this.dataFolder.resolve(FabricLastSeenStore.FILE_NAME)));
     }
@@ -55,7 +55,7 @@ class FabricLastSeenStoreTest
                 '11111111-2222-3333-4444-555555555555': 42
                 """, StandardCharsets.UTF_8);
 
-        FabricLastSeenStore store = new FabricLastSeenStore(this.dataFolder, NOPLogger.NOP_LOGGER);
+        FabricLastSeenStore store = new FabricLastSeenStore(this.dataFolder, LogManager.getLogger("test"));
 
         assertNull(store.lastSeen(PLAYER));
         assertEquals(42L, store.lastSeen(OTHER));

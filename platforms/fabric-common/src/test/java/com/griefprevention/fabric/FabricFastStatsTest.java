@@ -3,8 +3,8 @@ package com.griefprevention.fabric;
 import dev.faststats.data.Metric;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.apache.logging.log4j.Logger;
+import org.apache.logging.log4j.LogManager;
 
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class FabricFastStatsTest
 {
-    private static final Logger LOGGER = LoggerFactory.getLogger(FabricFastStatsTest.class);
+    private static final Logger LOGGER = LogManager.getLogger(FabricFastStatsTest.class);
 
     @TempDir
     Path dataFolder;

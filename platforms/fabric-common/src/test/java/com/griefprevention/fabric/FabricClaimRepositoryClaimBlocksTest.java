@@ -5,7 +5,7 @@ import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.persistence.ClaimDataSchema;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.helpers.NOPLogger;
+import org.apache.logging.log4j.LogManager;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -32,7 +32,7 @@ class FabricClaimRepositoryClaimBlocksTest
         Path dataFolder = currentDataStore("\n100\n0\ntrue\n");
         Path playerFile = dataFolder.resolve("PlayerData").resolve(OWNER.toString());
         String originalPlayerData = Files.readString(playerFile, StandardCharsets.UTF_8);
-        FabricClaimRepository repository = new FabricClaimRepository(dataFolder, NOPLogger.NOP_LOGGER);
+        FabricClaimRepository repository = new FabricClaimRepository(dataFolder, LogManager.getLogger("test"));
 
         FabricClaimRepository.CreateClaimResult tooLarge = repository.createClaim(
                 "world",
@@ -85,7 +85,7 @@ class FabricClaimRepositoryClaimBlocksTest
         String malformed = "\nnot-a-number\n0\n\n";
         Path dataFolder = currentDataStore(malformed);
         Path playerFile = dataFolder.resolve("PlayerData").resolve(OWNER.toString());
-        FabricClaimRepository repository = new FabricClaimRepository(dataFolder, NOPLogger.NOP_LOGGER);
+        FabricClaimRepository repository = new FabricClaimRepository(dataFolder, LogManager.getLogger("test"));
 
         assertThrows(IOException.class, () -> repository.createClaim(
                 "world",
@@ -108,7 +108,7 @@ class FabricClaimRepositoryClaimBlocksTest
                         + "    InitialBlocks: 100\n"
                         + "    MaximumNumberOfClaimsPerPlayer: 2\n"
         );
-        FabricClaimRepository repository = new FabricClaimRepository(dataFolder, NOPLogger.NOP_LOGGER);
+        FabricClaimRepository repository = new FabricClaimRepository(dataFolder, LogManager.getLogger("test"));
 
         assertTrue(repository.createClaim(
                 "world",
@@ -157,7 +157,7 @@ class FabricClaimRepositoryClaimBlocksTest
                         + "    AbandonReturnRatio: 0.5\n"
         );
         Path playerFile = dataFolder.resolve("PlayerData").resolve(OWNER.toString());
-        FabricClaimRepository repository = new FabricClaimRepository(dataFolder, NOPLogger.NOP_LOGGER);
+        FabricClaimRepository repository = new FabricClaimRepository(dataFolder, LogManager.getLogger("test"));
 
         FabricClaimRepository.CreateClaimResult created = repository.createClaim(
                 "world",
@@ -174,7 +174,7 @@ class FabricClaimRepositoryClaimBlocksTest
         );
         assertEquals(87, repository.claimBlockBalance(OWNER).remaining());
 
-        FabricClaimRepository reloaded = new FabricClaimRepository(dataFolder, NOPLogger.NOP_LOGGER);
+        FabricClaimRepository reloaded = new FabricClaimRepository(dataFolder, LogManager.getLogger("test"));
         assertEquals(0, reloaded.claimCount());
         assertEquals(87, reloaded.claimBlockBalance(OWNER).remaining());
     }
@@ -191,7 +191,7 @@ class FabricClaimRepositoryClaimBlocksTest
                         + "    AbandonReturnRatio: 0.5\n"
         );
         Path playerFile = dataFolder.resolve("PlayerData").resolve(OWNER.toString());
-        FabricClaimRepository repository = new FabricClaimRepository(dataFolder, NOPLogger.NOP_LOGGER);
+        FabricClaimRepository repository = new FabricClaimRepository(dataFolder, LogManager.getLogger("test"));
         FabricClaimRepository.CreateClaimResult created = repository.createClaim(
                 "world",
                 ClaimBounds.rectangle(0, -64, 0, 4, 320, 4),
@@ -215,7 +215,7 @@ class FabricClaimRepositoryClaimBlocksTest
                         + "    AbandonReturnRatio: 0.5\n"
         );
         Path playerFile = dataFolder.resolve("PlayerData").resolve(OWNER.toString());
-        FabricClaimRepository repository = new FabricClaimRepository(dataFolder, NOPLogger.NOP_LOGGER);
+        FabricClaimRepository repository = new FabricClaimRepository(dataFolder, LogManager.getLogger("test"));
         FabricClaimRepository.CreateClaimResult created = repository.createClaim(
                 "world",
                 ClaimBounds.rectangle(0, -64, 0, 4, 320, 4),
@@ -238,7 +238,7 @@ class FabricClaimRepositoryClaimBlocksTest
         String originalPlayerData = "legacy-login\r\n100\r\n0\r\nlegacy-claims\r\naddon\r\n";
         Path dataFolder = currentDataStore(originalPlayerData);
         Path playerFile = dataFolder.resolve("PlayerData").resolve(OWNER.toString());
-        FabricClaimRepository repository = new FabricClaimRepository(dataFolder, NOPLogger.NOP_LOGGER);
+        FabricClaimRepository repository = new FabricClaimRepository(dataFolder, LogManager.getLogger("test"));
         repository.claimBlockService().accrueBlocks(OWNER, 16);
 
         FabricClaimRepository.CreateClaimResult created = repository.createClaim(
@@ -255,7 +255,7 @@ class FabricClaimRepositoryClaimBlocksTest
                 Files.readString(playerFile, StandardCharsets.UTF_8)
         );
 
-        FabricClaimRepository reloaded = new FabricClaimRepository(dataFolder, NOPLogger.NOP_LOGGER);
+        FabricClaimRepository reloaded = new FabricClaimRepository(dataFolder, LogManager.getLogger("test"));
         assertEquals(1, reloaded.claimCount());
         assertEquals(6, reloaded.claimBlockBalance(OWNER).remaining());
     }
@@ -267,7 +267,7 @@ class FabricClaimRepositoryClaimBlocksTest
                 "\n0\n0\ntrue\n",
                 "GriefPrevention:\n  Claims:\n    InitialBlocks: 0\n    MaximumNumberOfClaimsPerPlayer: 1\n"
         );
-        FabricClaimRepository repository = new FabricClaimRepository(dataFolder, NOPLogger.NOP_LOGGER);
+        FabricClaimRepository repository = new FabricClaimRepository(dataFolder, LogManager.getLogger("test"));
 
         FabricClaimRepository.CreateClaimResult first = repository.createClaim(
                 "world", ClaimBounds.rectangle(0, -64, 0, 99, 320, 99), null, null, false);
@@ -278,7 +278,7 @@ class FabricClaimRepositoryClaimBlocksTest
         assertTrue(second.created());
         assertEquals(null, first.remainingBlocks());
         assertTrue(repository.isAdminClaim(first.createdClaim()));
-        FabricClaimRepository reloaded = new FabricClaimRepository(dataFolder, NOPLogger.NOP_LOGGER);
+        FabricClaimRepository reloaded = new FabricClaimRepository(dataFolder, LogManager.getLogger("test"));
         assertEquals(null, reloaded.getClaim(first.createdClaim().id()).orElseThrow().ownerId());
         assertEquals(0, reloaded.claimBlockBalance(OWNER).claimedArea());
     }

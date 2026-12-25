@@ -2,7 +2,7 @@ package com.griefprevention.fabric;
 
 import com.griefprevention.claims.ClaimRepository;
 import org.jetbrains.annotations.NotNull;
-import org.slf4j.Logger;
+import org.apache.logging.log4j.Logger;
 
 import java.nio.file.Path;
 
@@ -39,7 +39,12 @@ public final class GriefPreventionModRuntime
         claims.applyRuntimeSettings(settings);
         try
         {
-            FabricFastStats.start(platform, settings, logger);
+            // FastStats is built for Java 17, and Minecraft before 1.17 usually runs on Java 8.
+            if (!System.getProperty("java.specification.version").startsWith("1.")
+                    && Integer.parseInt(System.getProperty("java.specification.version")) >= 17)
+            {
+                FabricFastStats.start(platform, settings, logger);
+            }
         }
         catch (Throwable throwable)
         {

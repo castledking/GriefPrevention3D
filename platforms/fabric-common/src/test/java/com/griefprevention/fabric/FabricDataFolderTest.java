@@ -2,7 +2,7 @@ package com.griefprevention.fabric;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.helpers.NOPLogger;
+import org.apache.logging.log4j.LogManager;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -24,7 +24,7 @@ class FabricDataFolderTest
     {
         Path dataFolder = this.tempDir.resolve("GriefPreventionData");
 
-        FabricDataFolder.ensureDefaults(dataFolder, NOPLogger.NOP_LOGGER);
+        FabricDataFolder.ensureDefaults(dataFolder, LogManager.getLogger("test"));
 
         String config = Files.readString(dataFolder.resolve("config.yml"), StandardCharsets.UTF_8);
         String messages = Files.readString(dataFolder.resolve("messages.yml"), StandardCharsets.UTF_8);
@@ -50,7 +50,7 @@ class FabricDataFolderTest
         Files.createDirectories(dataFolder);
         Files.writeString(dataFolder.resolve("config.yml"), "custom: true\n", StandardCharsets.UTF_8);
 
-        FabricDataFolder.ensureDefaults(dataFolder, NOPLogger.NOP_LOGGER);
+        FabricDataFolder.ensureDefaults(dataFolder, LogManager.getLogger("test"));
 
         String updated = Files.readString(dataFolder.resolve("config.yml"), StandardCharsets.UTF_8);
         assertTrue(updated.startsWith("custom: true\n"));
@@ -76,7 +76,7 @@ class FabricDataFolderTest
                 """;
         Files.writeString(configFile, existingConfig, StandardCharsets.UTF_8);
 
-        FabricDataFolder.ensureDefaults(dataFolder, NOPLogger.NOP_LOGGER);
+        FabricDataFolder.ensureDefaults(dataFolder, LogManager.getLogger("test"));
 
         String updated = Files.readString(configFile, StandardCharsets.UTF_8);
         assertTrue(updated.contains("# Keep this administrator comment."));
@@ -93,7 +93,7 @@ class FabricDataFolderTest
         assertTrue(updated.contains("RequireIgnoreClaimsInAdminClaims: false"));
         assertTrue(updated.contains("ProtectBrittleIce: true"));
 
-        FabricDataFolder.ensureDefaults(dataFolder, NOPLogger.NOP_LOGGER);
+        FabricDataFolder.ensureDefaults(dataFolder, LogManager.getLogger("test"));
 
         assertEquals(updated, Files.readString(configFile, StandardCharsets.UTF_8));
     }
@@ -112,7 +112,7 @@ class FabricDataFolderTest
                     AccruedIdleThreshold: 45
                 """, StandardCharsets.UTF_8);
 
-        FabricDataFolder.ensureDefaults(dataFolder, NOPLogger.NOP_LOGGER);
+        FabricDataFolder.ensureDefaults(dataFolder, LogManager.getLogger("test"));
 
         String updated = Files.readString(configFile, StandardCharsets.UTF_8);
         assertTrue(updated.contains("BlocksAccruedPerHour: 625"));
@@ -136,7 +136,7 @@ class FabricDataFolderTest
                   AddonMessage: "Custom addon message"
                 """, StandardCharsets.UTF_8);
 
-        FabricDataFolder.ensureDefaults(dataFolder, NOPLogger.NOP_LOGGER);
+        FabricDataFolder.ensureDefaults(dataFolder, LogManager.getLogger("test"));
 
         String updated = Files.readString(messagesFile, StandardCharsets.UTF_8);
         assertTrue(updated.contains("# Keep the custom wording and addon key."));
@@ -153,7 +153,7 @@ class FabricDataFolderTest
         Path paperData = gameDir.resolve("plugins").resolve("GriefPreventionData");
         writeValidDataStore(paperData, 17L, "\n1200\n300\ntrue\n");
 
-        Path resolved = FabricDataFolder.resolveSharedDataFolder(gameDir, configDir, NOPLogger.NOP_LOGGER);
+        Path resolved = FabricDataFolder.resolveSharedDataFolder(gameDir, configDir, LogManager.getLogger("test"));
 
         assertEquals(paperData, resolved);
         assertEquals("17", Files.readString(paperData.resolve("ClaimData").resolve("_nextClaimID")));
@@ -170,7 +170,7 @@ class FabricDataFolderTest
         String playerBalance = "\n1200\n300\ntrue\n";
         writeValidDataStore(oldFabricData, 17L, playerBalance);
 
-        Path resolved = FabricDataFolder.resolveSharedDataFolder(gameDir, configDir, NOPLogger.NOP_LOGGER);
+        Path resolved = FabricDataFolder.resolveSharedDataFolder(gameDir, configDir, LogManager.getLogger("test"));
 
         assertEquals(paperData, resolved);
         assertTrue(Files.isDirectory(oldFabricData), "the old Fabric store is the rollback backup");
@@ -179,11 +179,11 @@ class FabricDataFolderTest
                 StandardCharsets.UTF_8
         ));
         assertTrue(Files.isRegularFile(paperData.resolve(FabricDataFolder.LOCATION_MIGRATION_MARKER)));
-        assertEquals(1, FabricClaimFileStore.load(paperData, NOPLogger.NOP_LOGGER).documents().size());
+        assertEquals(1, FabricClaimFileStore.load(paperData, LogManager.getLogger("test")).documents().size());
 
         assertEquals(
                 paperData,
-                FabricDataFolder.resolveSharedDataFolder(gameDir, configDir, NOPLogger.NOP_LOGGER),
+                FabricDataFolder.resolveSharedDataFolder(gameDir, configDir, LogManager.getLogger("test")),
                 "the marker must make subsequent boots deterministic while the backup remains"
         );
     }
@@ -200,7 +200,7 @@ class FabricDataFolderTest
 
         assertThrows(
                 IllegalStateException.class,
-                () -> FabricDataFolder.resolveSharedDataFolder(gameDir, configDir, NOPLogger.NOP_LOGGER)
+                () -> FabricDataFolder.resolveSharedDataFolder(gameDir, configDir, LogManager.getLogger("test"))
         );
 
         assertEquals("17", Files.readString(oldFabricData.resolve("ClaimData").resolve("_nextClaimID")));
@@ -221,7 +221,7 @@ class FabricDataFolderTest
 
         assertThrows(
                 IllegalStateException.class,
-                () -> FabricDataFolder.resolveSharedDataFolder(gameDir, configDir, NOPLogger.NOP_LOGGER)
+                () -> FabricDataFolder.resolveSharedDataFolder(gameDir, configDir, LogManager.getLogger("test"))
         );
 
         assertEquals("Claim ID: '1'\nOwner: ''\n", Files.readString(malformed, StandardCharsets.UTF_8));

@@ -10,8 +10,8 @@ import com.griefprevention.persistence.ClaimDataSchema;
 import com.griefprevention.persistence.ClaimDocument;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.Logger;
-import org.slf4j.helpers.NOPLogger;
+import org.apache.logging.log4j.Logger;
+import org.apache.logging.log4j.LogManager;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FabricClaimFileStoreTest
 {
-    private static final Logger LOGGER = NOPLogger.NOP_LOGGER;
+    private static final Logger LOGGER = LogManager.getLogger("test");
 
     @TempDir
     private Path tempDir;

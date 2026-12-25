@@ -6,6 +6,7 @@ import net.fabricmc.loader.api.Version;
 import net.fabricmc.loader.api.VersionParsingException;
 import net.fabricmc.loader.api.metadata.version.VersionPredicate;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -112,6 +113,23 @@ final class FabricAdapters
         FabricAdapter selected()
         {
             return this.selected;
+        }
+
+        /**
+         * @return the packages of the adapters that were not selected, and of the bootstrap
+         */
+        List<String> otherPackages()
+        {
+            List<String> packages = new ArrayList<>();
+            packages.add(FabricAdapters.class.getPackage().getName());
+            for (FabricAdapter adapter : this.adapters)
+            {
+                if (adapter != this.selected)
+                {
+                    packages.add(adapter.rootPackage());
+                }
+            }
+            return packages;
         }
 
         /**

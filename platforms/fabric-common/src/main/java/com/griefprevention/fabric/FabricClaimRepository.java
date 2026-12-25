@@ -18,7 +18,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.slf4j.Logger;
+import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -1011,8 +1011,9 @@ public final class FabricClaimRepository implements ClaimRepository
             @NotNull Player player,
             @NotNull ClaimTrustLevel required)
     {
-        if (player instanceof ServerPlayer serverPlayer)
+        if (player instanceof ServerPlayer)
         {
+            ServerPlayer serverPlayer = (ServerPlayer) player;
             // Staff run an administrative subdivision as they run an administrative claim.
             if (isAdminSubdivision(claim))
             {

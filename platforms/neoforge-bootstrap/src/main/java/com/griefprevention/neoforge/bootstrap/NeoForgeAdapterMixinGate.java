@@ -1,5 +1,6 @@
 package com.griefprevention.neoforge.bootstrap;
 
+import com.griefprevention.compat.ReleaseBounds;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
@@ -22,12 +23,18 @@ public final class NeoForgeAdapterMixinGate implements IMixinConfigPlugin
     private static final Set<String> APPLIED_TARGETS = Collections.synchronizedSet(new LinkedHashSet<>());
 
     private boolean enabled;
+    private int release;
+    /** Whether MixinExtras is too old to know {@code @WrapMethod}. */
+    private boolean wrapsMethods;
 
     @Override
     public void onLoad(String mixinPackage)
     {
-        NeoForgeAdapter adapter = NeoForgeAdapters.current().selected();
+        NeoForgeAdapters.Selection selection = NeoForgeAdapters.current();
+        NeoForgeAdapter adapter = selection.selected();
         this.enabled = adapter != null && adapter.ownsMixinPackage(mixinPackage);
+        this.release = ReleaseBounds.number(selection.minecraftVersion());
+        this.wrapsMethods = this.enabled && !classExists(WrapMethodFallback.WRAP_METHOD);
     }
 
     @Override
@@ -39,7 +46,7 @@ public final class NeoForgeAdapterMixinGate implements IMixinConfigPlugin
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName)
     {
-        return this.enabled && classExists(targetClassName);
+        return this.enabled && ReleaseBounds.serves(mixinClassName, this.release) && classExists(targetClassName);
     }
 
     private static boolean classExists(String className)
@@ -85,6 +92,10 @@ public final class NeoForgeAdapterMixinGate implements IMixinConfigPlugin
     @Override
     public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo)
     {
+        if (this.wrapsMethods)
+        {
+            WrapMethodFallback.apply(targetClass, mixinInfo.getClassNode(0));
+        }
     }
 
     static List<String> appliedTargets()

@@ -8,7 +8,7 @@ import com.griefprevention.protection.ExplosionProtectionSettings.ClaimWorldMode
 import com.griefprevention.protection.WorldProtectionSettings;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.helpers.NOPLogger;
+import org.apache.logging.log4j.LogManager;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -179,7 +179,7 @@ class FabricWeavingProtectionTest
                     Is3D: false
                     """.formatted(id, min, min + 19, OWNER));
         }
-        return new Fixture(new FabricClaimRepository(folder, NOPLogger.NOP_LOGGER, (player, permission) -> false));
+        return new Fixture(new FabricClaimRepository(folder, LogManager.getLogger("test"), (player, permission) -> false));
     }
 
     private static WorldProtectionSettings settings(ClaimWorldMode mode)

@@ -21,6 +21,14 @@ val gpExpansionRepo = providers.gradleProperty("gpExpansionRepo")
     .orElse("/mnt/storage/repos/GPExpansion")
 val coreProject = project(":gp3d-core")
 
+// The universal jar carries many adapters and hosts cap its size, so classes leave out the names of
+// local variables. Source files and line numbers stay, which is what stack traces need.
+allprojects {
+    tasks.withType<JavaCompile>().configureEach {
+        options.debugOptions.debugLevel = "source,lines"
+    }
+}
+
 val shadedCore by configurations.creating {
     isCanBeResolved = true
     isCanBeConsumed = false
@@ -47,10 +55,13 @@ repositories {
     }
     maven("https://repo.papermc.io/repository/maven-public/")
     maven("https://repo.faststats.dev/releases/")
-    // Resolve the compile-only PlaceholderAPI jar from its Modrinth release.
+    // Resolve the compile-only PlaceholderAPI jar, and one Fabric API to check against, from their Modrinth releases.
     exclusiveContent {
         forRepository { maven("https://api.modrinth.com/maven") }
-        filter { includeModule("maven.modrinth", "placeholderapi") }
+        filter {
+            includeModule("maven.modrinth", "placeholderapi")
+            includeModule("maven.modrinth", "fabric-api")
+        }
     }
     maven("https://jitpack.io")
     maven("https://repo.codemc.org/repository/maven-public")

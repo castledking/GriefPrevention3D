@@ -4,8 +4,8 @@ import com.griefprevention.messages.LegacyText;
 import com.griefprevention.messages.MessageKey;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.apache.logging.log4j.Logger;
+import org.apache.logging.log4j.LogManager;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class FabricMessagesTest
 {
-    private static final Logger LOGGER = LoggerFactory.getLogger(FabricMessagesTest.class);
+    private static final Logger LOGGER = LogManager.getLogger(FabricMessagesTest.class);
 
     @TempDir
     Path dataFolder;

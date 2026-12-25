@@ -2,13 +2,14 @@ package com.griefprevention.fabric;
 
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.claims.ClaimTrustSnapshot;
+import com.griefprevention.compat.Compat;
 import com.griefprevention.persistence.ClaimDataSchema;
 import com.griefprevention.persistence.ClaimDocument;
 import com.griefprevention.persistence.ClaimDocumentCodec;
 import com.griefprevention.persistence.ClaimDocumentFormatException;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.slf4j.Logger;
+import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -172,7 +173,7 @@ final class FabricClaimFileStore
         for (Path claimFile : claimFiles)
         {
             long fileClaimId = claimIdFromFileName(claimFile);
-            String input = Files.readString(claimFile, StandardCharsets.UTF_8);
+            String input = Compat.readString(claimFile);
             List<ClaimDocument> decoded = CODEC.decodeTree(
                     input,
                     fileClaimId,
@@ -265,7 +266,7 @@ final class FabricClaimFileStore
             throw new ClaimDocumentFormatException(SCHEMA_VERSION_FILE + " is not a regular file.");
         }
 
-        String value = Files.readString(schemaFile, StandardCharsets.UTF_8).trim();
+        String value = Compat.readString(schemaFile).trim();
         final int version;
         try
         {
@@ -302,7 +303,7 @@ final class FabricClaimFileStore
             {
                 throw new ClaimDocumentFormatException(NEXT_CLAIM_ID_FILE + " is not a regular file.");
             }
-            String raw = Files.readString(nextClaimIdFile, StandardCharsets.UTF_8).trim();
+            String raw = Compat.readString(nextClaimIdFile).trim();
             try
             {
                 stored = Long.parseLong(raw);
@@ -534,10 +535,9 @@ final class FabricClaimFileStore
             copyPreservedClaimData(live, staged);
             for (Map.Entry<String, String> entry : encodedFiles.entrySet())
             {
-                Files.writeString(
+                Compat.writeString(
                         staged.resolve(entry.getKey()),
-                        entry.getValue(),
-                        StandardCharsets.UTF_8
+                        entry.getValue()
                 );
             }
 
@@ -635,7 +635,7 @@ final class FabricClaimFileStore
         Path temporary = Files.createTempFile(parent, "." + target.getFileName(), ".tmp");
         try
         {
-            Files.writeString(temporary, contents, StandardCharsets.UTF_8);
+            Compat.writeString(temporary, contents);
             try
             {
                 Files.move(

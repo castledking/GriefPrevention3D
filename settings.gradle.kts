@@ -43,6 +43,9 @@ if (providers.gradleProperty("jitpack").orElse("false").get() != "true") {
     include("neoforge-remap")
     project(":neoforge-remap").projectDir = file("platforms/neoforge-remap")
 
+    include("legacy-weaver")
+    project(":legacy-weaver").projectDir = file("platforms/legacy-weaver")
+
     include("neoforge-bootstrap")
     project(":neoforge-bootstrap").projectDir = file("platforms/neoforge-bootstrap")
 
@@ -54,4 +57,7 @@ if (providers.gradleProperty("jitpack").orElse("false").get() != "true") {
 
     include("neoforge-26.1")
     project(":neoforge-26.1").projectDir = file("platforms/neoforge-26.1")
+
+    include("legacy-adapters")
+    project(":legacy-adapters").projectDir = file("platforms/legacy-adapters")
 }

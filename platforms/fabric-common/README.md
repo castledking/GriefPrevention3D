@@ -1,16 +1,26 @@
-# GriefPrevention3D on Fabric
+# GriefPrevention3D on Fabric and NeoForge
 
-One universal jar serves Bukkit/Paper and every supported Fabric release. On Fabric it carries one
+One universal jar serves Bukkit/Paper and every supported Fabric and NeoForge release. It carries one
 adapter per Minecraft range and starts the one that matches the running game:
 
-| Minecraft | Adapter | Compiled against | Java | Package in the universal jar |
-|-----------|---------|------------------|------|------------------------------|
-| 1.21.2 – 1.21.11 | `mc1_21_11` | 1.21.11 (Mojang names, remapped to intermediary) | 21 | `com.griefprevention.fabric` |
-| 26.1 – 26.4.x | `mc26_1` | 26.1 (unobfuscated) | 25 | `com.griefprevention.fabric.mc26_1` |
+| Loader | Minecraft | Adapter | Java | Made from |
+|--------|-----------|---------|------|-----------|
+| Fabric | 1.14 – 1.15.2 | `mc1_14` | 8 | woven (see below) |
+| Fabric | 1.16 – 1.18.1 | `mc1_16` | 8 | woven |
+| Fabric | 1.18.2 – 1.21.1 | `mc1_18_2` | 8 | woven |
+| Fabric | 1.21.2 – 1.21.11 | `mc1_21_11` | 21 | 1.21.11, remapped to intermediary |
+| Fabric | 26.1 – 26.4.x | `mc26_1` | 21 | 26.1 (unobfuscated) |
+| NeoForge | 1.20.2 – 1.21.1 | `mc1_21_1` | 17 | woven, then given Mojang's names |
+| NeoForge | 1.21.2 – 1.21.10 | `mc1_21_10` | 21 | the 1.21.11 adapter, renamed |
+| NeoForge | 1.21.11 | `mc1_21_11` | 21 | 1.21.11 |
+| NeoForge | 26.1.2 – 26.4.x | `mc26_1` | 21 | 26.1.2 |
 
-The jar needs Fabric Loader `>=0.18.2` and these Fabric API modules, all part of the regular Fabric API
-download: `fabric-api-base`, `fabric-command-api-v2`, `fabric-events-interaction-v0`,
-`fabric-lifecycle-events-v1`, `fabric-networking-api-v1`.
+*Java* is what the adapter's classes need, never more than its Minecraft releases do. NeoForge only
+published early betas for 26.1 and 26.1.1, which lack an event the adapter needs, so they are left out.
+
+On Fabric the jar needs Fabric Loader `>=0.18.2` and the Fabric API for the running release. The startup
+error names it when it is missing or too old; `fabric.mod.json` cannot, since the API's modules changed
+their names over the years.
 
 ## Layout
 
@@ -19,14 +29,23 @@ download: `fabric-api-base`, `fabric-command-api-v2`, `fabric-events-interaction
   Fabric Loader's version predicates, and starts that adapter. `AdapterMixinGate` is the plugin of every
   adapter's mixin config and vetoes the configs of adapters that were not selected, before Mixin looks up
   a single target class.
-- `platforms/fabric-common` — the adapter sources, tests and resources shared by every Minecraft target.
+- `platforms/neoforge-bootstrap` — Java 17, the same for NeoForge. `WrapMethodFallback` does the work of
+  MixinExtras' `@WrapMethod` on the releases whose NeoForge brings a MixinExtras without it.
+- `platforms/fabric-common` — the adapter sources, tests and resources shared by every Minecraft target
+  of both loaders, written against 1.21.11.
+- `platforms/fabric-loader`, `platforms/neoforge-loader` — each loader's bridge: its events, mod list and
+  commands behind `ModPlatform`.
 - `platforms/fabric-1.21.11` — compiles the shared sources against 1.21.11 with the remapping Loom
   plugin. The same binary serves 1.21.2 – 1.21.10 too (see below).
 - `platforms/fabric-26.1` — compiles the same sources against 26.1 with the unobfuscated Loom plugin, and
   relocates the result under `com.griefprevention.fabric.mc26_1` for the universal jar.
+- `platforms/neoforge-1.21.11`, `platforms/neoforge-26.1` — the same two for NeoForge;
+  `platforms/neoforge-1.21.10` renames the first to 1.21.10's names with `platforms/neoforge-remap`.
+- `platforms/legacy-adapters`, `platforms/legacy-weaver` — everything before 1.21.2 (see below).
 - `platforms/fabric-linkage-check` — a build-time tool, never shipped (see below).
-- `platforms/fabric-module.gradle.kts` and `platforms/fabric-universal.gradle.kts` — the shared module
-  build logic and the universal-jar assembly and checks.
+- `platforms/fabric-module.gradle.kts`, `platforms/neoforge-module.gradle.kts` and
+  `platforms/fabric-universal.gradle.kts` — the shared module build logic and the universal-jar assembly
+  and checks.
 
 A module may add version-specific sources under its own `src/`; so far none is needed. Where
 Minecraft renamed or removed something within a range, the shared code avoids it: blocks and entity
@@ -48,6 +67,33 @@ statue tag is looked up by id, and the entity damage mixin hands over the entity
 `Entity.level()` moved in 1.21.9; other mixins read it through `EntityAccessor`. The held hotbar slot is
 read through `InventoryAccessor`, as `Inventory.getSelectedSlot()` only arrived in 1.21.5.
 
+## Releases before 1.21.2
+
+There is no second source tree for old releases. `platforms/legacy-adapters` compiles the shared sources to
+Java 8 bytecode, puts them under Fabric's intermediary names, which do not change between releases, and lets
+`LegacyWeaver` point every use of something an old release lacks at a *shim*: a static method that does there
+what the 1.21.11 member does today.
+
+- Shims live in `platforms/legacy-adapters/src/before<release>`. A class in the package
+  `com.griefprevention.fabric.legacy.before1_17` serves every release before 1.17, and each source set is
+  compiled against the last release before its change. `@ShimFor` names the 1.21.11 class it stands in for,
+  and each method has the name and parameters of the member it replaces, after the object it is called on.
+  The annotations next to `ShimFor` cover static members, fields, constructors, constants, `instanceof`,
+  and classes that did not exist.
+- Where an adapter serves releases on both sides of a change, the weaver writes the branch. Code for one
+  side sits in a `before<release>` or `since<release>` package and is never loaded on the other.
+- When a shim has to differ further back, the newer one moves to a nested
+  `since<release>/before<release>` package. The weaver refuses to build if any release in the adapter's
+  range would be left without a shim.
+- A mixin in `com.griefprevention.fabric.mixin.before<release>` takes the place of the shared mixin with
+  the same name on the releases before that one.
+- NeoForge runs Minecraft under Mojang's names, which do change, so `NameForReleases` gives each class of
+  its woven adapter the names of the releases that class is for.
+
+Two things to know when changing the shared code: use nothing newer than Java 8's library in it, and do not
+look Minecraft members up by name through reflection. Reflection is neither remapped nor seen by the
+linkage check.
+
 ## Building and verifying
 
 ```bash
@@ -61,21 +107,30 @@ to `GriefPrevention3D.jar` when it publishes it.
 
 - `checkUniversalJar` — metadata, adapter index, mixin configs, bytecode levels, byte-identical Bukkit
   and adapter inputs, that each adapter only names Minecraft classes in its own namespace, and that the
-  jar stays under 5 MB (it is about 1.9 MB).
+  jar is no larger than the largest one SpigotMC is known to have accepted (`universalJarSizeLimit`,
+  about 5.6 MB). The jar is close to it, so expect to raise the limit after trying a larger upload, or to
+  split the jar.
 - `checkUniversalLegacyClassLoading` — loads the Bukkit entry classes on a real Java 8 runtime.
-- `checkFabricBoot` — boots the exact jar on every release in `fabricTargets`
-  (`platforms/fabric-universal.gradle.kts`): every release from 1.21.2 to 1.21.11, and 26.1, 26.1.1,
-  26.1.2, 26.2, 26.3 and 26.4. Each server
-  is installed once, by the official Fabric server launcher, under
-  `~/.gradle/caches/griefprevention3d/fabric-servers/` and reused. The boot runs with
-  `-Dgriefprevention3d.verifyMixins=true`, which loads every class the selected adapter's mixins target
-  so a broken injection fails the boot instead of waiting for the first explosion or piston.
-- `checkFabricLinkage` — the JVM links lazily, so code the boot never runs can still hold a
+- `checkFabricBoot`, `checkNeoForgeBoot` — boot the exact jar on every release in `fabricTargets` and
+  `neoforgeTargets` (`platforms/fabric-universal.gradle.kts`): 50 Fabric releases from 1.14 to 26.4.1 and 22
+  NeoForge releases from 1.20.2 to 26.4.1. Each server is installed once, by the official Fabric launcher
+  or NeoForge installer, under `~/.gradle/caches/griefprevention3d/` and reused; on CI it is deleted as
+  soon as its release is checked. The boot runs with `-Dgriefprevention3d.verifyMixins=true`, which loads
+  every class the selected adapter's mixins target and has the JVM verify every class of the adapter, so a
+  broken injection fails the boot instead of waiting for the first explosion or piston. It then asks for
+  `gpstatus` from the console and stops the server.
+- `checkFabricLinkage`, `checkNeoForgeLinkage` — the JVM links lazily, so code the boot never runs can still hold a
   `NoSuchFieldError`. `FabricLinkageCheck` resolves every class, field, method, lambda and mixin
   (targets, `@Shadow`, injector selectors, `@At` targets, invokers) of each adapter against the server
-  jar, libraries, Fabric Loader and Fabric API of every release in its range, the way the JVM would.
+  jar, libraries, loader and Fabric API of every release in its range, the way the JVM would. It also
+  reports code that reaches a class written for other releases.
 
-To claim a new release, add it to `fabricTargets` and widen the adapter's range in `gradle.properties`.
+A single release is `checkFabricLinkage_1_16_5` or `checkNeoForgeLinkage_1_20_2`, which boots it first. All
+of them together take a while: the first run also downloads every server and prepares fifteen old Minecraft
+releases, which are kept in the Gradle cache.
+
+To claim a new release, add it to `fabricTargets` or `neoforgeTargets` and widen the adapter's range in
+`gradle.properties`.
 If the linkage check or boot fails, either keep the shared code on APIs every release has, or add a new
 adapter module compiled against the release that broke compatibility.
 
@@ -319,7 +374,7 @@ Manual explosion/migration gate:
 1. Back up a Paper `plugins/GriefPreventionData` fixture. Leave it in place when switching the same server to
    Fabric. Include a shaped top-level claim, nested 3D subdivisions, trust, non-default policy flags, and player
    balances.
-2. Boot Fabric (any release from 1.21.2 to 1.21.11, or any 26.x release) and confirm the claims with `/claimslist <owner>` and the stick
+2. Boot Fabric (any release from 1.14 on) and confirm the claims with `/claimslist <owner>` and the stick
    inspection tool.
 3. Test TNT and creeper damage with `Explosives Allowed` both `false` and `true`; test wither and wither-skull
    damage independently with `Wither Explosions Allowed` both `false` and `true`.

@@ -5,7 +5,6 @@ import groovy.json.JsonSlurper
 import org.gradle.api.tasks.bundling.AbstractArchiveTask
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 import org.gradle.jvm.toolchain.JavaToolchainService
-import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.net.URI
 import java.nio.file.Files
@@ -20,29 +19,48 @@ evaluationDependsOn(":neoforge-bootstrap")
 evaluationDependsOn(":neoforge-1.21.11")
 evaluationDependsOn(":neoforge-1.21.10")
 evaluationDependsOn(":neoforge-26.1")
+evaluationDependsOn(":legacy-adapters")
 
 val toolchains = the<JavaToolchainService>()
 val rootSourceSets = the<SourceSetContainer>()
 val projectVersion = project.version.toString()
 val fabricLoaderVersion = providers.gradleProperty("fabricLoaderVersion").get()
 val fabricInstallerVersion = "1.1.2"
-// The universal jar must stay small enough for every download host the project publishes to.
-val universalJarSizeLimit = 5L * 1024L * 1024L
+// The universal jar must stay small enough for every download host the project publishes to. This is
+// the size of the largest one SpigotMC is known to have taken.
+val universalJarSizeLimit = 5_639_043L
+
+/** What the build task [name] of [path] writes, which is one jar. Depends on that task. */
+fun adapterJar(path: String, name: String): Provider<File> =
+    project(path).tasks.named(name).map { it.outputs.files.singleFile }
 
 // Adapters bundled in the universal jar, newest first; the bootstrap starts the first whose range
 // includes the running release. The 1.21.11 adapter keeps the source package so its public
-// callbacks stay where 1.21.11 mods already find them; later adapters move under their tag.
+// callbacks stay where 1.21.11 mods already find them; every other adapter is under its tag. The
+// ones for releases before 1.21.2 are woven from the same sources, see platforms/legacy-adapters.
 class UniversalAdapter(
     val tag: String,
     val minecraftRange: String,
     val rootPackage: String,
     val mixinConfig: String,
-    val javaMajor: Int
+    val javaMajor: Int,
+    val jar: Provider<File>
 ) {
     val entrypoint get() = "$rootPackage.GriefPreventionFabric"
     val mixinPackage get() = "$rootPackage.mixin"
     val rootPath get() = rootPackage.replace('.', '/') + "/"
+    /** Fabric runs obfuscated releases, which are all before 26.1, under intermediary names. */
+    val intermediary get() = tag.startsWith("mc1_")
 }
+
+fun legacyAdapter(tag: String, range: String) = UniversalAdapter(
+    tag,
+    providers.gradleProperty(range).get(),
+    "com.griefprevention.fabric.$tag",
+    "griefprevention3d-$tag.mixins.json",
+    8,
+    adapterJar(":legacy-adapters", "weaveFabric_$tag")
+)
 
 val adapters = listOf(
     UniversalAdapter(
@@ -50,15 +68,20 @@ val adapters = listOf(
         providers.gradleProperty("fabricMinecraft26Range").get(),
         "com.griefprevention.fabric.mc26_1",
         "griefprevention3d-mc26_1.mixins.json",
-        21
+        21,
+        adapterJar(":fabric-26.1", "universalAdapterJar")
     ),
     UniversalAdapter(
         "mc1_21_11",
         providers.gradleProperty("fabricMinecraftRange").get(),
         "com.griefprevention.fabric",
         "griefprevention3d.mixins.json",
-        21
-    )
+        21,
+        adapterJar(":fabric-1.21.11", "remapJar")
+    ),
+    legacyAdapter("mc1_18_2", "fabricMinecraft118Range"),
+    legacyAdapter("mc1_16", "fabricMinecraft116Range"),
+    legacyAdapter("mc1_14", "fabricMinecraft114Range")
 )
 
 class UniversalNeoForgeAdapter(
@@ -67,7 +90,8 @@ class UniversalNeoForgeAdapter(
     val neoforgeRange: String,
     val rootPackage: String,
     val mixinConfig: String,
-    val javaMajor: Int
+    val javaMajor: Int,
+    val jar: Provider<File>
 ) {
     val entrypoint get() = "$rootPackage.GriefPreventionNeoForge"
     val mixinPackage get() = "$rootPackage.mixin"
@@ -81,7 +105,8 @@ val neoforgeAdapters = listOf(
         providers.gradleProperty("neoforgeLoader26Range").get(),
         "com.griefprevention.neoforge.mc26_1",
         "griefprevention3d-neoforge-mc26_1.mixins.json",
-        25
+        21,
+        adapterJar(":neoforge-26.1", "universalAdapterJar")
     ),
     UniversalNeoForgeAdapter(
         "mc1_21_11",
@@ -89,7 +114,8 @@ val neoforgeAdapters = listOf(
         providers.gradleProperty("neoforgeLoaderRange").get(),
         "com.griefprevention.neoforge.mc1_21_11",
         "griefprevention3d-neoforge-mc1_21_11.mixins.json",
-        21
+        21,
+        adapterJar(":neoforge-1.21.11", "universalAdapterJar")
     ),
     // The 1.21.11 adapter remapped to 1.21.10's Mojang names; see platforms/neoforge-1.21.10.
     UniversalNeoForgeAdapter(
@@ -98,13 +124,24 @@ val neoforgeAdapters = listOf(
         providers.gradleProperty("neoforgeLegacyLoaderRange").get(),
         "com.griefprevention.neoforge.mc1_21_10",
         "griefprevention3d-neoforge-mc1_21_10.mixins.json",
-        21
+        21,
+        adapterJar(":neoforge-1.21.10", "universalAdapterJar")
+    ),
+    // Woven from the same sources, see platforms/legacy-adapters. Java 17 is what 1.20.2 needs.
+    UniversalNeoForgeAdapter(
+        "mc1_21_1",
+        providers.gradleProperty("neoforgeMinecraft120Range").get(),
+        providers.gradleProperty("neoforgeLoader120Range").get(),
+        "com.griefprevention.neoforge.mc1_21_1",
+        "griefprevention3d-neoforge-mc1_21_1.mixins.json",
+        17,
+        adapterJar(":legacy-adapters", "nameNeoForge_mc1_21_1")
     )
 )
 
 // Every release the jar is proven on: booted in a real Fabric server, and linkage-checked so that
 // code paths the boot never reaches still resolve. Each entry names the newest Fabric API for it.
-// Releases before 1.21.11 reach the calls 1.21.11 changed through FabricVersionCompat's intermediary
+// 1.21.2 through 1.21.10 reach the calls 1.21.11 changed through FabricVersionCompat's intermediary
 // lookups, which the boot verifies; its Modern half, never loaded there, is left out of their check.
 class FabricTarget(
     val minecraft: String,
@@ -113,12 +150,50 @@ class FabricTarget(
     val adapter: String,
     val before1_21_11: Boolean = false,
     // 26.4's Fabric API needs loader >= 0.20.0; older releases keep the pinned global loader.
-    val loaderVersion: String = fabricLoaderVersion
+    val loaderVersion: String = fabricLoaderVersion,
+    val fabricApiModule: String = "net.fabricmc.fabric-api:fabric-api"
 ) {
     val taskSuffix get() = minecraft.replace('.', '_')
+    /** Built by platforms/legacy-adapters. */
+    val legacy get() = adapter in setOf("mc1_14", "mc1_16", "mc1_18_2")
 }
 
 val fabricTargets = listOf(
+    // Fabric API was split into modules in 1.14.1, and is one jar with another name for 1.14.
+    FabricTarget("1.14", "0.2.7+build.127", 8, "mc1_14", fabricApiModule = "net.fabricmc:fabric"),
+    FabricTarget("1.14.1", "0.3.0-pre+build.157", 8, "mc1_14"),
+    // Fabric's Maven has a loot table module for 1.14.3 in this one, which does not start on 1.14.2.
+    FabricTarget("1.14.2", "0.3.0+build.185", 8, "mc1_14", fabricApiModule = "maven.modrinth:fabric-api"),
+    FabricTarget("1.14.3", "0.3.0+build.198", 8, "mc1_14"),
+    FabricTarget("1.14.4", "0.28.5+1.14", 8, "mc1_14"),
+    FabricTarget("1.15", "0.28.5+1.15", 8, "mc1_14"),
+    FabricTarget("1.15.1", "0.28.5+1.15", 8, "mc1_14"),
+    FabricTarget("1.15.2", "0.28.5+1.15", 8, "mc1_14"),
+    FabricTarget("1.16", "0.13.1+build.370-1.16", 8, "mc1_16"),
+    FabricTarget("1.16.1", "0.18.0+build.387-1.16.1", 8, "mc1_16"),
+    FabricTarget("1.16.2", "0.42.0+1.16", 8, "mc1_16"),
+    FabricTarget("1.16.3", "0.42.0+1.16", 8, "mc1_16"),
+    FabricTarget("1.16.4", "0.42.0+1.16", 8, "mc1_16"),
+    FabricTarget("1.16.5", "0.42.0+1.16", 8, "mc1_16"),
+    FabricTarget("1.17", "0.36.0+1.17", 17, "mc1_16"),
+    FabricTarget("1.17.1", "0.46.1+1.17", 17, "mc1_16"),
+    FabricTarget("1.18", "0.44.0+1.18", 17, "mc1_16"),
+    FabricTarget("1.18.1", "0.46.6+1.18", 17, "mc1_16"),
+    FabricTarget("1.18.2", "0.77.0+1.18.2", 17, "mc1_18_2"),
+    FabricTarget("1.19", "0.58.0+1.19", 17, "mc1_18_2"),
+    FabricTarget("1.19.1", "0.58.5+1.19.1", 17, "mc1_18_2"),
+    FabricTarget("1.19.2", "0.77.0+1.19.2", 17, "mc1_18_2"),
+    FabricTarget("1.19.3", "0.76.1+1.19.3", 17, "mc1_18_2"),
+    FabricTarget("1.19.4", "0.87.2+1.19.4", 17, "mc1_18_2"),
+    FabricTarget("1.20", "0.83.0+1.20", 17, "mc1_18_2"),
+    FabricTarget("1.20.1", "0.92.13+1.20.1", 17, "mc1_18_2"),
+    FabricTarget("1.20.2", "0.91.6+1.20.2", 17, "mc1_18_2"),
+    FabricTarget("1.20.3", "0.91.1+1.20.3", 17, "mc1_18_2"),
+    FabricTarget("1.20.4", "0.97.3+1.20.4", 17, "mc1_18_2"),
+    FabricTarget("1.20.5", "0.97.8+1.20.5", 21, "mc1_18_2"),
+    FabricTarget("1.20.6", "0.100.8+1.20.6", 21, "mc1_18_2"),
+    FabricTarget("1.21", "0.102.0+1.21", 21, "mc1_18_2"),
+    FabricTarget("1.21.1", "0.116.19+1.21.1", 21, "mc1_18_2"),
     FabricTarget("1.21.2", "0.106.1+1.21.2", 21, "mc1_21_11", before1_21_11 = true),
     FabricTarget("1.21.3", "0.114.1+1.21.3", 21, "mc1_21_11", before1_21_11 = true),
     FabricTarget("1.21.4", "0.119.4+1.21.4", 21, "mc1_21_11", before1_21_11 = true),
@@ -134,7 +209,8 @@ val fabricTargets = listOf(
     FabricTarget("26.1.2", "0.155.3+26.1.2", 25, "mc26_1"),
     FabricTarget("26.2", "0.161.0+26.2", 25, "mc26_1"),
     FabricTarget("26.3", "0.161.0+26.3", 25, "mc26_1"),
-    FabricTarget("26.4", "0.169.3+26.4", 25, "mc26_1", loaderVersion = "0.20.1")
+    FabricTarget("26.4", "0.169.3+26.4", 25, "mc26_1", loaderVersion = "0.20.1"),
+    FabricTarget("26.4.1", "0.170.1+26.4.1", 25, "mc26_1", loaderVersion = "0.20.1")
 )
 
 fun adapterFor(tag: String) = adapters.single { it.tag == tag }
@@ -151,12 +227,8 @@ fun adapterPackages(adapter: UniversalAdapter): Pair<String, List<String>> {
 // filesystem search that could pick either one.
 val bukkitJar = tasks.named<Jar>("jar")
 val bootstrapJar = project(":fabric-bootstrap").tasks.named<Jar>("jar")
-val fabric1211RemapJar = project(":fabric-1.21.11").tasks.named<AbstractArchiveTask>("remapJar")
-val fabric26AdapterJar = project(":fabric-26.1").tasks.named<AbstractArchiveTask>("universalAdapterJar")
 val neoforgeBootstrapJar = project(":neoforge-bootstrap").tasks.named<Jar>("jar")
-val neoforge1211AdapterJar = project(":neoforge-1.21.11").tasks.named<AbstractArchiveTask>("universalAdapterJar")
-val neoforge12110AdapterJar = project(":neoforge-1.21.10").tasks.named<AbstractArchiveTask>("universalAdapterJar")
-val neoforge26AdapterJar = project(":neoforge-26.1").tasks.named<AbstractArchiveTask>("universalAdapterJar")
+val adapterJars = adapters.map { it.jar } + neoforgeAdapters.map { it.jar }
 val fabricModTemplate = rootProject.file("platforms/fabric-common/src/main/resources/fabric.mod.json")
 val neoforgeModTemplate = rootProject.file("platforms/neoforge-loader/src/main/resources/META-INF/neoforge.mods.toml")
 
@@ -228,6 +300,19 @@ val generateUniversalNeoForgeMetadata = tasks.register("generateUniversalNeoForg
         modsToml.parentFile.mkdirs()
         modsToml.writeText(rendered)
 
+        // Before 1.20.5 NeoForge read a file by another name, in which "type" was "mandatory". Only
+        // the oldest adapter serves those releases, so its mixins are all they need to know about.
+        val oldest = neoforgeAdapters.last()
+        directory.resolve("META-INF/mods.toml").writeText(
+            neoforgeModTemplate.readText()
+                .replace("\${version}", projectVersion)
+                .replace("\${minecraftRange}", "[1.20.2,1.20.5)")
+                .replace("\${neoforgeRange}", "[20.2,20.5)")
+                .replace("\${mixinsBlock}", "[[mixins]]\nconfig=\"${oldest.mixinConfig}\"")
+                .replace("loaderVersion=\"[3,)\"", "loaderVersion=\"[1,)\"")
+                .replace("type=\"required\"", "mandatory=true")
+        )
+
         val index = directory.resolve("META-INF/griefprevention3d/neoforge-adapters.properties")
         index.parentFile.mkdirs()
         index.writeText(buildString {
@@ -248,12 +333,7 @@ val universalJar = tasks.register<Jar>("universalJar") {
     dependsOn(
         bukkitJar,
         bootstrapJar,
-        fabric1211RemapJar,
-        fabric26AdapterJar,
         neoforgeBootstrapJar,
-        neoforge1211AdapterJar,
-        neoforge12110AdapterJar,
-        neoforge26AdapterJar,
         generateUniversalFabricMetadata,
         generateUniversalNeoForgeMetadata
     )
@@ -268,31 +348,34 @@ val universalJar = tasks.register<Jar>("universalJar") {
     from(bootstrapJar.flatMap { it.archiveFile }.map { zipTree(it.asFile) }) {
         exclude("META-INF/MANIFEST.MF")
     }
-    from(fabric1211RemapJar.flatMap { it.archiveFile }.map { zipTree(it.asFile) }) {
-        exclude("fabric.mod.json")
-        exclude("META-INF/MANIFEST.MF")
-        exclude("META-INF/jars", "META-INF/jars/**")
-        exclude("META-INF/griefprevention3d/**")
-        exclude("META-INF/*.SF", "META-INF/*.RSA", "META-INF/*.DSA")
-        exclude("com/griefprevention/fabric/bootstrap/**")
-    }
-    from(fabric26AdapterJar.flatMap { it.archiveFile }.map { zipTree(it.asFile) }) {
-        exclude("META-INF/MANIFEST.MF")
-    }
     from(neoforgeBootstrapJar.flatMap { it.archiveFile }.map { zipTree(it.asFile) }) {
         exclude("META-INF/MANIFEST.MF")
     }
-    from(neoforge1211AdapterJar.flatMap { it.archiveFile }.map { zipTree(it.asFile) }) {
-        exclude("META-INF/MANIFEST.MF")
-    }
-    from(neoforge12110AdapterJar.flatMap { it.archiveFile }.map { zipTree(it.asFile) }) {
-        exclude("META-INF/MANIFEST.MF")
-    }
-    from(neoforge26AdapterJar.flatMap { it.archiveFile }.map { zipTree(it.asFile) }) {
-        exclude("META-INF/MANIFEST.MF")
+    for (jar in adapterJars) {
+        from(jar.map { zipTree(it) }) {
+            exclude("fabric.mod.json")
+            exclude("META-INF/MANIFEST.MF")
+            exclude("META-INF/jars", "META-INF/jars/**")
+            exclude("META-INF/griefprevention3d/**")
+            exclude("META-INF/*.SF", "META-INF/*.RSA", "META-INF/*.DSA")
+            exclude("com/griefprevention/fabric/bootstrap/**")
+        }
     }
     from(generateUniversalFabricMetadata)
     from(generateUniversalNeoForgeMetadata)
+
+    // Directory entries are optional, and with this many packages they take 36 KB.
+    doLast {
+        val assembled = archiveFile.get().asFile
+        val slim = temporaryDir.resolve(assembled.name)
+        slim.delete()
+        ant.withGroovyBuilder {
+            "zip"("destfile" to slim, "filesonly" to true, "level" to 9, "zip64Mode" to "never") {
+                "zipfileset"("src" to assembled)
+            }
+        }
+        Files.move(slim.toPath(), assembled.toPath(), StandardCopyOption.REPLACE_EXISTING)
+    }
 }
 
 val checkUniversalJar = tasks.register("checkUniversalJar") {
@@ -302,12 +385,8 @@ val checkUniversalJar = tasks.register("checkUniversalJar") {
     inputs.file(universalJar.flatMap { it.archiveFile })
     inputs.file(bukkitJar.flatMap { it.archiveFile })
     inputs.file(bootstrapJar.flatMap { it.archiveFile })
-    inputs.file(fabric1211RemapJar.flatMap { it.archiveFile })
-    inputs.file(fabric26AdapterJar.flatMap { it.archiveFile })
     inputs.file(neoforgeBootstrapJar.flatMap { it.archiveFile })
-    inputs.file(neoforge1211AdapterJar.flatMap { it.archiveFile })
-    inputs.file(neoforge12110AdapterJar.flatMap { it.archiveFile })
-    inputs.file(neoforge26AdapterJar.flatMap { it.archiveFile })
+    adapterJars.forEach { inputs.file(it) }
 
     doLast {
         val universalFile = universalJar.get().archiveFile.get().asFile
@@ -354,6 +433,7 @@ val checkUniversalJar = tasks.register("checkUniversalJar") {
                 "plugin.yml",
                 "fabric.mod.json",
                 "META-INF/neoforge.mods.toml",
+                "META-INF/mods.toml",
                 "META-INF/griefprevention3d/fabric-adapters.properties",
                 "META-INF/griefprevention3d/neoforge-adapters.properties",
                 "me/ryanhamshire/GriefPrevention/GriefPrevention.class",
@@ -443,8 +523,7 @@ val checkUniversalJar = tasks.register("checkUniversalJar") {
                 // Intermediary keeps the names of the few launch entry classes. Mixins are left to
                 // the linkage check: a @Pseudo mixin lists other releases' class names on purpose.
                 val (rootPath, nested) = adapterPackages(adapter)
-                val intermediary = adapter.tag == "mc1_21_11"
-                val foreign = if (intermediary) {
+                val foreign = if (adapter.intermediary) {
                     Regex("net/minecraft/(?!server/MinecraftServer\\b|server/Main\\b|client/Minecraft\\b|client/main/Main\\b)[a-z]+/")
                 } else {
                     Regex("net/minecraft/class_[0-9]+")
@@ -479,26 +558,17 @@ val checkUniversalJar = tasks.register("checkUniversalJar") {
             ZipFile(bootstrapJar.get().archiveFile.get().asFile).use { source ->
                 requireIdentical(source, universal) { it.endsWith(".class") }
             }
-            ZipFile(fabric1211RemapJar.get().archiveFile.get().asFile).use { source ->
-                requireIdentical(source, universal) {
-                    (it.startsWith("com/griefprevention/fabric/") && !it.startsWith("com/griefprevention/fabric/bootstrap/"))
-                        || it == "griefprevention3d.mixins.json"
-                }
-            }
-            ZipFile(fabric26AdapterJar.get().archiveFile.get().asFile).use { source ->
-                requireIdentical(source, universal) { it != "META-INF/MANIFEST.MF" }
-            }
             ZipFile(neoforgeBootstrapJar.get().archiveFile.get().asFile).use { source ->
                 requireIdentical(source, universal) { it.endsWith(".class") }
             }
-            ZipFile(neoforge1211AdapterJar.get().archiveFile.get().asFile).use { source ->
-                requireIdentical(source, universal) { it != "META-INF/MANIFEST.MF" }
-            }
-            ZipFile(neoforge12110AdapterJar.get().archiveFile.get().asFile).use { source ->
-                requireIdentical(source, universal) { it != "META-INF/MANIFEST.MF" }
-            }
-            ZipFile(neoforge26AdapterJar.get().archiveFile.get().asFile).use { source ->
-                requireIdentical(source, universal) { it != "META-INF/MANIFEST.MF" }
+            val ownFiles = adapters.map { Triple(it.jar, it.rootPath, it.mixinConfig) } +
+                neoforgeAdapters.map { Triple(it.jar, it.rootPath, it.mixinConfig) }
+            for ((jar, rootPath, mixinConfig) in ownFiles) {
+                ZipFile(jar.get()).use { source ->
+                    requireIdentical(source, universal) {
+                        it.startsWith(rootPath) && !it.startsWith("com/griefprevention/fabric/bootstrap/") || it == mixinConfig
+                    }
+                }
             }
 
             val neoforgeMetadata = bytes(universal, "META-INF/neoforge.mods.toml").toString(Charsets.UTF_8)
@@ -553,8 +623,105 @@ val checkUniversalLegacyClassLoading = tasks.register<JavaExec>("checkUniversalL
     args(legacyClassLoadingChecks)
 }
 
-// Fabric servers are installed once per release into the Gradle cache by the official Fabric
-// server launcher, exactly as operators install them, and reused by later builds.
+// Servers stay in the Gradle cache for later builds. CI runners start from nothing every time and
+// have little disk, so there each server is deleted once its release is checked.
+val keepServers = providers.gradleProperty("griefprevention3d.keepServers").map(String::toBoolean)
+    .orElse(providers.environmentVariable("CI").map { false }).orElse(true)
+
+/** What a server printed, whether it started, and the exit code, or null where it was cut off while saving. */
+class ServerRun(val log: String, val started: Boolean, val exitCode: Int?)
+
+/**
+ * Runs a server until it has started, asks it for GriefPrevention's status, which checks a permission
+ * by calls that differ between releases, and then stops it from its console. Minecraft before 1.21.2
+ * can spend minutes on chunks nobody asked for when it is stopped right after starting, with and
+ * without mods, so with [cutOffSaving] it is only given ten seconds after it starts to save.
+ */
+fun startAndStop(directory: File, command: List<String>, cutOffSaving: Boolean): ServerRun {
+    val process = ProcessBuilder(command).directory(directory).redirectErrorStream(true).start()
+    // A server that neither finishes starting nor fails is stopped rather than left running.
+    val timer = java.util.Timer(true)
+    timer.schedule(object : java.util.TimerTask() {
+        override fun run() { process.destroyForcibly() }
+    }, 10 * 60 * 1000L)
+    val log = StringBuilder()
+    var started = false
+    val cutOff = java.util.concurrent.atomic.AtomicBoolean()
+    process.inputStream.bufferedReader().forEachLine { line ->
+        log.appendLine(line)
+        if (!started && line.contains("Done (")) {
+            started = true
+            runCatching {
+                process.outputStream.write("gpstatus\nstop\n".toByteArray())
+                process.outputStream.flush()
+            }
+        }
+        if (cutOffSaving && started && line.contains("Saving worlds")) {
+            timer.schedule(object : java.util.TimerTask() {
+                override fun run() {
+                    if (process.isAlive) {
+                        cutOff.set(true)
+                        process.destroyForcibly()
+                    }
+                }
+            }, 10 * 1000L)
+        }
+    }
+    val exitCode = process.waitFor()
+    timer.cancel()
+    return ServerRun(log.toString(), started, if (cutOff.get()) null else exitCode)
+}
+
+fun writeServerSettings(serverDir: File) {
+    File(serverDir, "eula.txt").writeText("eula=true\n")
+    val port = java.net.ServerSocket(0).use { it.localPort }
+    File(serverDir, "server.properties").writeText(
+        "level-type=flat\ngenerate-structures=false\nview-distance=3\nonline-mode=false\nserver-port=$port\n"
+    )
+}
+
+/** Clears what an earlier run left in [serverDir] and installs the universal jar and [mods]. */
+fun installMods(serverDir: File, mods: Iterable<File>) {
+    for (transient in listOf("mods", "config", "defaultconfigs", "plugins", "logs", "world", "crash-reports")) {
+        File(serverDir, transient).deleteRecursively()
+    }
+    val directory = File(serverDir, "mods").apply { mkdirs() }
+    universalJar.get().archiveFile.get().asFile.copyTo(File(directory, "GriefPrevention3D.jar"))
+    mods.forEach { it.copyTo(File(directory, it.name)) }
+}
+
+val bootFailureMarkers = listOf(
+    "Could not execute entrypoint",
+    "Failed to create mod instance",
+    "Failed to start the minecraft server",
+    "Mixin apply failed",
+    "MixinApplyError",
+    "InvalidMixinException",
+    "InvalidInjectionException",
+    "NoSuchMethodError",
+    "NoSuchFieldError",
+    "NoClassDefFoundError",
+    "IllegalClassLoadError",
+    "VerifyError",
+    // Mixin reading a target class this release lacks: a @Pseudo name the gate should skip.
+    "Error loading class"
+)
+
+/** Fails unless [run] started the adapter, verified it, and came up and went down cleanly. */
+fun requireCleanRun(name: String, run: ServerRun, required: List<String>) {
+    // Netty probes its macOS-only kqueue transport from a log4j appender on some releases.
+    val text = run.log.lineSequence().filterNot { it.contains("io.netty.channel.kqueue") }.joinToString("\n")
+    val missing = required.filterNot(text::contains)
+    val failures = bootFailureMarkers.filter(text::contains)
+    if ((run.exitCode ?: 0) != 0 || !run.started || missing.isNotEmpty() || failures.isNotEmpty()) {
+        throw GradleException(
+            "$name boot smoke failed (exit ${run.exitCode}). Missing markers: $missing; failure markers: $failures\n$text"
+        )
+    }
+}
+
+// Fabric servers are installed once per release by the official Fabric server launcher, exactly as
+// operators install them.
 val fabricServersRoot = File(gradle.gradleUserHomeDir, "caches/griefprevention3d/fabric-servers")
 val linkageTool = project(":fabric-linkage-check")
 val bootTasks = mutableListOf<TaskProvider<*>>()
@@ -563,82 +730,55 @@ val linkageTasks = mutableListOf<TaskProvider<*>>()
 for (target in fabricTargets) {
     val adapter = adapterFor(target.adapter)
     val serverDir = File(fabricServersRoot, "${target.minecraft}-loader${target.loaderVersion}")
+    val launcher = toolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(target.java)) }
     val fabricApi = configurations.create("fabricApi${target.taskSuffix}") {
         isCanBeResolved = true
         isCanBeConsumed = false
-        isTransitive = false
+        // On Maven, Fabric API for old releases is only a list of its modules.
+        isTransitive = target.legacy
+        if (target.legacy) {
+            exclude(group = "net.fabricmc", module = "fabric-loader")
+            exclude(group = "net.fabricmc", module = "sponge-mixin")
+        }
     }
-    dependencies.add(fabricApi.name, "net.fabricmc.fabric-api:fabric-api:${target.fabricApi}")
-    val output = ByteArrayOutputStream()
+    dependencies.add(fabricApi.name, "${target.fabricApiModule}:${target.fabricApi}")
 
-    val boot = tasks.register<JavaExec>("checkFabricBoot_${target.taskSuffix}") {
+    // Looked up here, not in the task's own block, which Gradle runs once every release is registered.
+    val previousCheck = linkageTasks.lastOrNull()
+    val boot = tasks.register("checkFabricBoot_${target.taskSuffix}") {
         group = "verification"
         description = "Boots the universal jar in a Fabric ${target.minecraft} server."
         dependsOn(universalJar)
+        // One release at a time, so that CI never holds more than one server.
+        previousCheck?.let { mustRunAfter(it) }
         inputs.file(universalJar.flatMap { it.archiveFile })
         inputs.files(fabricApi)
-        javaLauncher.set(toolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(target.java)) })
-        classpath = files(File(serverDir, "fabric-server-launch.jar"))
-        mainClass.set("net.fabricmc.installer.ServerLauncher")
-        workingDir(serverDir)
-        jvmArgs("-Dgriefprevention3d.verifyMixins=true")
-        args("nogui")
-        isIgnoreExitValue = true
-        standardOutput = output
-        errorOutput = output
         outputs.upToDateWhen { false }
 
-        doFirst {
+        doLast {
             serverDir.mkdirs()
-            val launcher = File(serverDir, "fabric-server-launch.jar")
-            if (!launcher.isFile) {
+            val launcherJar = File(serverDir, "fabric-server-launch.jar")
+            if (!launcherJar.isFile) {
                 val url = "https://meta.fabricmc.net/v2/versions/loader/${target.minecraft}/" +
                     "${target.loaderVersion}/$fabricInstallerVersion/server/jar"
                 val partial = File(serverDir, "fabric-server-launch.jar.part")
                 URI(url).toURL().openStream().use { input -> Files.copy(input, partial.toPath(), StandardCopyOption.REPLACE_EXISTING) }
-                Files.move(partial.toPath(), launcher.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                Files.move(partial.toPath(), launcherJar.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
-            for (transient in listOf("mods", "config", "plugins", "logs", "world", "crash-reports")) {
-                File(serverDir, transient).deleteRecursively()
-            }
-            val mods = File(serverDir, "mods").apply { mkdirs() }
-            universalJar.get().archiveFile.get().asFile.copyTo(File(mods, "GriefPrevention3D.jar"))
-            fabricApi.files.forEach { it.copyTo(File(mods, it.name)) }
-            File(serverDir, "eula.txt").writeText("eula=false\n")
-            File(serverDir, "server.properties").writeText("\n")
-            output.reset()
-        }
-
-        doLast {
-            val log = output.toString(Charsets.UTF_8.name())
-            val required = listOf(
+            installMods(serverDir, fabricApi.files)
+            writeServerSettings(serverDir)
+            val run = startAndStop(serverDir, listOf(
+                launcher.get().executablePath.asFile.absolutePath,
+                "-Dgriefprevention3d.verifyMixins=true", "-jar", launcherJar.name, "nogui"
+            ), cutOffSaving = target.legacy)
+            requireCleanRun("Fabric ${target.minecraft}", run, listOf(
                 "Loading Minecraft ${target.minecraft} with Fabric Loader",
                 "griefprevention3d $projectVersion",
                 "GriefPrevention3D Fabric adapter loaded with native protection hooks.",
-                "GriefPrevention3D verified ",
-                "for ${adapter.tag} (Minecraft ${adapter.minecraftRange})",
-                "You need to agree to the EULA"
-            ).filterNot(log::contains)
-            val failures = listOf(
-                "Could not execute entrypoint",
-                "Failed to start the minecraft server",
-                "IllegalClassLoadError",
-                "Mixin apply failed",
-                "MixinApplyError",
-                "InvalidMixinException",
-                "NoSuchMethodError",
-                "NoSuchFieldError",
-                "NoClassDefFoundError",
-                // Mixin reading a target class this release lacks: a @Pseudo name the gate should skip.
-                "Error loading class"
-            ).filter(log::contains)
-            val exitCode = executionResult.get().exitValue
-            if (exitCode != 0 || required.isNotEmpty() || failures.isNotEmpty()) {
-                throw GradleException(
-                    "Fabric ${target.minecraft} boot smoke failed (exit $exitCode). " +
-                        "Missing markers: $required; failure markers: $failures\n$log"
-                )
-            }
+                "GriefPrevention3D Fabric claims: 0 loaded from",
+                "mixin target(s) for ${adapter.tag} (Minecraft ${adapter.minecraftRange})",
+                "class(es) for ${adapter.tag} (Minecraft ${adapter.minecraftRange})"
+            ))
             logger.lifecycle("Fabric ${target.minecraft} booted the universal jar with the ${adapter.tag} adapter.")
         }
     }
@@ -650,7 +790,8 @@ for (target in fabricTargets) {
         // The boot smoke installs the server this resolves against.
         dependsOn(boot, linkageTool.tasks.named("classes"))
         mustRunAfter(boot)
-        javaLauncher.set(toolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(target.java)) })
+        // The tool itself needs Java 21.
+        javaLauncher.set(toolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(maxOf(21, target.java))) })
         classpath = linkageTool.the<SourceSetContainer>()["main"].runtimeClasspath
         mainClass.set("com.griefprevention.fabric.linkage.FabricLinkageCheck")
 
@@ -665,6 +806,7 @@ for (target in fabricTargets) {
             val (rootPath, nested) = adapterPackages(adapter)
             val arguments = mutableListOf(
                 "--label", target.minecraft,
+                "--minecraft", target.minecraft,
                 "--jar", universalJar.get().archiveFile.get().asFile.absolutePath,
                 "--package", rootPath,
                 "--package", "com/griefprevention/fabric/bootstrap/",
@@ -682,6 +824,11 @@ for (target in fabricTargets) {
             }
             fabricApi.files.forEach { arguments += listOf("--classpath", it.absolutePath) }
             args(arguments)
+        }
+        doLast {
+            if (!keepServers.get()) {
+                serverDir.deleteRecursively()
+            }
         }
     }
 }
@@ -701,13 +848,23 @@ val checkFabricLinkage = tasks.register("checkFabricLinkage") {
 // Every NeoForge release the jar claims, each with the newest NeoForge build for it. NeoForge runs
 // Minecraft under Mojang's names, so each adapter is proven against the names of every release it
 // serves: booted in a real server, then linkage-checked against that server's patched Minecraft.
-// 1.21.2, 26.1 and 26.1.1 are absent: NeoForge only shipped early betas for them, which the adapters
+// 26.1 and 26.1.1 are absent: NeoForge only shipped early betas for them, which the adapters
 // do not claim (see gradle.properties).
 class NeoForgeTarget(val minecraft: String, val neoforge: String, val java: Int, val adapter: String) {
     val taskSuffix get() = minecraft.replace('.', '_')
+    /** Built by platforms/legacy-adapters. */
+    val legacy get() = adapter == "mc1_21_1"
 }
 
 val neoforgeTargets = listOf(
+    NeoForgeTarget("1.20.2", "20.2.93", 17, "mc1_21_1"),
+    NeoForgeTarget("1.20.3", "20.3.8-beta", 17, "mc1_21_1"),
+    NeoForgeTarget("1.20.4", "20.4.253", 17, "mc1_21_1"),
+    NeoForgeTarget("1.20.5", "20.5.21-beta", 21, "mc1_21_1"),
+    NeoForgeTarget("1.20.6", "20.6.144", 21, "mc1_21_1"),
+    NeoForgeTarget("1.21", "21.0.167", 21, "mc1_21_1"),
+    NeoForgeTarget("1.21.1", "21.1.268", 21, "mc1_21_1"),
+    NeoForgeTarget("1.21.2", "21.2.1-beta", 21, "mc1_21_10"),
     NeoForgeTarget("1.21.3", "21.3.100", 21, "mc1_21_10"),
     NeoForgeTarget("1.21.4", "21.4.161", 21, "mc1_21_10"),
     NeoForgeTarget("1.21.5", "21.5.101", 21, "mc1_21_10"),
@@ -720,14 +877,14 @@ val neoforgeTargets = listOf(
     NeoForgeTarget("26.1.2", "26.1.2.130", 25, "mc26_1"),
     NeoForgeTarget("26.2", "26.2.0.95", 25, "mc26_1"),
     NeoForgeTarget("26.3", "26.3.0.118", 25, "mc26_1"),
-    NeoForgeTarget("26.4", "26.4.0.4-beta", 25, "mc26_1")
+    NeoForgeTarget("26.4", "26.4.0.4-beta", 25, "mc26_1"),
+    NeoForgeTarget("26.4.1", "26.4.1.5-beta", 25, "mc26_1")
 )
 
 fun neoforgeAdapterFor(tag: String) = neoforgeAdapters.single { it.tag == tag }
 
 // NeoForge servers are installed once per release into the Gradle cache by the official NeoForge
-// installer, as operators install them. NeoForge checks the EULA before it loads mods, so unlike the
-// Fabric smoke the server starts fully, on a small flat world, and is stopped from its console.
+// installer, as operators install them.
 val neoforgeServersRoot = File(gradle.gradleUserHomeDir, "caches/griefprevention3d/neoforge-servers")
 val neoforgeBootTasks = mutableListOf<TaskProvider<*>>()
 val neoforgeLinkageTasks = mutableListOf<TaskProvider<*>>()
@@ -738,10 +895,12 @@ for (target in neoforgeTargets) {
     val launcher = toolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(target.java)) }
     val argsFile = "libraries/net/neoforged/neoforge/${target.neoforge}/unix_args.txt"
 
+    val previousCheck = neoforgeLinkageTasks.lastOrNull() ?: linkageTasks.last()
     val boot = tasks.register("checkNeoForgeBoot_${target.taskSuffix}") {
         group = "verification"
         description = "Boots the universal jar in a NeoForge ${target.neoforge} (Minecraft ${target.minecraft}) server."
         dependsOn(universalJar)
+        mustRunAfter(previousCheck)
         inputs.file(universalJar.flatMap { it.archiveFile })
         outputs.upToDateWhen { false }
 
@@ -762,70 +921,20 @@ for (target in neoforgeTargets) {
                     throw GradleException("NeoForge ${target.neoforge} server install failed.\n$installLog")
                 }
             }
-            for (transient in listOf("mods", "config", "defaultconfigs", "plugins", "logs", "world", "crash-reports")) {
-                File(serverDir, transient).deleteRecursively()
-            }
-            val mods = File(serverDir, "mods").apply { mkdirs() }
-            universalJar.get().archiveFile.get().asFile.copyTo(File(mods, "GriefPrevention3D.jar"))
-            File(serverDir, "eula.txt").writeText("eula=true\n")
-            val port = java.net.ServerSocket(0).use { it.localPort }
-            File(serverDir, "server.properties").writeText(
-                "level-type=minecraft\\:flat\ngenerate-structures=false\nonline-mode=false\nserver-port=$port\n"
+            installMods(serverDir, emptyList())
+            writeServerSettings(serverDir)
+            val run = startAndStop(
+                serverDir,
+                listOf(javaExecutable, "-Dgriefprevention3d.verifyMixins=true", "@$argsFile", "nogui"),
+                cutOffSaving = target.legacy
             )
-
-            val process = ProcessBuilder(javaExecutable, "-Dgriefprevention3d.verifyMixins=true", "@$argsFile", "nogui")
-                .directory(serverDir).redirectErrorStream(true).start()
-            // A server that neither finishes starting nor fails is stopped rather than left running.
-            val watchdog = Thread {
-                try {
-                    if (!process.waitFor(10, java.util.concurrent.TimeUnit.MINUTES)) {
-                        process.destroyForcibly()
-                    }
-                } catch (ignored: InterruptedException) {
-                }
-            }.apply { isDaemon = true; start() }
-            val log = StringBuilder()
-            var stopping = false
-            process.inputStream.bufferedReader().forEachLine { line ->
-                log.appendLine(line)
-                if (!stopping && line.contains("Done (")) {
-                    stopping = true
-                    runCatching {
-                        process.outputStream.write("stop\n".toByteArray())
-                        process.outputStream.flush()
-                    }
-                }
-            }
-            val exitCode = process.waitFor()
-            watchdog.interrupt()
-
-            // Netty probes its macOS-only kqueue transport from a log4j appender on some releases.
-            val text = log.lineSequence().filterNot { it.contains("io.netty.channel.kqueue") }.joinToString("\n")
-            val required = listOf(
+            requireCleanRun("NeoForge ${target.minecraft}", run, listOf(
                 "griefprevention3d",
                 "GriefPrevention3D NeoForge adapter loaded with native protection hooks.",
-                "GriefPrevention3D verified ",
-                "for ${adapter.tag} (${adapter.minecraftRange})",
-                "Done ("
-            ).filterNot(text::contains)
-            val failures = listOf(
-                "Failed to create mod instance",
-                "Failed to start the minecraft server",
-                "Mixin apply failed",
-                "MixinApplyError",
-                "InvalidMixinException",
-                "NoSuchMethodError",
-                "NoSuchFieldError",
-                "NoClassDefFoundError",
-                "IllegalClassLoadError",
-                "Error loading class"
-            ).filter(text::contains)
-            if (exitCode != 0 || !stopping || required.isNotEmpty() || failures.isNotEmpty()) {
-                throw GradleException(
-                    "NeoForge ${target.minecraft} boot smoke failed (exit $exitCode). " +
-                        "Missing markers: $required; failure markers: $failures\n$text"
-                )
-            }
+                "GriefPrevention3D NeoForge claims: 0 loaded from",
+                "mixin target(s) for ${adapter.tag} (${adapter.minecraftRange})",
+                "class(es) for ${adapter.tag} (${adapter.minecraftRange})"
+            ))
             logger.lifecycle("NeoForge ${target.minecraft} booted the universal jar with the ${adapter.tag} adapter.")
         }
     }
@@ -837,7 +946,7 @@ for (target in neoforgeTargets) {
         // The boot smoke installs the server this resolves against.
         dependsOn(boot, linkageTool.tasks.named("classes"))
         mustRunAfter(boot)
-        javaLauncher.set(launcher)
+        javaLauncher.set(toolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(maxOf(21, target.java))) })
         classpath = linkageTool.the<SourceSetContainer>()["main"].runtimeClasspath
         mainClass.set("com.griefprevention.fabric.linkage.FabricLinkageCheck")
 
@@ -852,10 +961,13 @@ for (target in neoforgeTargets) {
                 ?: throw GradleException("NeoForge ${target.minecraft} server was not installed at $serverDir.")
             val arguments = mutableListOf(
                 "--label", "NeoForge ${target.minecraft}",
+                "--minecraft", target.minecraft,
                 "--jar", universalJar.get().archiveFile.get().asFile.absolutePath,
                 "--package", adapter.rootPath,
                 "--package", "com/griefprevention/neoforge/bootstrap/",
                 "--classpath", patched.absolutePath,
+                // NeoForge's installer tools bring an ASM with everything they do not call removed.
+                "--classpath", File(libraries, "org/ow2/asm").absolutePath,
                 "--classpath", libraries.absolutePath,
                 // NeoForge 26.2 merged this event into EntityInteract; it is only used once found.
                 "--optional", "net/neoforged/neoforge/event/entity/player/PlayerInteractEvent\$EntityInteractSpecific",
@@ -868,6 +980,11 @@ for (target in neoforgeTargets) {
                 arguments += listOf("--exclude", adapter.rootPath + "FabricVersionCompat\$Modern")
             }
             args(arguments)
+        }
+        doLast {
+            if (!keepServers.get()) {
+                serverDir.deleteRecursively()
+            }
         }
     }
 }

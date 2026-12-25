@@ -1,5 +1,6 @@
 {
   "required": true,
+  "minVersion": "0.8",
   "package": "com.griefprevention.fabric.mixin",
   "plugin": "com.griefprevention.fabric.bootstrap.AdapterMixinGate",
   "compatibilityLevel": "JAVA_8",
@@ -28,6 +29,7 @@
     "LightningBoltMixin",
     "LivingEntityPotionMixin",
     "PistonBaseBlockMixin",
+    "PlayerCombatMixin",
     "PlayerSweepAttackMixin",
     "PortalShapeMixin",
     "ProjectileDispenseBehaviorMixin",

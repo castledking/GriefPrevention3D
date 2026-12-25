@@ -1,5 +1,6 @@
 package com.griefprevention.fabric;
 
+import com.griefprevention.compat.Compat;
 import com.griefprevention.geometry.OrthogonalEdge2i;
 import com.griefprevention.geometry.OrthogonalPoint2i;
 import com.griefprevention.geometry.OrthogonalPolygon;
@@ -24,7 +25,7 @@ final class ShapedBoundaryMarkers
         {
             addCornerNibs(nibs, edge.start(), edge.end());
         }
-        return List.copyOf(nibs);
+        return Compat.listCopyOf(nibs);
     }
 
     /** The open path's existing segments only; it does not connect the last point back to the first. */
@@ -35,7 +36,7 @@ final class ShapedBoundaryMarkers
         {
             addCornerNibs(nibs, path.get(i - 1), path.get(i));
         }
-        return List.copyOf(nibs);
+        return Compat.listCopyOf(nibs);
     }
 
     private static void addCornerNibs(

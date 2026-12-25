@@ -52,9 +52,11 @@ public final class FabricBlockPlaceClimbProtection
     static void deniedPlacement(Player actor, ServerLevel level, InteractionHand hand, BlockHitResult hit)
     {
         FabricBlockPlaceClimbProtection protection = active;
-        if (protection == null || !(actor instanceof ServerPlayer player) || !protection.enabled(player, level)) return;
+        if (protection == null || !(actor instanceof ServerPlayer) || !protection.enabled((ServerPlayer) actor, level)) return;
+        ServerPlayer player = (ServerPlayer) actor;
         ItemStack stack = player.getItemInHand(hand);
-        if (!(stack.getItem() instanceof BlockItem item)) return;
+        if (!(stack.getItem() instanceof BlockItem)) return;
+        BlockItem item = (BlockItem) stack.getItem();
         BlockPlaceContext context = new BlockPlaceContext(player, hand, stack, hit);
         BlockPos pos = context.getClickedPos();
         ClaimSnapshot claim = protection.claims.findClaimAt(level, pos);
@@ -64,7 +66,7 @@ public final class FabricBlockPlaceClimbProtection
         boolean climbable = placed.is(BlockTags.CLIMBABLE);
         List<Box> collision = placed.getCollisionShape(level, pos).toAabbs().stream()
                 .map(box -> new Box(pos.getX() + box.minX, pos.getY() + box.minY, pos.getZ() + box.minZ,
-                        pos.getX() + box.maxX, pos.getY() + box.maxY, pos.getZ() + box.maxZ)).toList();
+                        pos.getX() + box.maxX, pos.getY() + box.maxY, pos.getZ() + box.maxZ)).collect(java.util.stream.Collectors.toList());
         if (collision.isEmpty() && !climbable) return;
 
         State state = protection.state(player, level);

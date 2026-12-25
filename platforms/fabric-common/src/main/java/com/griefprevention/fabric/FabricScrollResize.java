@@ -23,7 +23,7 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.slf4j.Logger;
+import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -145,7 +145,7 @@ public final class FabricScrollResize
         }
         resize.cancel(player, session, MessageKey.SCROLL_RESIZE_CANCELLED);
         // The client already took the dropped item out of its hand; put it back.
-        player.inventoryMenu.sendAllDataToRemote();
+        FabricInventories.resend(player, player.inventoryMenu);
         return true;
     }
 
@@ -272,10 +272,11 @@ public final class FabricScrollResize
 
     private @NotNull InteractionResult cancelOnAttack(@NotNull Player player)
     {
-        if (!(player instanceof ServerPlayer serverPlayer))
+        if (!(player instanceof ServerPlayer))
         {
             return InteractionResult.PASS;
         }
+        ServerPlayer serverPlayer = (ServerPlayer) player;
         Session session = this.sessions.get(serverPlayer.getUUID());
         if (session == null)
         {
@@ -287,10 +288,11 @@ public final class FabricScrollResize
 
     private @NotNull InteractionResult confirmOnUse(@NotNull Player player, @NotNull InteractionHand hand)
     {
-        if (!(player instanceof ServerPlayer serverPlayer))
+        if (!(player instanceof ServerPlayer))
         {
             return InteractionResult.PASS;
         }
+        ServerPlayer serverPlayer = (ServerPlayer) player;
         Session session = this.sessions.get(serverPlayer.getUUID());
         if (session == null)
         {
@@ -545,10 +547,11 @@ public final class FabricScrollResize
     private @Nullable ClaimSnapshot claimAtTarget(@NotNull ServerPlayer player, @NotNull ServerLevel level)
     {
         HitResult hit = player.pick(TARGET_RANGE, 1.0F, false);
-        if (!(hit instanceof BlockHitResult blockHit) || hit.getType() != HitResult.Type.BLOCK)
+        if (!(hit instanceof BlockHitResult) || hit.getType() != HitResult.Type.BLOCK)
         {
             return null;
         }
+        BlockHitResult blockHit = (BlockHitResult) hit;
         return this.claims.findClaimAt(level, blockHit.getBlockPos());
     }
 

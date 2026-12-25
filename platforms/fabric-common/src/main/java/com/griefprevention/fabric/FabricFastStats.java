@@ -11,7 +11,7 @@ import dev.faststats.internal.PlatformLoggerFactory;
 import net.minecraft.server.MinecraftServer;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.slf4j.Logger;
+import org.apache.logging.log4j.Logger;
 
 import java.nio.file.Path;
 import java.util.Locale;
@@ -44,8 +44,7 @@ final class FabricFastStats
         PlatformLoggerFactory loggerFactory = new PlatformLoggerFactory((level, throwable, message) -> {
             switch (level)
             {
-                case INFO ->
-                {
+                case INFO:
                     if (throwable == null)
                     {
                         logger.info(message);
@@ -54,9 +53,8 @@ final class FabricFastStats
                     {
                         logger.info(message, throwable);
                     }
-                }
-                case WARN ->
-                {
+                    break;
+                case WARN:
                     if (throwable == null)
                     {
                         logger.warn(message);
@@ -65,9 +63,8 @@ final class FabricFastStats
                     {
                         logger.warn(message, throwable);
                     }
-                }
-                case ERROR ->
-                {
+                    break;
+                case ERROR:
                     if (throwable == null)
                     {
                         logger.error(message);
@@ -76,7 +73,7 @@ final class FabricFastStats
                     {
                         logger.error(message, throwable);
                     }
-                }
+                    break;
             }
         });
         SimpleConfig config = SimpleConfig.read(configPath(platform), loggerFactory, false);

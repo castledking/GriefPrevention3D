@@ -8,12 +8,13 @@ import com.griefprevention.claims.ClaimBlockConfigException;
 import com.griefprevention.claims.ClaimBlockSettings;
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.claims.PlayerClaimBlockAccount;
+import com.griefprevention.compat.Compat;
 import com.griefprevention.persistence.PlayerDataDocument;
 import com.griefprevention.persistence.PlayerDataDocumentCodec;
 import com.griefprevention.persistence.PlayerDataFormatException;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.slf4j.Logger;
+import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -446,7 +447,7 @@ final class FabricClaimBlockService
         {
             throw new IOException("Claim-block config is not a regular file: " + config);
         }
-        return CONFIG_CODEC.decode(Files.readString(config, StandardCharsets.UTF_8));
+        return CONFIG_CODEC.decode(Compat.readString(config));
     }
 
     private @NotNull Map<String, Integer> readGroupBonuses() throws IOException
@@ -569,7 +570,7 @@ final class FabricClaimBlockService
         {
             throw new IOException("Player data is not a regular file: " + playerFile);
         }
-        return Files.readString(playerFile, StandardCharsets.UTF_8);
+        return Compat.readString(playerFile);
     }
 
     private static @NotNull String replaceAccruedClaimBlocks(
@@ -618,7 +619,7 @@ final class FabricClaimBlockService
         Path temporary = Files.createTempFile(parent, "." + target.getFileName(), ".tmp");
         try
         {
-            Files.writeString(temporary, contents, StandardCharsets.UTF_8);
+            Compat.writeString(temporary, contents);
             try
             {
                 Files.move(

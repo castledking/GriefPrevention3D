@@ -32,7 +32,6 @@ import net.minecraft.world.level.block.CraftingTableBlock;
 import net.minecraft.world.level.block.DispenserBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.DropperBlock;
-import net.minecraft.world.level.block.EnchantingTableBlock;
 import net.minecraft.world.level.block.EnderChestBlock;
 import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
@@ -64,7 +63,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.slf4j.Logger;
+import org.apache.logging.log4j.Logger;
 
 import java.util.Arrays;
 import java.util.Locale;
@@ -72,6 +71,8 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -87,6 +88,13 @@ import java.util.concurrent.TimeUnit;
  */
 final class FabricRestoreNature
 {
+    /** Times the wait before an abandoned claim is restored; never keeps a stopped server alive. */
+    private static final ScheduledExecutorService DELAYS = Executors.newSingleThreadScheduledExecutor(task -> {
+        Thread thread = new Thread(task, "GriefPrevention3D restore delay");
+        thread.setDaemon(true);
+        return thread;
+    });
+
     private static final int DEFAULT_RESTORE_RADIUS = 5;
     private static final int DEFAULT_FILL_RADIUS = 2;
     private static final int MIN_FILL_RADIUS = 1;
@@ -243,8 +251,8 @@ final class FabricRestoreNature
         }
         if (delayTicks > 0L)
         {
-            java.util.concurrent.CompletableFuture.delayedExecutor(delayTicks * 50L, java.util.concurrent.TimeUnit.MILLISECONDS)
-                    .execute(() -> level.getServer().execute(() -> restoreArea(level, bounds, false, null)));
+            DELAYS.schedule(() -> level.getServer().execute(() -> restoreArea(level, bounds, false, null)),
+                    delayTicks * 50L, TimeUnit.MILLISECONDS);
         }
         else
         {
@@ -288,7 +296,7 @@ final class FabricRestoreNature
         }
 
         BlockPos center = new BlockPos((minX + maxX) / 2, Math.min(maxY - 1, Math.max(minY, level.getSeaLevel())), (minZ + maxZ) / 2);
-        String biomeName = level.getBiome(center).unwrapKey().map(k -> k.identifier().getPath()).orElse("").toUpperCase(Locale.ROOT);
+        String biomeName = FabricRegistries.biomeName(level, center).toUpperCase(Locale.ROOT);
         boolean isNether = level.dimension() == Level.NETHER;
         boolean isEnd = level.dimension() == Level.END;
 
@@ -361,7 +369,7 @@ final class FabricRestoreNature
             }
         }
 
-        String biomeName = level.getBiome(clicked).unwrapKey().map(k -> k.identifier().getPath()).orElse("").toUpperCase(Locale.ROOT);
+        String biomeName = FabricRegistries.biomeName(level, clicked).toUpperCase(Locale.ROOT);
 
         boolean isNether = level.dimension() == Level.NETHER;
         boolean isEnd = level.dimension() == Level.END;
@@ -759,7 +767,7 @@ final class FabricRestoreNature
                 || block instanceof PistonBaseBlock
                 || block instanceof PistonHeadBlock
                 || block instanceof MovingPistonBlock
-                || block instanceof EnchantingTableBlock
+                || block == Blocks.ENCHANTING_TABLE
                 || block instanceof BrewingStandBlock
                 || block instanceof CauldronBlock
                 || block instanceof EnderChestBlock

@@ -113,12 +113,7 @@ final class FabricClaimResizer
                 ClaimSnapshot conflicting = result.overlappingClaim();
                 this.visualization.visualizeConflictBounds(
                         player, level, conflicting == null ? bounds : conflicting.bounds(), shownAt);
-                this.feedback.sendError(player, switch (problem)
-                {
-                    case OUTSIDE_PARENT -> MessageKey.RESIZE_FAIL_SUBDIVISION_EXCEEDS_PARENT;
-                    case OVERLAPS_SIBLING -> MessageKey.RESIZE_FAIL_OVERLAP_SUBDIVISION;
-                    case EXCLUDES_SUBDIVISION -> MessageKey.RESIZE_FAIL_SUBDIVISION;
-                });
+                this.feedback.sendError(player, placementMessage(problem, MessageKey.RESIZE_FAIL_OVERLAP_SUBDIVISION));
                 return false;
             }
             ClaimSnapshot updated = result.updatedClaim();
@@ -165,5 +160,23 @@ final class FabricClaimResizer
             this.feedback.send(player, TextMode.SUCCESS, MessageKey.CLAIM_RESIZE_SUCCESS, String.valueOf(remaining));
         }
         this.visualization.visualizeClaim(player, level, updated, shownAt);
+    }
+
+    /** @return why a subdivision cannot take these bounds; {@code overlap} names the overlap in the caller's terms */
+    static @NotNull MessageKey placementMessage(
+            @NotNull FabricClaimRepository.PlacementProblem problem,
+            @NotNull MessageKey overlap)
+    {
+        switch (problem)
+        {
+            case OUTSIDE_PARENT:
+                return MessageKey.RESIZE_FAIL_SUBDIVISION_EXCEEDS_PARENT;
+            case OVERLAPS_SIBLING:
+                return overlap;
+            case EXCLUDES_SUBDIVISION:
+                return MessageKey.RESIZE_FAIL_SUBDIVISION;
+            default:
+                throw new IllegalArgumentException("Unknown placement problem: " + problem);
+        }
     }
 }

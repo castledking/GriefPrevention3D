@@ -2,6 +2,7 @@ package com.griefprevention.fabric;
 
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.claims.ClaimTrustLevel;
+import com.griefprevention.compat.Compat;
 import com.griefprevention.persistence.ClaimDocument;
 import com.griefprevention.protection.ExplosionBlockPolicy;
 import com.griefprevention.protection.ExplosionProtectionConfigCodec;
@@ -50,7 +51,7 @@ public final class FabricExplosionProtection
     {
         try
         {
-            String input = Files.readString(configFile, StandardCharsets.UTF_8);
+            String input = Compat.readString(configFile);
             ExplosionProtectionSettings settings = new ExplosionProtectionConfigCodec().decode(input);
             active = new FabricExplosionProtection(claims, settings);
         }

@@ -48,6 +48,8 @@ class FabricLinkageCheckTest
         // Inherited from a superclass, as javac emits for calls through a subtype.
         method.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "lib/Api", "inherited", "()V", false));
         method.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "lib/Api", "hashCode", "()I", false));
+        method.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/lang/invoke/MethodHandle", "invokeExact",
+                "(Llib/Api;)Llib/Api;", false));
         method.instructions.add(lambda("run", "(Llib/Api;)V"));
 
         assertEquals(Set.of(), check(user(method), targetMixin(List.of("level"), List.of("explode"), List.of("explode"))));
@@ -63,12 +65,15 @@ class FabricLinkageCheckTest
         method.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "lib/Api", "hidden", "()V", false));
         method.instructions.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE, "lib/Api", "present", "()V", true));
         method.instructions.add(new TypeInsnNode(Opcodes.CHECKCAST, "lib/Missing"));
+        // What is left of a call to a class the weaver only knows as an Object.
+        method.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "java/lang/Object", "spawn", "()I", false));
         method.instructions.add(lambda("old", "(Llib/Api;)V"));
 
         Set<String> problems = check(user(method), targetMixin(List.of("level", "gone"), List.of("explode", "vanished"), List.of("explode", "vanishedToo")));
 
         assertEquals(Set.of(
                 "mod/User.broken()V: missing method lib/Api.removed()V",
+                "mod/User.broken()V: missing method java/lang/Object.spawn()I",
                 "mod/User.broken()V: missing field lib/Api.GONE:Ljava/lang/Object;",
                 "mod/User.broken()V: field lib/Api.CONSTANT:Ljava/lang/Object; became static",
                 "mod/User.broken()V: lib/Api.hidden()V is private",
@@ -133,6 +138,32 @@ class FabricLinkageCheckTest
         check.checkClass("mod/User");
 
         assertTrue(check.problems().isEmpty(), check.problems().toString());
+    }
+
+    @Test
+    void reportsClassesWrittenForOtherReleases() throws IOException
+    {
+        ClassNode modern = type("mod/legacy/since1_17/before1_20/Shims", "java/lang/Object", 0);
+        ClassNode user = type("mod/User", "java/lang/Object", 0);
+        ClassNode dispatcher = type("mod/legacy/Dispatch", "java/lang/Object", 0);
+        for (ClassNode type : List.of(user, dispatcher))
+        {
+            MethodNode method = method("call");
+            method.instructions.add(new TypeInsnNode(Opcodes.NEW, modern.name));
+            type.methods.add(method);
+        }
+        FabricLinkageCheck.ClassPool pool = new FabricLinkageCheck.ClassPool();
+        pool.addJar(jar("checked.jar", modern, user, dispatcher));
+
+        for (String release : List.of("1.16.5", "1.17", "1.19.4", "1.20"))
+        {
+            FabricLinkageCheck check = new FabricLinkageCheck(pool, List.of(), release);
+            check.checkClass(user.name);
+            check.checkClass(dispatcher.name);
+            boolean served = release.equals("1.17") || release.equals("1.19.4");
+            assertEquals(served ? Set.of() : Set.of("mod/User.call()V: " + modern.name + " is not for " + release),
+                    check.problems());
+        }
     }
 
     private Set<String> check(ClassNode user, ClassNode mixin) throws IOException

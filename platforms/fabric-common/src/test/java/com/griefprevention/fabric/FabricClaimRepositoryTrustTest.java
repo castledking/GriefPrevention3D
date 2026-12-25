@@ -5,7 +5,7 @@ import com.griefprevention.claims.ClaimTrustLevel;
 import com.griefprevention.claims.ClaimTrustSnapshot;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.helpers.NOPLogger;
+import org.apache.logging.log4j.LogManager;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -54,7 +54,7 @@ class FabricClaimRepositoryTrustTest
 
         FabricClaimRepository repository = new FabricClaimRepository(
                 dataFolder,
-                NOPLogger.NOP_LOGGER,
+                LogManager.getLogger("test"),
                 permissions
         );
         ClaimSnapshot claim = repository.getClaim(1L).orElseThrow();
@@ -90,7 +90,7 @@ class FabricClaimRepositoryTrustTest
 
         FabricClaimRepository repository = new FabricClaimRepository(
                 dataFolder,
-                NOPLogger.NOP_LOGGER,
+                LogManager.getLogger("test"),
                 (playerId, permission) -> false
         );
         ClaimSnapshot claim = repository.getClaim(1L).orElseThrow();
@@ -185,7 +185,7 @@ class FabricClaimRepositoryTrustTest
 
     private static FabricClaimRepository repository(Path dataFolder)
     {
-        return new FabricClaimRepository(dataFolder, NOPLogger.NOP_LOGGER, (playerId, permission) -> null);
+        return new FabricClaimRepository(dataFolder, LogManager.getLogger("test"), (playerId, permission) -> null);
     }
 
     /**

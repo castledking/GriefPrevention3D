@@ -15,6 +15,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.util.Optional;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Predicate;
 
 @Mixin(PortalShape.class)
@@ -27,12 +28,13 @@ abstract class PortalShapeMixin {
     @Inject(method = "findPortalShape", at = @At("RETURN"), cancellable = true)
     private static void griefPrevention$portal(LevelAccessor level, BlockPos pos, Predicate<PortalShape> predicate,
             Direction.Axis axis, CallbackInfoReturnable<Optional<PortalShape>> cir) {
-        if (!(level instanceof ServerLevel server) || cir.getReturnValue().isEmpty()) return;
+        if (!(level instanceof ServerLevel) || !cir.getReturnValue().isPresent()) return;
+        ServerLevel server = (ServerLevel) level;
         PortalShapeMixin shape = (PortalShapeMixin)(Object)cir.getReturnValue().get();
-        var blocks = new ArrayList<BlockPos>();
+        List<BlockPos> blocks = new ArrayList<>();
         for (int x = 0; x < shape.width; x++)
             for (int y = 0; y < shape.height; y++) blocks.add(shape.bottomLeft.relative(shape.rightDir, x).above(y));
-        var context = FabricMutationContext.current();
+        FabricMutationContext.Context context = FabricMutationContext.current();
         if (!FabricWorldProtection.mayCreatePortal(server, blocks, context == null ? null : context.actor()))
             cir.setReturnValue(Optional.empty());
     }

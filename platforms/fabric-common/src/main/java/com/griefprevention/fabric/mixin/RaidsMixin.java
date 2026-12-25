@@ -23,9 +23,8 @@ abstract class RaidsMixin
                             + "Lnet/minecraft/world/entity/raid/Raid;"),
             cancellable = true)
     private void griefPrevention$requireBuildTrustForRaid(
-            ServerPlayer player,
-            BlockPos requestedPosition,
             CallbackInfoReturnable<Raid> callback,
+            @Local(argsOnly = true) ServerPlayer player,
             @Local(ordinal = 1) BlockPos raidCenter)
     {
         if (!FabricWorldProtection.mayTriggerRaid(player, raidCenter))

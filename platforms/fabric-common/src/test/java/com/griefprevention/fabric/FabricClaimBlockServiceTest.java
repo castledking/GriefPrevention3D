@@ -7,7 +7,7 @@ import com.griefprevention.geometry.OrthogonalPoint2i;
 import com.griefprevention.geometry.OrthogonalPolygon;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.helpers.NOPLogger;
+import org.apache.logging.log4j.LogManager;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -49,7 +49,7 @@ class FabricClaimBlockServiceTest
 
         FabricClaimBlockService service = new FabricClaimBlockService(
                 dataFolder,
-                NOPLogger.NOP_LOGGER,
+                LogManager.getLogger("test"),
                 (playerId, permission) -> OWNER.equals(playerId) && "gp3d.vip".equals(permission)
         );
         service.reload();
@@ -82,7 +82,7 @@ class FabricClaimBlockServiceTest
         );
         FabricClaimBlockService service = new FabricClaimBlockService(
                 dataFolder,
-                NOPLogger.NOP_LOGGER,
+                LogManager.getLogger("test"),
                 (playerId, permission) -> false
         );
         service.reload();
@@ -105,7 +105,7 @@ class FabricClaimBlockServiceTest
 
         FabricClaimBlockService service = new FabricClaimBlockService(
                 dataFolder,
-                NOPLogger.NOP_LOGGER,
+                LogManager.getLogger("test"),
                 (playerId, permission) -> false
         );
         service.reload();
@@ -129,7 +129,7 @@ class FabricClaimBlockServiceTest
         Files.writeString(playerFile, "\n100\n0\ntrue\n", StandardCharsets.UTF_8);
         FabricClaimBlockService service = new FabricClaimBlockService(
                 dataFolder,
-                NOPLogger.NOP_LOGGER,
+                LogManager.getLogger("test"),
                 (playerId, permission) -> false
         );
         service.reload();
@@ -160,7 +160,7 @@ class FabricClaimBlockServiceTest
         );
         FabricClaimBlockService service = new FabricClaimBlockService(
                 dataFolder,
-                NOPLogger.NOP_LOGGER,
+                LogManager.getLogger("test"),
                 (playerId, permission) -> false
         );
         service.reload();
@@ -188,7 +188,7 @@ class FabricClaimBlockServiceTest
         );
         FabricClaimBlockService service = new FabricClaimBlockService(
                 dataFolder,
-                NOPLogger.NOP_LOGGER,
+                LogManager.getLogger("test"),
                 (playerId, permission) -> null
         );
         service.reload();
@@ -197,7 +197,7 @@ class FabricClaimBlockServiceTest
 
         FabricClaimBlockService restarted = new FabricClaimBlockService(
                 dataFolder,
-                NOPLogger.NOP_LOGGER,
+                LogManager.getLogger("test"),
                 (playerId, permission) -> null
         );
         restarted.reload();
@@ -223,7 +223,7 @@ class FabricClaimBlockServiceTest
         Files.writeString(playerFile, original, StandardCharsets.UTF_8);
         FabricClaimBlockService service = new FabricClaimBlockService(
                 dataFolder,
-                NOPLogger.NOP_LOGGER,
+                LogManager.getLogger("test"),
                 (playerId, permission) -> null
         );
         service.reload();
@@ -238,7 +238,7 @@ class FabricClaimBlockServiceTest
 
         FabricClaimBlockService reloaded = new FabricClaimBlockService(
                 dataFolder,
-                NOPLogger.NOP_LOGGER,
+                LogManager.getLogger("test"),
                 (playerId, permission) -> null
         );
         reloaded.reload();
@@ -257,7 +257,7 @@ class FabricClaimBlockServiceTest
         );
         FabricClaimBlockService service = new FabricClaimBlockService(
                 dataFolder,
-                NOPLogger.NOP_LOGGER,
+                LogManager.getLogger("test"),
                 (playerId, permission) -> null
         );
         service.reload();
@@ -280,7 +280,7 @@ class FabricClaimBlockServiceTest
         Files.createDirectory(playerFile);
         FabricClaimBlockService service = new FabricClaimBlockService(
                 dataFolder,
-                NOPLogger.NOP_LOGGER,
+                LogManager.getLogger("test"),
                 (playerId, permission) -> null
         );
         service.reload();
@@ -310,7 +310,7 @@ class FabricClaimBlockServiceTest
         Files.writeString(playerFile, "\n100\n0\ntrue\n", StandardCharsets.UTF_8);
         FabricClaimBlockService service = new FabricClaimBlockService(
                 dataFolder,
-                NOPLogger.NOP_LOGGER,
+                LogManager.getLogger("test"),
                 (playerId, permission) -> null
         );
         service.reload();
@@ -330,12 +330,12 @@ class FabricClaimBlockServiceTest
     {
         FabricClaimBlockService undefined = new FabricClaimBlockService(
                 this.tempDir,
-                NOPLogger.NOP_LOGGER,
+                LogManager.getLogger("test"),
                 (playerId, permission) -> null
         );
         FabricClaimBlockService denied = new FabricClaimBlockService(
                 this.tempDir,
-                NOPLogger.NOP_LOGGER,
+                LogManager.getLogger("test"),
                 (playerId, permission) -> false
         );
 
@@ -405,7 +405,7 @@ class FabricClaimBlockServiceTest
         Files.writeString(dataFolder.resolve("PlayerData").resolve("$gp3d.vip"), "50\n", StandardCharsets.UTF_8);
         FabricClaimBlockService service = new FabricClaimBlockService(
                 dataFolder,
-                NOPLogger.NOP_LOGGER,
+                LogManager.getLogger("test"),
                 (playerId, permission) -> OWNER.equals(playerId) && permission.startsWith("gp3d.")
         );
         service.reload();
@@ -439,7 +439,7 @@ class FabricClaimBlockServiceTest
     {
         FabricClaimBlockService service = new FabricClaimBlockService(
                 dataFolder,
-                NOPLogger.NOP_LOGGER,
+                LogManager.getLogger("test"),
                 (playerId, permission) -> null
         );
         service.reload();

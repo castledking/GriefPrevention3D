@@ -39,8 +39,26 @@ final class FabricPlayerLookup
     }
 
     /** A player the server knows: who they are, and the name they last joined with. */
-    record KnownPlayer(@NotNull UUID id, @NotNull String name)
+    static final class KnownPlayer
     {
+        private final @NotNull UUID id;
+        private final @NotNull String name;
+
+        KnownPlayer(@NotNull UUID id, @NotNull String name)
+        {
+            this.id = id;
+            this.name = name;
+        }
+
+        @NotNull UUID id()
+        {
+            return this.id;
+        }
+
+        @NotNull String name()
+        {
+            return this.name;
+        }
     }
 
     /** @return the online player as a known player */
@@ -177,7 +195,7 @@ final class FabricPlayerLookup
         List<KnownPlayer> entries = new ArrayList<>();
         try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8))
         {
-            JsonElement root = JsonParser.parseReader(reader);
+            JsonElement root = new JsonParser().parse(reader);
             if (!root.isJsonArray())
             {
                 return entries;
@@ -218,11 +236,43 @@ final class FabricPlayerLookup
         return value != null && value.isJsonPrimitive() ? value.getAsString() : null;
     }
 
-    private record UserCache(
-            @NotNull Path path,
-            @Nullable FileTime modified,
-            long size,
-            @NotNull List<KnownPlayer> entries)
+    private static final class UserCache
     {
+        private final @NotNull Path path;
+        private final @Nullable FileTime modified;
+        private final long size;
+        private final @NotNull List<KnownPlayer> entries;
+
+        private UserCache(
+                @NotNull Path path,
+                @Nullable FileTime modified,
+                long size,
+                @NotNull List<KnownPlayer> entries)
+        {
+            this.path = path;
+            this.modified = modified;
+            this.size = size;
+            this.entries = entries;
+        }
+
+        @NotNull Path path()
+        {
+            return this.path;
+        }
+
+        @Nullable FileTime modified()
+        {
+            return this.modified;
+        }
+
+        long size()
+        {
+            return this.size;
+        }
+
+        @NotNull List<KnownPlayer> entries()
+        {
+            return this.entries;
+        }
     }
 }

@@ -1,9 +1,9 @@
 package com.griefprevention.fabric.mixin;
 
+import com.griefprevention.fabric.FabricEffects;
 import com.griefprevention.fabric.FabricPotionSources;
 import com.griefprevention.fabric.FabricWorldProtection;
 import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.AreaEffectCloud;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -24,7 +24,7 @@ abstract class LivingEntityPotionMixin
     {
         LivingEntity target = (LivingEntity) (Object) this;
         boolean potionImpact = source instanceof AreaEffectCloud || FabricPotionSources.isPotionImpact();
-        if (effect.getEffect().equals(MobEffects.WEAVING) && potionImpact
+        if (FabricEffects.isWeaving(effect) && potionImpact
                 && !FabricWorldProtection.mayApplyWeaving(target, ((EntityAccessor) this).griefPrevention$getLevel(), source))
         {
             callback.setReturnValue(false);

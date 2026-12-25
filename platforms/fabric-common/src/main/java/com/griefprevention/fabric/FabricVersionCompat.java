@@ -1,19 +1,14 @@
 package com.griefprevention.fabric;
 
 import com.griefprevention.fabric.mixin.EntityAccessor;
-import com.mojang.math.Transformation;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.Commands;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.Permissions;
 import net.minecraft.world.entity.player.Player;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Quaternionf;
-import org.joml.Quaternionfc;
-import org.joml.Vector3f;
-import org.joml.Vector3fc;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -33,7 +28,6 @@ final class FabricVersionCompat
     /** Bukkit's {@code op} default: the permission level of a game master. */
     private static final int GAME_MASTER_LEVEL = 2;
     private static final @Nullable Legacy LEGACY = Legacy.resolve();
-    private static final MethodHandle TRANSFORMATION = transformationConstructor();
 
     private FabricVersionCompat()
     {
@@ -71,7 +65,7 @@ final class FabricVersionCompat
      * Mojang's names and intermediary on every release.
      *
      * <p>No accessor method does: {@code ServerPlayer#serverLevel()} became {@code level()} under
-     * Mojang's names in 1.21.6, which NeoForge runs under and serves 1.21.3 through 1.21.10 from one
+     * Mojang's names in 1.21.6, which NeoForge runs under and serves 1.21.2 through 1.21.10 from one
      * adapter remapped to 1.21.10's names; and {@code Entity#level()} moved to an interface in 1.21.9,
      * changing the intermediary name Fabric calls it by.
      */
@@ -80,127 +74,37 @@ final class FabricVersionCompat
         return (ServerLevel) ((EntityAccessor) player).griefPrevention$getLevel();
     }
 
-    /** {@code new Transformation(...)}, whose parameters became read-only joml views in 1.21.11. */
-    static @NotNull Transformation transformation(
-            @NotNull Vector3f translation,
-            @NotNull Quaternionf leftRotation,
-            @NotNull Vector3f scale,
-            @NotNull Quaternionf rightRotation)
-    {
-        try
-        {
-            return (Transformation) TRANSFORMATION.invokeExact(translation, leftRotation, scale, rightRotation);
-        }
-        catch (Throwable failure)
-        {
-            throw rethrow(failure);
-        }
-    }
-
-    private static @NotNull MethodHandle transformationConstructor()
-    {
-        MethodType wanted = MethodType.methodType(
-                Transformation.class, Vector3f.class, Quaternionf.class, Vector3f.class, Quaternionf.class);
-        MethodHandles.Lookup lookup = MethodHandles.publicLookup();
-        try
-        {
-            return lookup.findConstructor(Transformation.class, MethodType.methodType(
-                    void.class, Vector3fc.class, Quaternionfc.class, Vector3fc.class, Quaternionfc.class)).asType(wanted);
-        }
-        catch (NoSuchMethodException | IllegalAccessException modernMissing)
-        {
-            try
-            {
-                return lookup.findConstructor(Transformation.class, wanted.changeReturnType(void.class)).asType(wanted);
-            }
-            catch (NoSuchMethodException | IllegalAccessException legacyMissing)
-            {
-                legacyMissing.addSuppressed(modernMissing);
-                throw new IllegalStateException("This Minecraft release has no Transformation constructor GriefPrevention3D knows.", legacyMissing);
-            }
-        }
-    }
-
     private static @NotNull RuntimeException rethrow(@NotNull Throwable failure)
     {
-        if (failure instanceof RuntimeException runtime)
+        if (failure instanceof RuntimeException)
         {
+            RuntimeException runtime = (RuntimeException) failure;
             return runtime;
         }
-        if (failure instanceof Error error)
+        if (failure instanceof Error)
         {
+            Error error = (Error) failure;
             throw error;
         }
         return new IllegalStateException(failure);
     }
 
-    /** Calls 1.21.11 introduced. Never loaded on older releases. */
+    /**
+     * Calls 1.21.11 introduced. Never loaded on older releases.
+     *
+     * <p>They are plain calls, so that Fabric's remapping gives them their names on 1.21.11 and the
+     * linkage check sees them; a name looked up by reflection gets neither.
+     */
     private static final class Modern
     {
-        // 1.21.11/26.1: Commands.LEVEL_GAMEMASTERS (PermissionProviderCheck). 26.4+: field removed;
-        // use PermissionCheck.Require(new Permission.HasCommandLevel(PermissionLevel.GAMEMASTERS)).
-        private static final MethodHandle GAME_MASTER_CHECK = resolveGameMasterCheck();
-
-        private static MethodHandle resolveGameMasterCheck()
-        {
-            MethodHandles.Lookup lookup = MethodHandles.publicLookup();
-            try
-            {
-                // 26.1 / 1.21.11 style
-                java.lang.reflect.Field f = Commands.class.getField("LEVEL_GAMEMASTERS");
-                Object check = f.get(null);
-                // check has check(PermissionSet) boolean
-                MethodHandle mh = lookup.findVirtual(check.getClass(), "check",
-                        MethodType.methodType(boolean.class, net.minecraft.server.permissions.PermissionSet.class));
-                return MethodHandles.insertArguments(mh, 0, check);
-            }
-            catch (Throwable ignored)
-            {
-                // fall through to 26.4 style
-            }
-            try
-            {
-                // 26.4+: build PermissionCheck.Require(HasCommandLevel(GAMEMASTERS))
-                Class<?> permLevelClass = Class.forName("net.minecraft.server.permissions.PermissionLevel");
-                @SuppressWarnings({"unchecked","rawtypes"})
-                Object gamemasters = Enum.valueOf((Class<? extends Enum>) permLevelClass.asSubclass(Enum.class), "GAMEMASTERS");
-                Class<?> hasCmdLevelClass = Class.forName("net.minecraft.server.permissions.Permission$HasCommandLevel");
-                Object hasCmdLevel = hasCmdLevelClass.getConstructor(permLevelClass).newInstance(gamemasters);
-                Class<?> permCheckClass = Class.forName("net.minecraft.server.permissions.PermissionCheck");
-                Class<?> requireClass = Class.forName("net.minecraft.server.permissions.PermissionCheck$Require");
-                Object require = requireClass.getConstructor(Class.forName("net.minecraft.server.permissions.Permission")).newInstance(hasCmdLevel);
-                MethodHandle mh = lookup.findVirtual(permCheckClass, "check",
-                        MethodType.methodType(boolean.class, net.minecraft.server.permissions.PermissionSet.class));
-                return MethodHandles.insertArguments(mh, 0, require);
-            }
-            catch (Throwable e)
-            {
-                throw new IllegalStateException("Cannot resolve game-master permission check for this Minecraft release.", e);
-            }
-        }
-
         private static boolean isGameMaster(@NotNull Player player)
         {
-            try
-            {
-                return (boolean) GAME_MASTER_CHECK.invokeExact(player.permissions());
-            }
-            catch (Throwable failure)
-            {
-                throw rethrow(failure);
-            }
+            return player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
         }
 
         private static boolean isGameMaster(@NotNull CommandSourceStack source)
         {
-            try
-            {
-                return (boolean) GAME_MASTER_CHECK.invokeExact(source.permissions());
-            }
-            catch (Throwable failure)
-            {
-                throw rethrow(failure);
-            }
+            return source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
         }
 
         private static boolean isPvpAllowed(@NotNull ServerLevel level)

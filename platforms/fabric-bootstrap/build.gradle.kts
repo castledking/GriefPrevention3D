@@ -13,12 +13,15 @@ repositories {
 }
 
 dependencies {
+    // Reads the release bounds in mixin package names; bundled in every jar this is part of.
+    compileOnly(project(":gp3d-core"))
     compileOnly("net.fabricmc:fabric-loader:$fabricLoaderVersion")
     // The mixin gate implements Mixin's config-plugin interface, whose hooks mention ASM tree types.
     compileOnly("net.fabricmc:sponge-mixin:0.17.4+mixin.0.8.7") {
         isTransitive = false
     }
     compileOnly("org.ow2.asm:asm-tree:9.8")
+    testImplementation(project(":gp3d-core"))
     testImplementation("net.fabricmc:fabric-loader:$fabricLoaderVersion")
     testImplementation("org.junit.jupiter:junit-jupiter:5.12.1")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.12.1")

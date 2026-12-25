@@ -1,5 +1,6 @@
 package com.griefprevention.fabric;
 
+import com.griefprevention.compat.Compat;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
@@ -186,7 +187,7 @@ final class YamlDefaultsUpdater
             for (int lineIndex = node.startLine; lineIndex < node.endLine; lineIndex++)
             {
                 String line = this.lines.get(lineIndex);
-                if (line.isBlank())
+                if (Compat.isBlank(line))
                 {
                     rendered.add(line);
                     continue;
@@ -194,7 +195,7 @@ final class YamlDefaultsUpdater
 
                 int sourceIndent = leadingSpaces(line);
                 int relativeIndent = Math.max(0, sourceIndent - node.indent);
-                rendered.add(" ".repeat(targetIndent + relativeIndent) + line.substring(sourceIndent));
+                rendered.add(Compat.repeat(" ", targetIndent + relativeIndent) + line.substring(sourceIndent));
             }
             return rendered;
         }

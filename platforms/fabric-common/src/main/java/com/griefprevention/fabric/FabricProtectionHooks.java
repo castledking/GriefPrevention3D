@@ -8,15 +8,11 @@ import com.griefprevention.protection.BlockUseKind;
 import com.griefprevention.protection.EndPortalOpening;
 import com.griefprevention.fabric.FabricWorldProtection;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.ItemTags;
-import net.minecraft.tags.TagKey;
 import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -91,10 +87,6 @@ import org.jetbrains.annotations.Nullable;
  */
 final class FabricProtectionHooks
 {
-    /** By id: the tag and its BlockTags field only exist from 1.21.9; earlier releases have no statues. */
-    private static final TagKey<Block> COPPER_GOLEM_STATUES =
-            TagKey.create(Registries.BLOCK, Identifier.withDefaultNamespace("copper_golem_statues"));
-
     private final FabricClaimRepository claims;
     private final FabricDenialFeedback feedback;
     private final FabricSettings settings;
@@ -150,7 +142,7 @@ final class FabricProtectionHooks
         {
             return mayFillEndPortalFrame(level, player, clickedPos) ? InteractionResult.PASS : InteractionResult.FAIL;
         }
-        boolean reshapes = reshapesWorld(stack)
+        boolean reshapes = FabricToolKinds.reshapesWorld(stack)
                 && !isSwitchable(clicked)
                 && clickedState.getMenuProvider(level, clickedPos) == null;
         if (requiresBuildTrust(stack) || reshapes)
@@ -162,8 +154,9 @@ final class FabricProtectionHooks
             {
                 warnAboutUnclaimedPiston(player, level, stack, targetPos);
             }
-            else if (level instanceof ServerLevel serverLevel)
+            else if (level instanceof ServerLevel)
             {
+                ServerLevel serverLevel = (ServerLevel) level;
                 FabricBlockPlaceClimbProtection.deniedPlacement(player, serverLevel, hand, hitResult);
             }
             return allowed ? InteractionResult.PASS : InteractionResult.FAIL;
@@ -171,8 +164,9 @@ final class FabricProtectionHooks
 
         BlockEntity blockEntity = level.getBlockEntity(clickedPos);
         ClaimTrustLevel requiredTrust;
-        if (blockEntity instanceof SignBlockEntity sign)
+        if (blockEntity instanceof SignBlockEntity)
         {
+            SignBlockEntity sign = (SignBlockEntity) blockEntity;
             // Leave waxed signs available for their click commands. Item-based mutations were
             // checked separately above, so container trust grants text editing only.
             if (sign.isWaxed())
@@ -205,10 +199,12 @@ final class FabricProtectionHooks
             @NotNull Level level,
             @NotNull InteractionHand hand)
     {
-        if (!(level instanceof ServerLevel serverLevel) || !(player instanceof ServerPlayer serverPlayer))
+        if (!(level instanceof ServerLevel) || !(player instanceof ServerPlayer))
         {
             return InteractionResult.PASS;
         }
+        ServerPlayer serverPlayer = (ServerPlayer) player;
+        ServerLevel serverLevel = (ServerLevel) level;
         ItemStack stack = player.getItemInHand(hand);
         Item item = stack.getItem();
         ClipContext.Fluid fluidMode;
@@ -254,7 +250,7 @@ final class FabricProtectionHooks
         // The client already predicted the result; put the blocks and the held item back.
         serverPlayer.connection.send(new ClientboundBlockUpdatePacket(serverLevel, hitPos));
         serverPlayer.connection.send(new ClientboundBlockUpdatePacket(serverLevel, adjacentPos));
-        serverPlayer.containerMenu.sendAllDataToRemote();
+        FabricInventories.resend(serverPlayer, serverPlayer.containerMenu);
         return InteractionResult.FAIL;
     }
 
@@ -291,15 +287,16 @@ final class FabricProtectionHooks
             @NotNull ItemStack stack,
             @NotNull BlockPos placedAt)
     {
-        if (!(player instanceof ServerPlayer serverPlayer)
-                || !(level instanceof ServerLevel serverLevel)
-                || !(stack.getItem() instanceof BlockItem blockItem)
-                || !(blockItem.getBlock() instanceof PistonBaseBlock)
-                || !FabricWorldProtection.pistonsNeedClaims(serverLevel)
-                || this.claims.findClaimAt(serverLevel, placedAt) != null)
+        if (!(player instanceof ServerPlayer)
+                || !(level instanceof ServerLevel)
+                || !(stack.getItem() instanceof BlockItem)
+                || !(((BlockItem) stack.getItem()).getBlock() instanceof PistonBaseBlock)
+                || !FabricWorldProtection.pistonsNeedClaims((ServerLevel) level)
+                || this.claims.findClaimAt((ServerLevel) level, placedAt) != null)
         {
             return;
         }
+        ServerPlayer serverPlayer = (ServerPlayer) player;
         this.feedback.send(serverPlayer, FabricDenialFeedback.TextMode.WARNING, MessageKey.NO_PISTONS_OUTSIDE_CLAIMS);
     }
 
@@ -335,10 +332,11 @@ final class FabricProtectionHooks
             @NotNull BlockPos pos,
             @NotNull ClaimTrustLevel levelRequired)
     {
-        if (level.isClientSide() || !(level instanceof ServerLevel serverLevel))
+        if (level.isClientSide() || !(level instanceof ServerLevel))
         {
             return true;
         }
+        ServerLevel serverLevel = (ServerLevel) level;
 
         ClaimSnapshot claim = this.claims.findClaimAt(serverLevel, pos);
         if (claim == null)
@@ -390,15 +388,6 @@ final class FabricProtectionHooks
                 || item instanceof GlowInkSacItem
                 || item instanceof HoneycombItem
                 || item instanceof BrushItem;
-    }
-
-    /**
-     * Axes strip and scrape, hoes till, shovels flatten paths. Looked up by tag: 26.3 turned these
-     * tools into plain items with components, removing their classes.
-     */
-    private static boolean reshapesWorld(@NotNull ItemStack stack)
-    {
-        return stack.is(ItemTags.AXES) || stack.is(ItemTags.HOES) || stack.is(ItemTags.SHOVELS);
     }
 
     /** Blocks a player operates by hand, which holding a tool must not turn into building. */
@@ -458,7 +447,7 @@ final class FabricProtectionHooks
                 || block instanceof DragonEggBlock
                 || state.is(BlockTags.FLOWER_POTS)
                 || state.is(BlockTags.CANDLES)
-                || state.is(COPPER_GOLEM_STATUES))
+                || FabricToolKinds.isCopperGolemStatue(state))
         {
             return BlockUseKind.BUILD;
         }
@@ -468,7 +457,7 @@ final class FabricProtectionHooks
     /** By id: 26.3 renamed {@code RedStoneWireBlock} to {@code RedstoneWireBlock}. */
     private static boolean isRedstoneWire(@NotNull Block block)
     {
-        return "minecraft:redstone_wire".equals(BuiltInRegistries.BLOCK.getKey(block).toString());
+        return "minecraft:redstone_wire".equals(FabricRegistries.id(block).toString());
     }
 
     /** Blocks with no inventory that Paper still guards with container trust. */
@@ -490,7 +479,7 @@ final class FabricProtectionHooks
 
     private static boolean isEmptyBucket(@NotNull ItemStack stack)
     {
-        return "minecraft:bucket".equals(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
+        return "minecraft:bucket".equals(FabricRegistries.id(stack.getItem()).toString());
     }
 
     private static boolean isPlaceOnWaterItem(@NotNull Item item)

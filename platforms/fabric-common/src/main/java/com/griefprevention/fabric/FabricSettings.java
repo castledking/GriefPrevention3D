@@ -6,19 +6,19 @@ import com.griefprevention.claims.ClaimToolConfigCodec;
 import com.griefprevention.claims.ClaimToolConfigException;
 import com.griefprevention.claims.ClaimToolSettings;
 import com.griefprevention.claims.ClaimTransferSettings;
+import com.griefprevention.compat.Compat;
 import com.griefprevention.protection.BlockUseSettings;
 import com.griefprevention.protection.CombatBorderSettings;
 import com.griefprevention.protection.EnderPearlSettings;
 import com.griefprevention.protection.WorldProtectionConfigCodec;
 import com.griefprevention.protection.WorldProtectionConfigException;
 import com.griefprevention.protection.WorldProtectionSettings;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.slf4j.Logger;
+import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -92,7 +92,7 @@ final class FabricSettings
         boolean unreadable = false;
         try
         {
-            contents = Files.readString(this.configFile, StandardCharsets.UTF_8);
+            contents = Compat.readString(this.configFile);
         }
         catch (NoSuchFileException exception)
         {
@@ -359,7 +359,7 @@ final class FabricSettings
             String contents = "";
             try
             {
-                contents = java.nio.file.Files.readString(this.configFile, java.nio.charset.StandardCharsets.UTF_8);
+                contents = Compat.readString(this.configFile);
             }
             catch (java.nio.file.NoSuchFileException ignored)
             {
@@ -374,7 +374,7 @@ final class FabricSettings
             {
                 updated = contents.replaceFirst("(?m)^(GriefPrevention\\s*:.*)$", "$1\n  VisualizationGlow: " + glow);
             }
-            else if (contents.isBlank())
+            else if (Compat.isBlank(contents))
             {
                 updated = "GriefPrevention:\n  VisualizationGlow: " + glow + "\n";
             }
@@ -387,7 +387,7 @@ final class FabricSettings
             {
                 java.nio.file.Files.createDirectories(this.configFile.getParent());
             }
-            java.nio.file.Files.writeString(this.configFile, updated, java.nio.charset.StandardCharsets.UTF_8);
+            Compat.writeString(this.configFile, updated);
             reload();
             return true;
         }
@@ -439,6 +439,6 @@ final class FabricSettings
     private static @NotNull Optional<Item> lookup(@NotNull String configured)
     {
         Identifier id = Identifier.tryParse(ClaimToolSettings.itemId(configured));
-        return id == null ? Optional.empty() : BuiltInRegistries.ITEM.getOptional(id);
+        return id == null ? Optional.empty() : FabricRegistries.findItem(id);
     }
 }

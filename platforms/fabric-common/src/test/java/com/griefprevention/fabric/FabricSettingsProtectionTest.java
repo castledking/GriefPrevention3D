@@ -2,7 +2,7 @@ package com.griefprevention.fabric;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.helpers.NOPLogger;
+import org.apache.logging.log4j.LogManager;
 import java.nio.file.Path;
 import java.nio.file.Files;
 import static org.junit.jupiter.api.Assertions.*;
@@ -11,7 +11,7 @@ class FabricSettingsProtectionTest {
     @TempDir Path directory;
 
     @Test void protectionSwitchesReloadWithoutLosingPaperDefaults() throws Exception {
-        var settings = new FabricSettings(directory, NOPLogger.NOP_LOGGER);
+        var settings = new FabricSettings(directory, LogManager.getLogger("test"));
         assertTrue(settings.protectFreshSpawns());
         assertFalse(settings.preventCushionMount());
         assertFalse(settings.hoppersRequireBuildTrust());

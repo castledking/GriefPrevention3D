@@ -1,11 +1,12 @@
 package com.griefprevention.fabric;
 
+import com.griefprevention.compat.Compat;
 import com.griefprevention.messages.MessageCatalog;
 import com.griefprevention.messages.MessageCatalogCodec;
 import com.griefprevention.messages.MessageCatalogException;
 import com.griefprevention.messages.MessageKey;
 import org.jetbrains.annotations.NotNull;
-import org.slf4j.Logger;
+import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -38,7 +39,7 @@ final class FabricMessages
     {
         try
         {
-            this.catalog = this.codec.decode(Files.readString(this.messagesFile, StandardCharsets.UTF_8));
+            this.catalog = this.codec.decode(Compat.readString(this.messagesFile));
         }
         catch (NoSuchFileException exception)
         {

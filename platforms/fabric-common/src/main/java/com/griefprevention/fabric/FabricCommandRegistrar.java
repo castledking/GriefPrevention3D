@@ -4,6 +4,7 @@ import com.griefprevention.claims.ClaimTrustLevel;
 import com.griefprevention.commands.CommandAliasConfiguration;
 import com.griefprevention.commands.CommandAliasConfiguration.RootCommand;
 import com.griefprevention.commands.CommandAliasConfiguration.Subcommand;
+import com.griefprevention.compat.Compat;
 import com.griefprevention.fabric.FabricDenialFeedback.TextMode;
 import com.griefprevention.messages.MessageKey;
 import com.mojang.brigadier.Command;
@@ -22,7 +23,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.slf4j.Logger;
+import org.apache.logging.log4j.Logger;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -95,7 +96,7 @@ final class FabricCommandRegistrar
         this.aliasFile = aliasFile;
         this.logger = logger;
 
-        Completer players = (sender, previous) -> previous.length == 0 ? onlinePlayers(sender) : List.of();
+        Completer players = (sender, previous) -> previous.length == 0 ? onlinePlayers(sender) : Compat.listOf();
         Completer trustTargets = (sender, previous) -> {
             if (previous.length == 0)
             {
@@ -103,13 +104,13 @@ final class FabricCommandRegistrar
                 options.add("public");
                 return options;
             }
-            return previous.length == 1 ? TRUST_TYPES : List.of();
+            return previous.length == 1 ? TRUST_TYPES : Compat.listOf();
         };
-        Completer onOff = (sender, previous) -> previous.length == 0 ? List.of("on", "off") : List.of();
+        Completer onOff = (sender, previous) -> previous.length == 0 ? Compat.listOf("on", "off") : Compat.listOf();
         Completer untrustTargets = (sender, previous) -> {
             if (previous.length != 0)
             {
-                return List.of();
+                return Compat.listOf();
             }
             List<String> options = onlinePlayers(sender);
             options.add("all");
@@ -170,25 +171,25 @@ final class FabricCommandRegistrar
                 FabricPermissionDefaults.MANAGE_TRUST, "/%s <player>", trustTargets, "mt");
         legacy("permissiontrust", trust::permissionTrust, FabricPermissionDefaults.PERMISSION_TRUST,
                 "/%s <permission> <access|container|build|manage>",
-                (sender, previous) -> previous.length == 1 ? TRUST_TYPES : List.of(), "pt");
+                (sender, previous) -> previous.length == 1 ? TRUST_TYPES : Compat.listOf(), "pt");
         legacy("untrust", trust::untrust, FabricPermissionDefaults.UNTRUST, "/%s <player|all|public>",
                 untrustTargets, "ut");
         legacy("trustlist", trust::trustList, FabricPermissionDefaults.TRUST_LIST, "/%s", null);
         legacy("claimslist", claimCommands::claimsList, FabricPermissionDefaults.CLAIMS_LIST, "/%s [player]",
                 (sender, previous) -> previous.length == 0
                         && sender.hasPermission(FabricPermissionDefaults.CLAIMS_LIST_OTHER)
-                        ? onlinePlayers(sender) : List.of(),
+                        ? onlinePlayers(sender) : Compat.listOf(),
                 "claimlist", "listclaims");
         legacy("abandonclaim", claimCommands::abandonClaim, FabricPermissionDefaults.ABANDON_CLAIM, "/%s", null,
                 "unclaim", "declaim", "removeclaim", "disclaim");
         legacy("abandontoplevelclaim", claimCommands::abandonTopLevelClaim,
                 FabricPermissionDefaults.ABANDON_TOP_LEVEL_CLAIM, "/%s", null);
         legacy("abandonallclaims", claimCommands::abandonAllClaims, FabricPermissionDefaults.ABANDON_ALL_CLAIMS,
-                "/%s confirm", (sender, previous) -> previous.length == 0 ? List.of("confirm") : List.of());
+                "/%s confirm", (sender, previous) -> previous.length == 0 ? Compat.listOf("confirm") : Compat.listOf());
         legacy("claimpvp", claimCommands::claimPvp, FabricPermissionDefaults.CLAIM_PVP,
                 "/%s [true|false|on|off] [confirm]",
-                (sender, previous) -> previous.length == 0 ? List.of("true", "false", "on", "off")
-                        : previous.length == 1 ? List.of("confirm") : List.of());
+                (sender, previous) -> previous.length == 0 ? Compat.listOf("true", "false", "on", "off")
+                        : previous.length == 1 ? Compat.listOf("confirm") : Compat.listOf());
         legacy("claimpvpconfirm", claimCommands::claimPvpConfirm, FabricPermissionDefaults.CLAIM_PVP, "/%s", null);
         legacy("basicclaims", claimCommands::claimMode, FabricPermissionDefaults.BASIC_CLAIMS, "/%s", null, "bc");
         legacy("shapedclaims", claimCommands::shapedClaimsMode, FabricPermissionDefaults.SHAPED_CLAIMS, "/%s", null,
@@ -212,19 +213,19 @@ final class FabricCommandRegistrar
         legacy("setaccruedclaimblocksall", blocks::setAccruedForAll, FabricPermissionDefaults.ADJUST_CLAIM_BLOCKS,
                 "/%s <amount>", null, "scball");
         legacy("claimexplosions", claimCommands::claimExplosions, FabricPermissionDefaults.CLAIM_EXPLOSIONS,
-                "/%s [on|off]", (sender, previous) -> previous.length == 0 ? List.of("on", "off") : List.of(),
+                "/%s [on|off]", (sender, previous) -> previous.length == 0 ? Compat.listOf("on", "off") : Compat.listOf(),
                 "claimexplosion");
         legacy("witherexplosions", claimCommands::witherExplosions, FabricPermissionDefaults.WITHER_EXPLOSIONS,
-                "/%s [on|off]", (sender, previous) -> previous.length == 0 ? List.of("on", "off") : List.of(),
+                "/%s [on|off]", (sender, previous) -> previous.length == 0 ? Compat.listOf("on", "off") : Compat.listOf(),
                 "witherexplosion");
         legacy("claimglow", claimCommands::claimGlow, FabricPermissionDefaults.GLOW,
-                "/%s [on|off|toggle]", (sender, previous) -> previous.length == 0 ? List.of("on", "off", "toggle") : List.of(),
+                "/%s [on|off|toggle]", (sender, previous) -> previous.length == 0 ? Compat.listOf("on", "off", "toggle") : Compat.listOf(),
                 "glow");
         legacy("gpglow", claimCommands::gpGlow, FabricPermissionDefaults.DEBUG,
-                "/%s [on|off|toggle]", (sender, previous) -> previous.length == 0 ? List.of("on", "off", "toggle") : List.of());
+                "/%s [on|off|toggle]", (sender, previous) -> previous.length == 0 ? Compat.listOf("on", "off", "toggle") : Compat.listOf());
         legacy("transferclaim", staff::transfer, FabricPermissionDefaults.TRANSFER_CLAIM, "/%s <player> [confirm]",
                 (sender, previous) -> previous.length == 0 ? onlinePlayers(sender)
-                        : previous.length == 1 ? List.of("confirm") : List.of(),
+                        : previous.length == 1 ? Compat.listOf("confirm") : Compat.listOf(),
                 "giveclaim");
         legacy("ignoreclaims", staff::ignoreClaims, FabricPermissionDefaults.IGNORE_CLAIMS, "/%s", null, "ic");
         legacy("deleteclaim", staff::delete, FabricPermissionDefaults.DELETE_CLAIMS, "/%s", null);
@@ -246,12 +247,12 @@ final class FabricCommandRegistrar
         legacy("restorenatureaggressive", restoreNature::restoreAggressive, FabricPermissionDefaults.RESTORE_NATURE_AGGRESSIVE,
                 "/%s", null, "rna");
         legacy("restorenaturefill", restoreNature::restoreFill, FabricPermissionDefaults.RESTORE_NATURE_AGGRESSIVE,
-                "/%s [radius]", (sender, previous) -> previous.length == 0 ? List.of("1", "2", "3", "4", "5", "10") : List.of(), "rnf");
+                "/%s [radius]", (sender, previous) -> previous.length == 0 ? Compat.listOf("1", "2", "3", "4", "5", "10") : Compat.listOf(), "rnf");
         legacy("buyclaimblocks", economy::buyClaimBlocks, FabricPermissionDefaults.BUY_SELL_CLAIM_BLOCKS,
-                "/%s <amount>", (sender, previous) -> previous.length == 0 ? List.of("10", "50", "100", "500", "1000") : List.of(),
+                "/%s <amount>", (sender, previous) -> previous.length == 0 ? Compat.listOf("10", "50", "100", "500", "1000") : Compat.listOf(),
                 "buyclaim");
         legacy("sellclaimblocks", economy::sellClaimBlocks, FabricPermissionDefaults.BUY_SELL_CLAIM_BLOCKS,
-                "/%s <amount>", (sender, previous) -> previous.length == 0 ? List.of("10", "50", "100", "500", "1000") : List.of());
+                "/%s <amount>", (sender, previous) -> previous.length == 0 ? Compat.listOf("10", "50", "100", "500", "1000") : Compat.listOf());
         legacy("gpreload", this::reload, FabricPermissionDefaults.RELOAD, "/%s", null);
         legacy("gpstatus", this::status, FabricPermissionDefaults.RELOAD, "/%s", null);
     }
@@ -491,8 +492,9 @@ final class FabricCommandRegistrar
         try
         {
             Object source = context.getClass().getMethod("getSource").invoke(context);
-            if (source instanceof CommandSourceStack stack)
+            if (source instanceof CommandSourceStack)
             {
+                CommandSourceStack stack = (CommandSourceStack) source;
                 return stack;
             }
             if (source != null)
@@ -500,16 +502,18 @@ final class FabricCommandRegistrar
                 try
                 {
                     Object entity = source.getClass().getMethod("entity").invoke(source);
-                    if (entity instanceof ServerPlayer player)
+                    if (entity instanceof ServerPlayer)
                     {
+                        ServerPlayer player = (ServerPlayer) entity;
                         return player.createCommandSourceStack();
                     }
                 }
                 catch (Throwable ignored)
                 {
                 }
-                if (source instanceof ServerPlayer player)
+                if (source instanceof ServerPlayer)
                 {
+                    ServerPlayer player = (ServerPlayer) source;
                     return player.createCommandSourceStack();
                 }
             }
@@ -563,12 +567,12 @@ final class FabricCommandRegistrar
             String rootPermission = root.getPermission();
             Spec rootSpec = new Spec(
                     (sender, args) -> runRoot(root, rootActions, sender, args),
-                    rootPermission != null && !rootPermission.isBlank() ? rootPermission
+                    rootPermission != null && !Compat.isBlank(rootPermission) ? rootPermission
                             : rootKey.equals(CLAIM_ROOT) ? FabricPermissionDefaults.CLAIMS
                             : FabricPermissionDefaults.ADMIN_CLAIMS,
                     "/" + rootKey + " help",
                     (sender, previous) -> completeRoot(root, rootActions, sender, previous));
-            List<String> names = root.getCommands().isEmpty() ? List.of(rootKey) : root.getCommands();
+            List<String> names = root.getCommands().isEmpty() ? Compat.listOf(rootKey) : root.getCommands();
             for (String name : names)
             {
                 result.putIfAbsent(label(name), rootSpec);
@@ -627,7 +631,7 @@ final class FabricCommandRegistrar
         if (args.length == 0)
         {
             String fallback = root.getFallback();
-            if (fallback != null && !fallback.isBlank())
+            if (fallback != null && !Compat.isBlank(fallback))
             {
                 String[] fallbackArgs = FabricCommandLine.split(fallback);
                 if (fallbackArgs.length > 0)
@@ -674,7 +678,7 @@ final class FabricCommandRegistrar
     {
         Subcommand sub = root.getSubcommand(key);
         String configured = sub == null ? null : sub.getPermission();
-        if (configured != null && !configured.isBlank() && !sender.checkPermission(configured))
+        if (configured != null && !Compat.isBlank(configured) && !sender.checkPermission(configured))
         {
             return true;
         }
@@ -739,7 +743,7 @@ final class FabricCommandRegistrar
                 if (visible)
                 {
                     names.addAll(entry.getValue().getCommands().isEmpty()
-                            ? List.of(key) : entry.getValue().getCommands());
+                            ? Compat.listOf(key) : entry.getValue().getCommands());
                 }
             }
             for (String key : unlisted(root, rootActions, sender))
@@ -754,7 +758,7 @@ final class FabricCommandRegistrar
         Action action = key == null ? null : rootActions.get(key);
         if (sub == null || action == null || !permitted(sender, sub, action))
         {
-            return List.of();
+            return Compat.listOf();
         }
         return completeArguments(sub, sender, Arrays.copyOfRange(previous, 1, previous.length));
     }
@@ -768,7 +772,7 @@ final class FabricCommandRegistrar
         Subcommand.Argument argument = sub.getArgument(previous.length);
         if (argument == null)
         {
-            return List.of();
+            return Compat.listOf();
         }
         List<String> options = new ArrayList<>();
         String type = argument.type();
@@ -791,7 +795,7 @@ final class FabricCommandRegistrar
             @NotNull Map<String, Action> rootActions)
     {
         String description = root.getDescription();
-        sender.sendText(TextMode.INFO, description == null || description.isBlank()
+        sender.sendText(TextMode.INFO, description == null || Compat.isBlank(description)
                 ? "/" + root.getKey() : description);
         for (Map.Entry<String, Subcommand> entry : sortedSubcommands(root).entrySet())
         {
@@ -803,7 +807,7 @@ final class FabricCommandRegistrar
             }
             Component line = Component.literal(usage(root.getKey(), sub)).withStyle(ChatFormatting.YELLOW);
             String subDescription = sub.getDescription();
-            if (subDescription != null && !subDescription.isBlank())
+            if (subDescription != null && !Compat.isBlank(subDescription))
             {
                 line = Component.empty().append(line)
                         .append(Component.literal(" - " + subDescription).withStyle(ChatFormatting.GRAY));
@@ -861,13 +865,13 @@ final class FabricCommandRegistrar
     private static @Nullable String permission(@NotNull Subcommand sub, @NotNull Action action)
     {
         String configured = sub.getPermission();
-        return configured == null || configured.isBlank() ? action.permission : configured;
+        return configured == null || Compat.isBlank(configured) ? action.permission : configured;
     }
 
     private static @NotNull String usage(@NotNull String rootKey, @NotNull Subcommand sub)
     {
         String usage = sub.getUsage();
-        return usage == null || usage.isBlank() ? "/" + rootKey + " " + sub.getKey() : usage;
+        return usage == null || Compat.isBlank(usage) ? "/" + rootKey + " " + sub.getKey() : usage;
     }
 
     private static void sendUsage(
@@ -877,7 +881,7 @@ final class FabricCommandRegistrar
     {
         sender.sendComponent(Component.literal("Usage: ").withStyle(ChatFormatting.RED)
                 .append(Component.literal(usage).withStyle(ChatFormatting.YELLOW)));
-        if (description != null && !description.isBlank())
+        if (description != null && !Compat.isBlank(description))
         {
             sender.sendComponent(Component.literal(description).withStyle(ChatFormatting.GRAY));
         }

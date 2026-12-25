@@ -4,7 +4,7 @@ import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.claims.ClaimTrustLevel;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.helpers.NOPLogger;
+import org.apache.logging.log4j.LogManager;
 
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
@@ -83,7 +83,7 @@ class FabricClaimRepositoryOwnershipTest
     void ignoringClaimsIsAToggle()
     {
         FabricClaimRepository repository = new FabricClaimRepository(
-                this.tempDir.resolve("empty"), NOPLogger.NOP_LOGGER, (playerId, permission) -> false);
+                this.tempDir.resolve("empty"), LogManager.getLogger("test"), (playerId, permission) -> false);
 
         assertTrue(repository.toggleIgnoringClaims(OWNER));
         assertTrue(repository.isIgnoringClaims(OWNER));
@@ -97,7 +97,7 @@ class FabricClaimRepositoryOwnershipTest
     void autoIgnoringCanBeToggledOffUntilToggledBackOnOrRelogged() throws Exception
     {
         FabricClaimRepository repository = new FabricClaimRepository(
-                this.tempDir.resolve("empty"), NOPLogger.NOP_LOGGER, (playerId, permission) -> false);
+                this.tempDir.resolve("empty"), LogManager.getLogger("test"), (playerId, permission) -> false);
         grantAutoIgnore(repository, OWNER);
 
         // Granted on join: already ignoring, and the first /ic turns it back off for the session.
@@ -127,7 +127,7 @@ class FabricClaimRepositoryOwnershipTest
 
     private FabricClaimRepository repository(Path dataFolder)
     {
-        return new FabricClaimRepository(dataFolder, NOPLogger.NOP_LOGGER, (playerId, permission) -> false);
+        return new FabricClaimRepository(dataFolder, LogManager.getLogger("test"), (playerId, permission) -> false);
     }
 
     /** Claim 1 belongs to OWNER, trusts BUILDER and holds subdivision 2. */

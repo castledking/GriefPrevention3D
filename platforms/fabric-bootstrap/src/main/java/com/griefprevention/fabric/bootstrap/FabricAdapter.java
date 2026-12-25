@@ -43,6 +43,14 @@ final class FabricAdapter
     }
 
     /**
+     * @return the package the adapter's classes are in, which is its entrypoint's
+     */
+    String rootPackage()
+    {
+        return this.entrypoint.substring(0, this.entrypoint.lastIndexOf('.'));
+    }
+
+    /**
      * @param mixinPackage a mixin config's package, as Mixin reports it (possibly dot-terminated)
      * @return whether that config belongs to this adapter
      */

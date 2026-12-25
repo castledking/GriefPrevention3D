@@ -6,8 +6,8 @@ import com.griefprevention.messages.MessageCatalogCodec;
 import com.griefprevention.messages.MessageKey;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.apache.logging.log4j.Logger;
+import org.apache.logging.log4j.LogManager;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  */
 class FabricSeededMessagesTest
 {
-    private static final Logger LOGGER = LoggerFactory.getLogger(FabricSeededMessagesTest.class);
+    private static final Logger LOGGER = LogManager.getLogger(FabricSeededMessagesTest.class);
 
     @TempDir
     Path dataFolder;

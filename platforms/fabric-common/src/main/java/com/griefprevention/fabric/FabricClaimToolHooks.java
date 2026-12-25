@@ -36,7 +36,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.slf4j.Logger;
+import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -127,11 +127,13 @@ final class FabricClaimToolHooks
         {
             return InteractionResult.PASS;
         }
-        if (!(level instanceof ServerLevel serverLevel) || !(player instanceof ServerPlayer serverPlayer))
+        if (!(level instanceof ServerLevel) || !(player instanceof ServerPlayer))
         {
             // Claim the click client-side too, so the golden shovel never predicts a dirt path.
             return InteractionResult.SUCCESS;
         }
+        ServerPlayer serverPlayer = (ServerPlayer) player;
+        ServerLevel serverLevel = (ServerLevel) level;
 
         BlockPos clicked = hitResult.getBlockPos();
         if (tool == ClaimTool.MODIFICATION)
@@ -160,15 +162,18 @@ final class FabricClaimToolHooks
         {
             return InteractionResult.PASS;
         }
-        if (!(level instanceof ServerLevel serverLevel) || !(player instanceof ServerPlayer serverPlayer))
+        if (!(level instanceof ServerLevel) || !(player instanceof ServerPlayer))
         {
             return InteractionResult.PASS;
         }
+        ServerPlayer serverPlayer = (ServerPlayer) player;
+        ServerLevel serverLevel = (ServerLevel) level;
 
         HitResult hit = serverPlayer.pick(TOOL_REACH, 1.0F, false);
         BlockPos target = null;
-        if (hit instanceof BlockHitResult blockHit && hit.getType() == HitResult.Type.BLOCK)
+        if (hit instanceof BlockHitResult && hit.getType() == HitResult.Type.BLOCK)
         {
+            BlockHitResult blockHit = (BlockHitResult) hit;
             double reach = serverPlayer.blockInteractionRange() + 1.0D;
             if (blockHit.getLocation().distanceToSqr(serverPlayer.getEyePosition()) <= reach * reach)
             {
@@ -335,9 +340,15 @@ final class FabricClaimToolHooks
         {
             switch (session.mode)
             {
-                case CREATE -> finishCreate(player, level, session, clicked);
-                case SUBDIVIDE -> finishSubdivision(player, level, session, clicked);
-                default -> finishResize(player, level, session, clicked);
+                case CREATE:
+                    finishCreate(player, level, session, clicked);
+                    break;
+                case SUBDIVIDE:
+                    finishSubdivision(player, level, session, clicked);
+                    break;
+                default:
+                    finishResize(player, level, session, clicked);
+                    break;
             }
             return;
         }
@@ -724,12 +735,8 @@ final class FabricClaimToolHooks
             }
             if (updated.placementProblem() != null)
             {
-                MessageKey message = switch (updated.placementProblem())
-                {
-                    case OUTSIDE_PARENT -> MessageKey.RESIZE_FAIL_SUBDIVISION_EXCEEDS_PARENT;
-                    case OVERLAPS_SIBLING -> MessageKey.CREATE_SUBDIVISION_OVERLAP;
-                    case EXCLUDES_SUBDIVISION -> MessageKey.RESIZE_FAIL_SUBDIVISION;
-                };
+                MessageKey message = FabricClaimResizer.placementMessage(
+                        updated.placementProblem(), MessageKey.CREATE_SUBDIVISION_OVERLAP);
                 this.feedback.sendError(player, message);
                 ClaimSnapshot conflicting = updated.overlappingClaim();
                 this.visualization.visualizeConflictBounds(player, level,
@@ -1373,8 +1380,26 @@ final class FabricClaimToolHooks
     }
 
     /** A claim and the corner of it the player clicked to resize it. */
-    record SelectedCorner(long claimId, @NotNull BlockPos corner)
+    static final class SelectedCorner
     {
+        private final long claimId;
+        private final @NotNull BlockPos corner;
+
+        SelectedCorner(long claimId, @NotNull BlockPos corner)
+        {
+            this.claimId = claimId;
+            this.corner = corner;
+        }
+
+        long claimId()
+        {
+            return this.claimId;
+        }
+
+        @NotNull BlockPos corner()
+        {
+            return this.corner;
+        }
     }
 
     private enum ClaimTool
