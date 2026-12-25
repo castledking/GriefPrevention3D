@@ -3169,6 +3169,7 @@ public class PlayerEventHandler implements Listener {
                                     subdivisionViz,
                                     clickedBlock
                                 );
+                                playerData.lastShovelLocation = null;
                                 playerData.claimSubdividing = null;
                             }
                         }

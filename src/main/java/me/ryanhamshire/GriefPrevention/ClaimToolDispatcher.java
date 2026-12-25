@@ -845,6 +845,7 @@ final class ClaimToolDispatcher
                                     : VisualizationType.SUBDIVISION;
                             BoundaryVisualization.visualizeClaim(player, subdivisionResult.claim, subdivisionViz,
                                     clickedBlock);
+                            playerData.lastShovelLocation = null;
                             playerData.claimSubdividing = null;
                         }
                     }

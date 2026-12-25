@@ -285,17 +285,41 @@ public class FakeBlockVisualization extends BlockBoundaryVisualization {
         Consumer<@NotNull IntVector> addCorner = addCornerElements(boundary);
         Consumer<@NotNull IntVector> addSide = addSideElements(boundary);
 
-        // Very small claims put several markers on the same block: a one-block-wide ring collapses into a column,
-        // a one-layer claim has the same top and bottom ring, and the rings of a two-layer claim touch. Every block
-        // is planned once with corners winning, so the preview shows the claim's real shape instead of whichever
-        // overlapping marker the client happened to draw.
         Set<IntVector> corners = new LinkedHashSet<>();
         Set<IntVector> sides = new LinkedHashSet<>();
+        plan3DMarkers(area, GriefPrevention.getWorldMinY(world), GriefPrevention.getWorldMaxY(world), corners, sides);
+
+        for (IntVector sideVector : sides) {
+            addDisplayed3D(displayZone, sideVector, addSide);
+        }
+        for (IntVector cornerVector : corners) {
+            addDisplayed3D(displayZone, cornerVector, addCorner);
+        }
+    }
+
+    /**
+     * Plan the blocks that mark a 3D area: its eight corners, and next to each corner a short marker along every
+     * axis the area is long enough on.
+     *
+     * <p>Very small claims put several markers on the same block: a one-block-wide ring collapses into a column,
+     * a one-layer claim has the same top and bottom ring, and the rings of a two-layer claim touch. Every block
+     * is planned once with corners winning, so the preview shows the claim's real shape instead of whichever
+     * overlapping marker the client happened to draw.
+     */
+    static void plan3DMarkers(
+        @NotNull BoundingBox area,
+        int worldMinY,
+        int worldMaxY,
+        @NotNull Set<IntVector> corners,
+        @NotNull Set<IntVector> sides
+    ) {
+        int minY = area.getMinY();
+        int maxY = area.getMaxY();
 
         // We only render at the top and bottom Y boundaries for 3D subdivisions.
-        int[] yLevels = claimMinY == claimMaxY ? new int[] { claimMinY } : new int[] { claimMinY, claimMaxY };
+        int[] yLevels = minY == maxY ? new int[] { minY } : new int[] { minY, maxY };
         for (int y : yLevels) {
-            if (y < GriefPrevention.getWorldMinY(world) || y > GriefPrevention.getWorldMaxY(world)) continue;
+            if (y < worldMinY || y > worldMaxY) continue;
 
             // Short directional side markers next to corners only (no full ring)
             if (area.getLength() > 2) {
@@ -316,17 +340,20 @@ public class FakeBlockVisualization extends BlockBoundaryVisualization {
             corners.add(new IntVector(area.getMaxX(), y, area.getMaxZ()));
             corners.add(new IntVector(area.getMinX(), y, area.getMinZ()));
             corners.add(new IntVector(area.getMaxX(), y, area.getMinZ()));
+
+            // One block above the bottom corners and one below the top corners, only when there is a gap between
+            // the two rings to put it in.
+            if (maxY - minY >= 2) {
+                int verticalY = y == minY ? y + 1 : y - 1;
+                sides.add(new IntVector(area.getMinX(), verticalY, area.getMaxZ()));
+                sides.add(new IntVector(area.getMaxX(), verticalY, area.getMaxZ()));
+                sides.add(new IntVector(area.getMinX(), verticalY, area.getMinZ()));
+                sides.add(new IntVector(area.getMaxX(), verticalY, area.getMinZ()));
+            }
         }
 
         // Apply corners over sides so corner markers take precedence when markers overlap
         sides.removeAll(corners);
-
-        for (IntVector sideVector : sides) {
-            addDisplayed3D(displayZone, sideVector, addSide);
-        }
-        for (IntVector cornerVector : corners) {
-            addDisplayed3D(displayZone, cornerVector, addCorner);
-        }
     }
 
     /**
