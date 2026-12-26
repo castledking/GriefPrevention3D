@@ -272,6 +272,26 @@ public final class BetaFixture extends JavaPlugin implements Listener
                 player.removeAttachment(trustDeny);
                 trustDeny = null;
                 break;
+            case "distant":
+                for (int x = 106; x <= 136; x++)
+                    for (int z = 97; z <= 103; z++)
+                    {
+                        world.getBlockAt(x, 99, z).setTypeId(1);
+                        for (int y = 100; y <= 103; y++) world.getBlockAt(x, y, z).setTypeId(0);
+                    }
+                world.getBlockAt(131, 101, 100).setTypeId(1);
+                player.teleport(new Location(world, 132.5, 100, 100.5));
+                break;
+            case "look":
+                // Face east from inside the original claim, then from the gap between claims.
+                player.teleport(new Location(world, Double.parseDouble(args[1]), 100, 100.5, -90, 0));
+                break;
+            case "obstruct":
+                world.getBlockAt(118, 101, 100).setTypeId(1);
+                break;
+            case "sky":
+                player.teleport(new Location(world, 100.5, 100, 100.5, 0, -90));
+                break;
             case "terrain":
                 terrain(world, true);
                 getServer().getScheduler().scheduleSyncDelayedTask(this, () -> player.sendMessage("ready=terrain"), 5);

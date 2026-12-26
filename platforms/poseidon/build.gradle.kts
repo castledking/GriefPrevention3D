@@ -23,8 +23,9 @@ val legacyPayload by configurations.creating {
 }
 
 dependencies {
-    implementation(project(":legacy-common"))
     legacyPayload(project(path = ":legacy-common", configuration = "shadowRuntimeElements"))
+    // Compile and test with the same relocated SnakeYAML as the plugin. Beta Bukkit ships its own 1.x.
+    implementation(files(legacyPayload))
     compileOnly(poseidon) { isTransitive = false }
     testImplementation(poseidon) { isTransitive = false }
     testImplementation("org.junit.jupiter:junit-jupiter:5.12.1")
@@ -42,6 +43,11 @@ tasks.withType<JavaCompile>().configureEach {
 tasks.processResources {
     inputs.property("version", project.version.toString())
     filesMatching("plugin.yml") { expand("version" to project.version.toString()) }
+    val languages = rootProject.fileTree("src/main/resources") { include("messages_*.yml") }
+    from(languages) { into("Lang") }
+    filesMatching("gp3d-locales.txt") {
+        expand("locales" to languages.files.map { it.name }.sorted().joinToString("\n"))
+    }
 }
 tasks.jar {
     archiveFileName.set("GriefPrevention3D-Poseidon-b1.7.3.jar")

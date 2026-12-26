@@ -2,6 +2,7 @@ package com.griefprevention.poseidon;
 
 import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.legacy.LegacyClaims;
+import com.griefprevention.messages.MessageKey;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -118,7 +119,10 @@ final class BetaProtection implements Listener
     {
         plugin.getServer().getPluginManager().registerEvent(type, this, (listener, raw) -> {
             T event = eventClass.cast(raw);
-            if (event.isCancelled()) return;
+            // Bukkit can mark an air click cancelled solely because no block was hit.
+            if (event.isCancelled() && !(event instanceof PlayerInteractEvent
+                    && ((PlayerInteractEvent) event).getAction() == Action.RIGHT_CLICK_AIR
+                    && ((PlayerInteractEvent) event).useItemInHand() != Event.Result.DENY)) return;
             try
             {
                 if (!allow.test(event)) event.setCancelled(true);
@@ -143,7 +147,9 @@ final class BetaProtection implements Listener
 
     private boolean build(Player player, Block b)
     {
-        return claims.canBuild(plugin.actor(player), world(b), b.getX(), b.getY(), b.getZ());
+        if (claims.canBuild(plugin.actor(player), world(b), b.getX(), b.getY(), b.getZ())) return true;
+        if (player != null) plugin.denied(player, b.getLocation(), MessageKey.NO_BUILD_PERMISSION);
+        return false;
     }
 
     private boolean build(UUID actor, Location at)
@@ -156,9 +162,18 @@ final class BetaProtection implements Listener
         return claims.canUse(actor, at.getWorld().getName(), at.getBlockX(), at.getBlockY(), at.getBlockZ());
     }
 
-    private boolean access(UUID actor, Block b)
+    private boolean access(Player player, Block b)
     {
-        return claims.canAccess(actor, world(b), b.getX(), b.getY(), b.getZ());
+        if (claims.canAccess(plugin.actor(player), world(b), b.getX(), b.getY(), b.getZ())) return true;
+        plugin.denied(player, b.getLocation(), MessageKey.NO_ACCESS_PERMISSION);
+        return false;
+    }
+
+    private boolean container(Player player, Block block)
+    {
+        if (use(plugin.actor(player), block.getLocation())) return true;
+        plugin.denied(player, block.getLocation(), MessageKey.NO_CONTAINERS_PERMISSION);
+        return false;
     }
 
     private boolean edit(Player player, Block b)
@@ -198,36 +213,33 @@ final class BetaProtection implements Listener
     private boolean interact(PlayerInteractEvent event)
     {
         Block b = event.getClickedBlock();
-        if (b == null) return true;
         Player player = event.getPlayer();
-        if (event.getAction() == Action.RIGHT_CLICK_BLOCK && event.getItem() != null && event.getItem().getTypeId() == 280)
-        {
-            plugin.execute(player, b.getLocation(), new String[]{"show"});
-            return false;
-        }
+        if ((event.getAction() == Action.RIGHT_CLICK_BLOCK || event.getAction() == Action.RIGHT_CLICK_AIR)
+                && event.getItem() != null && plugin.investigate(player,
+                b == null ? null : b.getLocation(), event.getItem().getTypeId())) return false;
+        if (b == null) return true;
         if (event.getAction() == Action.LEFT_CLICK_BLOCK)
         {
             // Beta opens doors and punches out fire before it calls BlockBreakEvent.
             Block adjacent = b.getRelative(event.getBlockFace());
             if (adjacent.getTypeId() == 51 && !build(player, adjacent)) return false;
         }
-        UUID actor = plugin.actor(player);
         switch (b.getTypeId())
         {
             case 54: // Check both halves even when the clicked half is in wilderness.
-                return use(actor, b.getLocation()) && checkChest(b, other -> use(actor, other.getLocation()));
+                return container(player, b) && checkChest(b, other -> container(player, other));
             case 23: case 61: case 62: case 84: case 92: // dispenser, furnaces, jukebox, cake
-                return use(actor, b.getLocation());
+                return container(player, b);
             case 26:
                 // Nether beds explode without a prime event. The center can be two blocks
                 // beyond the clicked half, and the blast has strength five.
                 if (event.getAction() == Action.RIGHT_CLICK_BLOCK && b.getWorld().getEnvironment() != World.Environment.NORMAL
                         && nearClaim(b.getLocation(), 5, 2)) return false;
-                return access(actor, b) && access(actor, partner(b));
+                return access(player, b) && access(player, partner(b));
             case 64: case 71: // doors
-                return access(actor, b) && access(actor, partner(b));
+                return access(player, b) && access(player, partner(b));
             case 69: case 70: case 72: case 77: case 96: // lever, plates, button, trapdoor
-                return access(actor, b);
+                return access(player, b);
             default:
                 // Includes trampling soil, tuning note blocks and changing repeater delay.
                 return build(player, b);

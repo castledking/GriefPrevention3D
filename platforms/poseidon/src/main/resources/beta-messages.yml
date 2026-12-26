@@ -1,0 +1,5 @@
+# Copy individual keys from Lang/messages_en.yml under Messages below.
+# Set GriefPrevention.Locale in config.yml to select another file in Lang.
+# Missing keys use that language first, then English. Use & or $ for colors.
+Messages:
+  # BlockClaimed: '&bThis block belongs to {0}.'

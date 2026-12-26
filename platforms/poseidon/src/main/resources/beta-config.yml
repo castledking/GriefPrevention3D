@@ -1,0 +1,14 @@
+GriefPrevention:
+  # Choose a language from Lang/messages_XX.yml. Use messages.yml for individual overrides.
+  Locale: en
+  VisualizationTicks: 200  # 1 to 12000 ticks at 20 ticks per second
+  Claims:
+    InitialBlocks: 100
+    BlocksAccruedPerHour: 100
+    MaxAccruedBlocks: 80000
+    MaximumNumberOfClaimsPerPlayer: 0
+    # Beta Bukkit material name or numeric ID (STICK is 280).
+    InvestigationTool: STICK
+    # Distance and radius each accept 1 to 512 blocks.
+    InvestigationDistance: 100
+    NearbyRadius: 150

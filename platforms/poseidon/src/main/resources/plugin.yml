@@ -174,3 +174,7 @@ permissions:
     default: op
   griefprevention.claimslistother:
     default: op
+  griefprevention.visualizenearbyclaims:
+    default: true
+  griefprevention.seeclaimsize:
+    default: op

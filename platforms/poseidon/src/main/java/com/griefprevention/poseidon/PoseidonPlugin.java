@@ -2,11 +2,9 @@ package com.griefprevention.poseidon;
 
 import com.griefprevention.legacy.LegacyClaims;
 import com.griefprevention.legacy.LegacyCommands;
-import com.griefprevention.legacy.LegacyMarker;
-import com.griefprevention.protection.BlockPoint;
+import com.griefprevention.messages.MessageKey;
 import org.bukkit.Location;
 import org.bukkit.World;
-import org.bukkit.block.Block;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -21,7 +19,6 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.logging.Level;
@@ -29,7 +26,8 @@ import java.util.logging.Level;
 public final class PoseidonPlugin extends JavaPlugin implements Listener
 {
     private final Map<Player, UUID> players = new IdentityHashMap<>();
-    private final Map<Player, Runnable> previews = new IdentityHashMap<>();
+    private BetaInspection inspection;
+    private BetaSettings settings;
     private BetaIdentity identity;
     private LegacyClaims claims;
     private BetaWindows windows;
@@ -47,7 +45,10 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
         {
             Path folder = getDataFolder().toPath();
             identity = BetaIdentity.load(folder, getServer().getOnlineMode());
-            claims = new LegacyClaims(folder.resolve("data"), 0, 127);
+            Path data = folder.resolve("data");
+            settings = BetaSettings.load(data);
+            claims = new LegacyClaims(data, 0, 127, new BetaMessages(settings));
+            inspection = new BetaInspection(this, claims, settings);
             windows = new BetaWindows(claims);
             new BetaProtection(this, claims).register();
 
@@ -81,8 +82,7 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
     {
         ready = false;
         getServer().getScheduler().cancelTasks(this);
-        for (Runnable restore : previews.values()) restore.run();
-        previews.clear();
+        if (inspection != null) inspection.close();
         for (UUID id : players.values()) claims.quit(id);
         players.clear();
     }
@@ -94,6 +94,7 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
             UUID id = identity.resolve(player);
             players.values().removeIf(id::equals);
             players.put(player, id);
+            inspection.remember(id, player.getName());
             claims.join(id, player.getName(),
                     () -> id.equals(actor(player)) && player.hasPermission("griefprevention.ignoreclaims"),
                     () -> id.equals(actor(player)) && player.hasPermission("griefprevention.adminclaims"));
@@ -108,7 +109,7 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
 
     private void quit(Player player)
     {
-        previews.remove(player);
+        inspection.quit(player);
         UUID id = players.remove(player);
         if (id != null) claims.quit(id);
     }
@@ -130,7 +131,12 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
         Location at = player.getLocation();
         String[] action = LegacyCommands.parse(command.getName(), args, at.getYaw(), at.getPitch());
         if (action == null) return false;
-        execute(player, at, action);
+        if (ready && actor(player) != null && player.hasPermission("griefprevention.claims"))
+        {
+            if (action.length == 1 && "show".equals(action[0])) inspection.inspect(player, at, false);
+            else execute(player, at, action);
+        }
+        else denyCommand(player);
         return true;
     }
 
@@ -164,70 +170,64 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
         }
     }
 
-    void execute(Player player, Location at, String[] args)
+    private void denyCommand(Player player)
+    {
+        if (settings != null) send(player, "§c" + settings.message("NoPermissionForCommand", "You don't have permission to do that."));
+    }
+
+    boolean investigate(Player player, Location target, int type)
+    {
+        if (settings.toolId != type) return false;
+        if (actor(player) != null && player.hasPermission("griefprevention.claims"))
+            inspection.inspect(player, target, player.isSneaking() && player.hasPermission("griefprevention.visualizenearbyclaims"));
+        else denyCommand(player);
+        return true;
+    }
+
+    void denied(Player player, Location at, MessageKey reason)
+    {
+        if (actor(player) != null) inspection.denied(player, at, reason);
+    }
+
+    private void execute(Player player, Location at, String[] args)
     {
         UUID id = actor(player);
-        if (!ready || id == null || !player.hasPermission("griefprevention.claims")) return;
         String staffPermission = LegacyCommands.staffPermission(args);
         String required = staffPermission == null ? permission(args) : staffPermission;
         if (!player.hasPermission("griefprevention." + required))
         {
-            send(player, "You lack permission to use this command.");
+            denyCommand(player);
             return;
         }
         World world = at.getWorld();
-        Map<BlockPoint, LegacyMarker> points = new LinkedHashMap<>();
         // Standalone staff commands may be delegated individually. Only adminclaims
         // grants administrative ownership during ordinary claim and trust edits.
         boolean authorized = staffPermission != null || player.hasPermission("griefprevention.adminclaims");
-        boolean success = claims.commandWithMarkers(id, authorized,
+        boolean success = claims.command(id, authorized,
                 world.getName(), at.getBlockX(), at.getBlockY(), at.getBlockZ(), args,
-                message -> send(player, message), points::put, (x, y, z) -> solid(world, x, y, z));
+                message -> send(player, message), ignored -> {});
         // A previously accessible inventory can become protected on creation,
         // subdivision, resize or a change in trust. Close it before the next client click.
         if (success && LegacyCommands.changesAccess(args)) players.forEach(windows::recheck);
-        if (args.length > 0 && "show".equalsIgnoreCase(args[0])) show(player, world, points);
     }
 
-    private static boolean solid(World world, int x, int y, int z)
+    static void send(Player player, String message)
     {
-        if (y < 0 || y > 127 || !world.isChunkLoaded(x >> 4, z >> 4)) return false;
-        // Beta's Bukkit Material lacks isSolid. Use the same server block table as the world.
-        int type = world.getBlockTypeIdAt(x, y, z);
-        net.minecraft.server.Block[] blocks = net.minecraft.server.Block.byId;
-        if (type <= 0 || type >= blocks.length || blocks[type] == null) return false;
-        net.minecraft.server.Material material = blocks[type].material;
-        return material.isSolid() || material.isLiquid();
-    }
-
-    private static void send(Player player, String message)
-    {
-        // The Beta client rejects chat packets longer than 119 UTF-16 code units.
-        for (int from = 0; from < message.length(); from += 119)
-            player.sendMessage(message.substring(from, Math.min(message.length(), from + 119)));
-    }
-
-    private void show(Player player, World world, Map<BlockPoint, LegacyMarker> points)
-    {
-        Runnable previous = previews.remove(player);
-        if (previous != null) previous.run();
-        points.keySet().removeIf(point -> point.y() < 0 || point.y() > 127
-                || !world.isChunkLoaded(point.x() >> 4, point.z() >> 4));
-        if (points.isEmpty()) return;
-        points.forEach((point, marker) -> player.sendBlockChange(
-                new Location(world, point.x(), point.y(), point.z()), marker.blockId(41), (byte) 0));
-        Runnable restore = () -> {
-            if (player.getWorld() != world) return;
-            for (BlockPoint point : points.keySet())
+        // Leave room for a carried color code. Never split a code or a UTF-16 pair.
+        for (String line : BetaSettings.color(message).split("\\r?\\n"))
+        {
+            String color = "";
+            for (int start = 0; start < line.length();)
             {
-                if (!world.isChunkLoaded(point.x() >> 4, point.z() >> 4)) continue;
-                Block block = world.getBlockAt(point.x(), point.y(), point.z());
-                player.sendBlockChange(block.getLocation(), block.getTypeId(), block.getData());
+                int end = Math.min(start + 119 - color.length(), line.length());
+                char last = line.charAt(end - 1);
+                if (end < line.length() && (last == '§' || Character.isHighSurrogate(last))) end--;
+                String part = color + line.substring(start, end);
+                player.sendMessage(part);
+                int code = part.lastIndexOf('§');
+                if (code >= 0 && code + 1 < part.length()) color = part.substring(code, code + 2);
+                start = end;
             }
-        };
-        previews.put(player, restore);
-        getServer().getScheduler().scheduleSyncDelayedTask(this, () -> {
-            if (previews.remove(player, restore)) restore.run();
-        }, 200L);
+        }
     }
 }

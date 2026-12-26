@@ -10,6 +10,7 @@ import net.minecraft.server.Packet7UseEntity;
 import net.minecraft.server.Packet13PlayerLookMove;
 import net.minecraft.server.Packet14BlockDig;
 import net.minecraft.server.Packet15Place;
+import net.minecraft.server.Packet19EntityAction;
 import net.minecraft.server.Packet21PickupSpawn;
 import net.minecraft.server.Packet22Collect;
 import net.minecraft.server.Packet53BlockChange;
@@ -46,6 +47,7 @@ public final class BetaSmoke implements Closeable
     private final Socket socket;
     private final DataInputStream input;
     private final DataOutputStream output;
+    private final List<String> received = new ArrayList<>();
     private int windows;
     private int slots;
     private int windowId, closedId;
@@ -114,6 +116,21 @@ public final class BetaSmoke implements Closeable
         Path identity = run.resolve("plugins/GriefPrevention3D-Beta/identity.properties");
         for (int pass = 0; pass < 3; pass++)
         {
+            if (pass == 1)
+            {
+                // Change only the disposable server. Real claim and account data must survive.
+                Path data = identity.resolveSibling("data");
+                Path config = data.resolve("config.yml");
+                String updated = read(config).replace("Locale: en", "Locale: smoke")
+                        .replace("InvestigationTool: STICK", "InvestigationTool: 352");
+                Files.write(config, updated.getBytes(StandardCharsets.UTF_8));
+                Files.write(data.resolve("Lang/messages_smoke.yml"), ("Messages:\n"
+                        + "  BlockNotClaimed: Wilderness from locale.\n"
+                        + "  BlockClaimed: Wrong translation.\n").getBytes(StandardCharsets.UTF_8));
+                Files.write(data.resolve("messages.yml"), "Messages:\n  BlockClaimed: '&6Owner {0}'\n"
+                        .getBytes(StandardCharsets.UTF_8));
+                if (Files.exists(data.resolve("alias.yml"))) throw new AssertionError("Unexpected alias.yml");
+            }
             // The final startup deliberately requests authenticated profiles on an offline host.
             if (pass == 2)
                 Files.write(identity, "mode=authenticated-uuid\n".getBytes(StandardCharsets.UTF_8));
@@ -225,31 +242,31 @@ public final class BetaSmoke implements Closeable
 
     private static void staff(Process process, BetaSmoke owner, BetaSmoke guest) throws IOException
     {
-        guest.command("/claim list LandOwner", "You lack permission");
+        guest.command("/claim list LandOwner", "§cYou don't have permission to do that.");
         guest.send(new Packet3Chat("/deleteclaim"));
         guest.send(new Packet3Chat("/ic"));
         guest.send(new Packet3Chat("/acb LandOwner 200"));
         guest.build("100 100 100", false);
-        owner.command("/claim blocks", "Remaining claim blocks: 19");
+        owner.command("/claim blocks", "§eYou may claim up to 19");
         owner.role(process, "staff");
         guest.command("/aclaim help", "/aclaim create");
         guest.command("/claimslist LandOwner", "(96, 96) 81");
         guest.command("/gpfixture denystaff", "ready=denystaff");
-        guest.command("/aclaim delete", "You lack permission");
-        guest.command("/aclaim blocks bonus LandOwner 200", "You lack permission");
+        guest.command("/aclaim delete", "§cYou don't have permission to do that.");
+        guest.command("/aclaim blocks bonus LandOwner 200", "§cYou don't have permission to do that.");
         guest.command("/gpfixture allowstaff", "ready=allowstaff");
-        guest.command("/acb LandOwner 7", "Bonus claim blocks for LandOwner: 7");
-        guest.command("/aclaim blocks accrued LandOwner 120", "Accrued claim blocks for LandOwner: 120");
-        owner.command("/claim blocks", "Remaining claim blocks: 46");
+        guest.command("/acb LandOwner 7", "§aAdjusted LandOwner's bonus claim blocks by 7.");
+        guest.command("/aclaim blocks accrued LandOwner 120", "§aUpdated accrued claim blocks.");
+        owner.command("/claim blocks", "§eYou may claim up to 46");
 
         guest.build("100 100 100", false);
-        guest.command("/ic", "Ignoring claims enabled");
+        guest.command("/ic", "§aNow ignoring claims.");
         guest.build("100 100 100", true);
-        guest.command("/claim resize 1", "You lack permission");
-        guest.command("/trust GuestTest", "You lack permission");
-        guest.command("/aclaim ignore", "Ignoring claims disabled");
+        guest.command("/claim resize 1", "§cYou don't have permission to do that.");
+        guest.command("/trust GuestTest", "§cYou don't have permission to do that.");
+        guest.command("/aclaim ignore", "§aNow respecting claims.");
         guest.chest(102, 100, 0);
-        guest.command("/ignoreclaims", "Ignoring claims enabled");
+        guest.command("/ignoreclaims", "§aNow ignoring claims.");
         guest.command("/gpfixture seedblock 54", "ready=seedblock");
         guest.openWindow(102, 100, 27);
         owner.role(process, "ordinary");
@@ -258,19 +275,19 @@ public final class BetaSmoke implements Closeable
         guest.build("100 100 100", false);
         owner.role(process, "staff");
         guest.chest(102, 100, 0);
-        guest.command("/makeadmin", "Updated claim #");
-        guest.command("/aclaim list", "Administrative claims");
+        guest.command("/makeadmin", "§aClaim converted to an administrative claim.");
+        guest.command("/aclaim list", "§eClaims:");
         owner.build("100 100 100", false);
         guest.build("100 100 100", true);
-        guest.command("/aclaim makebasic", "Updated claim #");
+        guest.command("/aclaim makebasic", "§aAdministrative claim converted");
         guest.command("/transferclaim LandOwner", "Repeat /transferclaim");
-        guest.command("/aclaim transfer LandOwner confirm", "Updated claim #");
+        guest.command("/aclaim transfer LandOwner confirm", "§aClaim transferred.");
         guest.build("100 100 100", false);
         owner.build("100 100 100", true);
-        guest.command("/deleteclaim", "Deleted claim #");
-        guest.command("/ac", "Administrative claim mode enabled");
-        guest.command("/claim create 4", "Created claim #");
-        guest.command("/bc", "Basic claim mode enabled");
+        guest.command("/deleteclaim", "§aClaim deleted.");
+        guest.command("/ac", "§aAdministrative claims mode active.");
+        guest.command("/claim create 4", "§aClaim created!");
+        guest.command("/bc", "§aReturned to basic claim creation mode.");
         guest.command("/adminclaimslist", "(96, 96) 81");
         guest.openWindow(102, 100, 27);
         owner.role(process, "ordinary");
@@ -279,24 +296,28 @@ public final class BetaSmoke implements Closeable
         guest.build("100 100 100", false);
         owner.role(process, "staff");
         guest.command("/gpfixture emptyblock", "ready=emptyblock");
-        guest.command("/aclaim delete", "Deleted claim #");
+        guest.command("/aclaim delete", "§aClaim deleted.");
         owner.role(process, "ordinary");
-        owner.command("/claim create 4", "Created claim #");
+        owner.command("/claim create 4", "§aClaim created!");
     }
 
     private static void first(Process process, BetaSmoke owner, BetaSmoke guest) throws IOException
     {
         owner.command("/gpfixture commands", "ready=commands");
         owner.command("/claim help", "/claim create");
-        owner.command("/claim blocks", "Remaining claim blocks");
-        owner.command("/claim create 4", "Created claim #");
-        owner.command("/claimslist", "Remaining claim blocks");
+        owner.command("/claim blocks", "§eYou may claim up to");
+        owner.command("/claim create 4", "§aClaim created!");
+        // Poseidon V2 moves the leading space before the color code.
+        owner.command("/claimslist", "19 blocks left to spend");
+        if (owner.received.stream().noneMatch(line -> line.replace(" ", "").contains("§e=19blockslefttospend")))
+            throw new AssertionError("Missing yellow claim balance");
         staff(process, owner, guest);
         owner.terrainPreview(guest);
+        owner.investigation(guest);
         owner.build("100 100 100", true);
         guest.build("104 100 100", false);
         guest.build("105 100 100", true);
-        owner.command("/claimpvp", "Updated claim #");
+        owner.command("/claimpvp", "§aPvP disabled");
         guest.command("/gpfixture events", "ready=events");
         guest.command("/gpfixture spread", "ready=spread");
         guest.fight(owner, 104); // victim inside, attacker outside
@@ -315,33 +336,100 @@ public final class BetaSmoke implements Closeable
         owner.torch(true);
         guest.dig(false);
         owner.dig(true);
-        owner.command("/accesstrust GuestTest", "Updated claim #");
+        owner.command("/accesstrust GuestTest", "§aGranted GuestTest permission to use buttons and levers");
         guest.chest(102, 100, 0);
         owner.command("/gpfixture denyct", "ready=denyct");
         // Bukkit builds use different messages for a denied shortcut. Check the actual chest.
         owner.send(new Packet3Chat("/ct GuestTest"));
         owner.command("/gpfixture sync", "ready=sync");
         guest.chest(102, 100, 0);
-        owner.command("/claim trust GuestTest container", "You lack permission");
+        owner.command("/claim trust GuestTest container", "§cYou don't have permission to do that.");
         guest.chest(102, 100, 0);
         owner.command("/gpfixture allowct", "ready=allowct");
-        owner.command("/containertrust GuestTest", "Updated claim #");
-        owner.command("/trustlist", "container - GuestTest");
+        owner.command("/containertrust GuestTest", "§aGranted GuestTest permission to access containers");
+        owner.command("/trustlist", "§acontainer - GuestTest");
         guest.chest(102, 100, 27);
         guest.build("100 100 100", false);
-        owner.command("/trust GuestTest", "Updated claim #");
+        owner.command("/trust GuestTest", "§aGranted GuestTest permission to build");
         guest.torch(true);
         guest.dig(true);
-        owner.command("/claim resize 3", "Updated claim #");
+        owner.command("/claim resize 3", "§aClaim resized.");
         owner.hold(280);
         owner.click(102, 100, 100);
         owner.waitFor(packet -> packet instanceof Packet53BlockChange && ((Packet53BlockChange) packet).material == 89
                 && ((Packet53BlockChange) packet).a == 97 && ((Packet53BlockChange) packet).b == 99
                 && ((Packet53BlockChange) packet).c == 97, "resized glowstone corner");
-        owner.command("/claim show", "Claim #");
+        owner.command("/claim show", "§bThat block has been claimed by LandOwner.");
         owner.waitFor(packet -> packet instanceof Packet53BlockChange && ((Packet53BlockChange) packet).material == 1
                 && ((Packet53BlockChange) packet).a == 97 && ((Packet53BlockChange) packet).b == 99
                 && ((Packet53BlockChange) packet).c == 97, "marker restored");
+    }
+
+    private void sneak(boolean enabled) throws IOException
+    {
+        Packet19EntityAction action = new Packet19EntityAction();
+        action.a = entityId;
+        action.animation = enabled ? 1 : 2;
+        send(action);
+    }
+
+    private void airClick() throws IOException
+    {
+        Packet15Place click = new Packet15Place();
+        click.a = click.b = click.c = -1;
+        click.face = 255;
+        click.itemstack = new net.minecraft.server.ItemStack(280, 1, 0);
+        send(click);
+    }
+
+    private static List<String> square(int center, int radius)
+    {
+        List<String> result = new ArrayList<>();
+        for (int x = -radius; x <= radius; x++)
+            for (int z = -radius; z <= radius; z++)
+            {
+                int inset = 2 * radius - Math.abs(x) - Math.abs(z);
+                if (inset <= 1) result.add((center + x) + ",99," + (100 + z) + "=" + (inset == 0 ? "89" : "41") + ":0");
+            }
+        return result;
+    }
+
+    private void checkInspection(String chat, List<String> expected, BetaSmoke observer) throws IOException
+    {
+        verifyMarkers(chat, expected, observer);
+        if (!received.contains(chat)) throw new AssertionError("Expected " + chat + ", received " + received);
+        received.clear();
+    }
+
+    private void investigation(BetaSmoke guest) throws IOException
+    {
+        guest.command("/gpfixture distant", "ready=distant");
+        guest.command("/claim create 2", "§aClaim created!");
+        command("/gpfixture look 100.5", "ready=look");
+        hold(280);
+        received.clear();
+        airClick();
+        checkInspection("§bThat block has been claimed by GuestTest.", square(132, 2), guest);
+        command("/gpfixture obstruct", "ready=obstruct");
+        airClick();
+        checkInspection("§bNo one has claimed this block.", Collections.emptyList(), guest);
+        command("/gpfixture look 114.5", "ready=look");
+        sneak(true);
+        List<String> all = square(100, 4);
+        all.addAll(square(132, 2));
+        airClick();
+        checkInspection("§bFound 2 land claims.", all, guest);
+        click(114, 99, 100);
+        checkInspection("§bFound 2 land claims.", all, guest);
+        sneak(false);
+        command("/gpfixture sky", "ready=sky");
+        command("/gpfixture sync", "ready=sync");
+        airClick();
+        checkInspection("§cThat's too far away.", Collections.emptyList(), guest);
+        hold(0);
+        guest.command("/abandonclaim", "§aClaim abandoned.");
+        guest.command("/gpfixture prepare", "ready=prepare");
+        command("/gpfixture prepare", "ready=prepare");
     }
 
     private void terrainPreview(BetaSmoke guest) throws IOException
@@ -432,9 +520,9 @@ public final class BetaSmoke implements Closeable
 
     private static void restart(BetaSmoke owner, BetaSmoke guest) throws IOException
     {
-        owner.command("/claim blocks", "Remaining claim blocks: 78");
+        owner.command("/claim blocks", "§eYou may claim up to 78");
         guest.build("100 100 100", true);
-        owner.command("/untrust GuestTest", "Updated claim #");
+        owner.command("/untrust GuestTest", "§aRevoked GuestTest");
         guest.build("103 100 100", false);
         guest.build("104 100 100", true);
         // After the resize, x=103 belongs to the owner while x=104 is wilderness.
@@ -444,21 +532,21 @@ public final class BetaSmoke implements Closeable
         owner.placeChest(104, "54,54 held=empty");
         guest.chest(104, 98, 0);
         owner.chest(104, 98, 54);
-        owner.command("/claim trust GuestTest container", "Updated claim #");
+        owner.command("/claim trust GuestTest container", "§aGranted GuestTest permission");
         guest.command("/gpfixture seedwindow", "ready=seedwindow");
         guest.openWindow(104, 98, 54);
         // A change that retains access must leave the same window usable.
-        owner.command("/claim trust GuestTest build", "Updated claim #");
+        owner.command("/claim trust GuestTest build", "§aGranted GuestTest permission");
         guest.slot(0, 3, true);
         guest.slot(54, 0, true);
         owner.checkResult("window", "diamonds=", "0,5 player=3 cursor=0");
-        owner.command("/claim untrust GuestTest", "Updated claim #");
+        owner.command("/claim untrust GuestTest", "§aRevoked GuestTest");
         guest.verifyClosed(27, 5, "window", "0,5 player=3 cursor=0");
         guest.chest(104, 98, 0);
         guest.overflow(owner, 64, 0); // Full inventory, entire cursor drops.
         guest.overflow(owner, 63, 3); // One diamond still fits, two drop.
         guest.storageCart(owner);
-        owner.command("/abandonclaim", "Updated claim #");
+        owner.command("/abandonclaim", "§aClaim abandoned.");
         guest.build("100 100 100", true);
         // Open in wilderness. Put three diamonds on the cursor, then claim just
         // one half of the inventory and retry a transfer through the old window.
@@ -466,7 +554,7 @@ public final class BetaSmoke implements Closeable
         guest.openWindow(104, 98, 54);
         guest.slot(0, 3, true);
         owner.checkResult("window", "diamonds=", "0,5 player=0 cursor=3");
-        owner.command("/claim 3d 3 4", "Created claim #");
+        owner.command("/claim 3d 3 4", "§aClaim created!");
         guest.verifyClosed(27, 5, "window", "0,5 player=3 cursor=0");
         List<String> volume = new ArrayList<>();
         for (int x = 97; x <= 103; x++)
@@ -486,30 +574,30 @@ public final class BetaSmoke implements Closeable
         guest.build("100 100 100", false);
         guest.build("100 103 100", false);
         guest.build("100 104 100", true);
-        owner.command("/claim extend east 1", "Updated claim #");
+        owner.command("/claim extend east 1", "§aClaim resized.");
         guest.build("104 100 100", false);
-        owner.command("/claim sub 2 2", "Created claim #");
-        owner.command("/restrictsubclaim", "Updated claim #");
-        owner.command("/claim restrictsubclaim", "Updated claim #");
-        owner.command("/claim trust GuestTest build", "Updated claim #");
+        owner.command("/claim sub 2 2", "§aSubdivision created!");
+        owner.command("/restrictsubclaim", "§aThis subclaim");
+        owner.command("/claim restrictsubclaim", "§aThis subclaim");
+        owner.command("/claim trust GuestTest build", "§aGranted GuestTest permission");
         guest.build("100 101 100", true);
         guest.build("100 102 100", false);
-        owner.command("/claim sub 1 1", "Created claim #");
+        owner.command("/claim sub 1 1", "§aSubdivision created!");
         guest.build("100 100 100", false);
         guest.build("100 101 100", true);
-        owner.command("/claim abandon", "Updated claim #");
-        owner.command("/claim abandon", "Updated claim #");
-        owner.command("/claim abandon", "Updated claim #");
+        owner.command("/claim abandon", "§aClaim abandoned.");
+        owner.command("/claim abandon", "§aClaim abandoned.");
+        owner.command("/claim abandon", "§aClaim abandoned.");
         // Reverse the double chest. A notch leaves x=103 in wilderness but
         // claims x=104, so the second backing inventory must also be checked.
         guest.command("/gpfixture seedwindow", "ready=seedwindow");
         guest.openWindow(103, 98, 54);
-        owner.command("/claim shape 98,97 101,97 101,100 104,100 104,97 106,97 106,102 98,102", "Created claim #");
+        owner.command("/claim shape 98,97 101,97 101,100 104,100 104,97 106,97 106,102 98,102", "§aClaim created!");
         guest.verifyClosed(0, 3, "window", "3,5 player=0 cursor=0");
         guest.build("103 100 99", true);
         guest.build("104 100 99", false);
-        owner.command("/claim abandon", "Updated claim #");
-        owner.command("/claim shape 98,98 104,98 104,101 101,101 101,104 98,104", "Created claim #");
+        owner.command("/claim abandon", "§aClaim abandoned.");
+        owner.command("/claim shape 98,98 104,98 104,101 101,101 101,104 98,104", "§aClaim created!");
         owner.command("/gpfixture prepare", "ready=prepare");
         List<String> outline = flatMarkers(
                 new int[][]{{98,98}, {104,98}, {104,101}, {101,101}, {101,104}, {98,104}},
@@ -517,24 +605,29 @@ public final class BetaSmoke implements Closeable
                         {101,102}, {101,103}, {100,104}, {99,104}, {98,103}, {98,99}});
         owner.send(new Packet3Chat("/claim show"));
         owner.verifyMarkers("L shape", outline, guest);
-        owner.hold(280);
+        owner.hold(352); // The restart selected a bone as the investigation tool.
+        owner.received.clear();
         owner.click(102, 100, 100);
-        owner.verifyMarkers("L shape stick", outline, guest);
+        owner.verifyMarkers("L shape custom tool", outline, guest);
+        if (owner.received.stream().noneMatch(line -> line.endsWith("§6Owner LandOwner")))
+            throw new AssertionError("Missing messages.yml override " + owner.received);
+        owner.click(103, 99, 103);
+        owner.checkInspection("§bWilderness from locale.", Collections.emptyList(), guest);
         owner.hold(0);
         guest.build("99 100 103", false);
         guest.build("103 100 99", false);
         guest.build("103 100 103", true);
         // The one-block east edge has only corners. On the two-block south
         // edge the two inward steps meet at (99,104), which must appear once.
-        owner.command("/claim abandon", "Updated claim #");
-        owner.command("/claim shape 98,98 104,98 104,99 100,99 100,104 98,104", "Created claim #");
+        owner.command("/claim abandon", "§aClaim abandoned.");
+        owner.command("/claim shape 98,98 104,98 104,99 100,99 100,104 98,104", "§aClaim created!");
         owner.send(new Packet3Chat("/claim show"));
         owner.verifyMarkers("short edges", flatMarkers(
                 new int[][]{{98,98}, {104,98}, {104,99}, {100,99}, {100,104}, {98,104}},
                 new int[][]{{99,98}, {103,98}, {103,99}, {101,99}, {100,100}, {100,103},
                         {99,104}, {98,103}, {98,99}}), guest);
         owner.command("/gpfixture nether 100", "ready=nether");
-        owner.command("/claim 2", "Created claim #");
+        owner.command("/claim 2", "§aClaim created!");
         guest.bed(owner, 105, false);
         guest.bed(owner, 124, true);
     }
@@ -702,10 +795,10 @@ public final class BetaSmoke implements Closeable
 
     private void blockWindow(BetaSmoke owner, int type, int size) throws IOException
     {
-        owner.command("/containertrust GuestTest", "Updated claim #");
+        owner.command("/containertrust GuestTest", "§aGranted GuestTest permission to access containers");
         command("/gpfixture seedblock " + type, "ready=seedblock");
         openWindow(102, 100, size);
-        owner.command("/untrust GuestTest", "Updated claim #");
+        owner.command("/untrust GuestTest", "§aRevoked GuestTest");
         verifyClosed(0, 3, "window block", "3 player=0 cursor=0");
     }
 
@@ -727,13 +820,13 @@ public final class BetaSmoke implements Closeable
 
         // Reverse on the same rails and repeat the crossing with container trust.
         owner.command("/gpfixture roll east", "cart crossed 103 to 104");
-        owner.command("/containertrust GuestTest", "Updated claim #");
+        owner.command("/containertrust GuestTest", "§aGranted GuestTest permission to access containers");
         openCart(cart, true);
         owner.command("/gpfixture roll west", "cart crossed 104 to 103");
         slot(1, 5, true);
         slot(28, 0, true);
         owner.checkResult("cartstate", "diamonds=", "7 player=8 cursor=0 x=103");
-        owner.command("/untrust GuestTest", "Updated claim #");
+        owner.command("/untrust GuestTest", "§aRevoked GuestTest");
         verifyClosed(2, 7, "cartstate", "7 player=8 cursor=0 x=103");
         command("/gpfixture clearcart", "ready=clearcart");
     }
@@ -754,7 +847,7 @@ public final class BetaSmoke implements Closeable
 
     private void overflow(BetaSmoke owner, int lastStack, int collected) throws IOException
     {
-        owner.command("/containertrust GuestTest", "Updated claim #");
+        owner.command("/containertrust GuestTest", "§aGranted GuestTest permission to access containers");
         command("/gpfixture seedwindow", "ready=seedwindow");
         openWindow(104, 98, 54);
         owner.command("/gpfixture fillwindow " + lastStack, "ready=fillwindow");
@@ -763,7 +856,7 @@ public final class BetaSmoke implements Closeable
         int excess = 3 - (64 - lastStack);
         owner.checkResult("overflow", "diamonds=", "0,5 player=" + initial + " cursor=3 dropped=0 owner=" + collected);
         dropped = null;
-        owner.command("/untrust GuestTest", "Updated claim #");
+        owner.command("/untrust GuestTest", "§aRevoked GuestTest");
         verifyClosed(27, 5, "overflow", "0,5 player=2304 cursor=0 dropped=" + excess + " owner=" + collected);
         if (dropped == null) waitFor(packet -> dropped != null, "overflow item spawn");
         if (dropped.i != excess) throw new AssertionError("Unexpected overflow amount " + dropped.i);
@@ -841,7 +934,7 @@ public final class BetaSmoke implements Closeable
         while (System.nanoTime() < deadline)
         {
             Packet packet = Packet.a(input, false);
-            if (packet == null) throw new IOException("Disconnected during " + description);
+            if (packet == null) throw new IOException("Disconnected during " + description + " (last chat: " + last + ")");
             if (packet instanceof Packet255KickDisconnect) throw new IOException(((Packet255KickDisconnect) packet).a);
             if (packet instanceof Packet0KeepAlive) send(new Packet0KeepAlive());
             if (packet instanceof Packet1Login) entityId = ((Packet1Login) packet).a;
@@ -850,6 +943,7 @@ public final class BetaSmoke implements Closeable
             if (packet instanceof Packet3Chat)
             {
                 last = ((Packet3Chat) packet).message;
+                received.add(last);
                 if (last.contains("internal error")) throw new AssertionError(description + ": " + last);
             }
             if (packet instanceof Packet13PlayerLookMove)
