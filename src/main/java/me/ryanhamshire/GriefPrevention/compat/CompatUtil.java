@@ -3,6 +3,7 @@ package me.ryanhamshire.GriefPrevention.compat;
 import org.bukkit.BanList;
 import org.bukkit.Bukkit;
 import org.bukkit.ChunkSnapshot;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.OfflinePlayer;
@@ -47,6 +48,20 @@ import java.util.List;
  * Provides safe access to APIs that may not exist in 1.8.8 Bukkit.
  */
 public class CompatUtil {
+
+    // 1.7.10 has one hand and no EquipmentSlot or spectator mode.
+    public static EquipmentSlot mainHandSlot() {
+        try {
+            return EquipmentSlot.HAND;
+        } catch (NoClassDefFoundError e) {
+            return null;
+        }
+    }
+
+    public static boolean isSpectator(Player player) {
+        GameMode mode = player.getGameMode();
+        return mode != null && mode.name().equals("SPECTATOR");
+    }
 
     /**
      * Get the hand used in a PlayerInteractEvent (1.9+)
@@ -356,7 +371,7 @@ public class CompatUtil {
      * to be matched by name instead.
      */
     public static boolean isEntityType(Entity entity, String entityTypeName) {
-        return entity != null && entity.getType().name().equals(entityTypeName);
+        return entity != null && isEntityType(entity.getType(), entityTypeName);
     }
 
     /**
@@ -459,7 +474,13 @@ public class CompatUtil {
     }
 
     private static final Method PLAYER_GET_LOCALE = resolveMethod(Player.class, "getLocale");
-    private static final Method SPIGOT_GET_LOCALE = resolveMethod(Player.Spigot.class, "getLocale");
+    private static final Method SPIGOT_GET_LOCALE = resolveSpigotLocale();
+
+    private static Method resolveSpigotLocale() {
+        // CraftBukkit does not ship Player.Spigot. Resolve the extension only if it exists.
+        Method spigot = resolveMethod(Player.class, "spigot");
+        return spigot == null ? null : resolveMethod(spigot.getReturnType(), "getLocale");
+    }
 
     private static Method resolveMethod(Class<?> owner, String name, Class<?>... parameters) {
         try {

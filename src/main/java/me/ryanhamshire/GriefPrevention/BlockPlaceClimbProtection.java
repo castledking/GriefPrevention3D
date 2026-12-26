@@ -145,7 +145,7 @@ public final class BlockPlaceClimbProtection implements Listener
     {
         if (!plugin.config_claims_preventBlockPlaceClimbing || !plugin.claimsEnabledForWorld(player.getWorld())
                 || player.isFlying() || player.isInsideVehicle() || player.isDead()
-                || player.getGameMode() == GameMode.CREATIVE || player.getGameMode() == GameMode.SPECTATOR || exemptTravel(player)
+                || player.getGameMode() == GameMode.CREATIVE || CompatUtil.isSpectator(player) || exemptTravel(player)
                 || plugin.dataStore.getPlayerData(player.getUniqueId()).isIgnoringClaims())
         {
             players.remove(player.getUniqueId());

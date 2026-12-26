@@ -461,7 +461,7 @@ public class EntityDamageHandler implements Listener {
             return slime.getSize() > 0 || slime.getTicksLived() < 1200;
         }
 
-        if (entity instanceof Rabbit)
+        if (isNamedEntityType(type, "RABBIT") && entity instanceof Rabbit)
             return ((Rabbit) entity).getRabbitType() == Rabbit.Type.THE_KILLER_BUNNY;
 
         if ((getTemptableSemiHostiles().contains(type)) && entity instanceof Mob)
@@ -804,7 +804,7 @@ public class EntityDamageHandler implements Listener {
         EntityType entityType = event.damaged().getType();
         if (entityType != EntityType.ITEM_FRAME
                 && !isNamedEntityType(entityType, "GLOW_ITEM_FRAME")
-                && entityType != EntityType.ARMOR_STAND
+                && !isNamedEntityType(entityType, "ARMOR_STAND")
                 && entityType != EntityType.VILLAGER
                 && !isEndCrystal(entityType)
                 // Item Displays have no hitbox, but display plugins may manually fire events
@@ -847,7 +847,7 @@ public class EntityDamageHandler implements Listener {
         // when the projectile source is within the same claim
         if (attacker == null) {
             // Allow projectiles (like arrows from dispensers) to break armor stands
-            if (entityType == EntityType.ARMOR_STAND && event.damager() instanceof Projectile) {
+            if (isNamedEntityType(entityType, "ARMOR_STAND") && event.damager() instanceof Projectile) {
                 Projectile projectile = (Projectile) event.damager();
                 // Get the projectile source (dispenser, etc.)
                 ProjectileSource source = projectile.getShooter();

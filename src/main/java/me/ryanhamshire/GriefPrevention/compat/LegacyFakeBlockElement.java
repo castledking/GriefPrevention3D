@@ -45,11 +45,14 @@ public class LegacyFakeBlockElement extends BlockElement
     }
 
     private static final @NotNull String NMS_PACKAGE;
+    private static final boolean NUMERIC_PACKETS;
 
     static
     {
         String packageName = Bukkit.getServer().getClass().getPackage().getName();
         NMS_PACKAGE = "net.minecraft.server." + packageName.substring(packageName.lastIndexOf('.') + 1);
+        // Crucible's class remapper fails on attempts to resolve absent NMS types.
+        NUMERIC_PACKETS = packageName.contains(".v1_7_");
     }
 
     private void sendBlockChange(@NotNull Player player, @NotNull World world, @NotNull Material material, byte data)
@@ -57,6 +60,11 @@ public class LegacyFakeBlockElement extends BlockElement
         int x = 0, y = 0, z = 0;
         try {
             Location loc = getCoordinate().toLocation(world);
+            if (NUMERIC_PACKETS) {
+                // 1.7 has no IBlockData or BlockPosition. Bukkit encodes the numeric ID and metadata.
+                player.sendBlockChange(loc, material, data);
+                return;
+            }
             x = loc.getBlockX();
             y = loc.getBlockY();
             z = loc.getBlockZ();

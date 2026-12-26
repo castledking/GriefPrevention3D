@@ -21,6 +21,8 @@ public final class LegacyClassLoadingCheck {
                     construct(className.substring(0, className.length() - "#construct".length()), classLoader);
                 } else if (className.endsWith("#restore-nature-biome")) {
                     restoreNatureBiome(className.substring(0, className.length() - "#restore-nature-biome".length()), classLoader);
+                } else if (className.endsWith("#listeners-1.7")) {
+                    legacyPlayerListeners(className.substring(0, className.indexOf('#')), classLoader);
                 } else if (className.endsWith("#collision-boxes")) {
                     collisionBoxes(className.substring(0, className.length() - "#collision-boxes".length()), classLoader);
                 } else {
@@ -31,6 +33,24 @@ public final class LegacyClassLoadingCheck {
                 throw t;
             }
         }
+    }
+
+    private static void legacyPlayerListeners(String name, ClassLoader loader) throws Exception {
+        try {
+            Class.forName("org.bukkit.event.player.PlayerInteractAtEntityEvent", false, loader);
+            throw new AssertionError("Expected an isolated Bukkit 1.7.10 classpath");
+        } catch (ClassNotFoundException expected) {
+            // Listener registration must work without 1.8-only event types.
+        }
+        boolean interact = false;
+        for (Method method : Class.forName(name, true, loader).getDeclaredMethods()) {
+            if (method.getAnnotation(org.bukkit.event.EventHandler.class) == null) continue;
+            if (method.getParameterTypes().length != 1
+                    || !org.bukkit.event.Event.class.isAssignableFrom(method.getParameterTypes()[0]))
+                throw new AssertionError("Invalid listener: " + method);
+            if (method.getParameterTypes()[0] == org.bukkit.event.player.PlayerInteractEvent.class) interact = true;
+        }
+        if (!interact) throw new AssertionError("Missing player interaction listener on Bukkit 1.7.10");
     }
 
     @SuppressWarnings({ "unchecked", "rawtypes" })

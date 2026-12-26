@@ -26,6 +26,7 @@ import com.griefprevention.protection.ProtectionHelper;
 import com.griefprevention.visualization.BoundaryVisualization;
 import com.griefprevention.visualization.VisualizationType;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -45,7 +46,6 @@ import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.World.Environment;
 import org.bukkit.block.Block;
-import org.bukkit.block.BlockState;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Hopper;
@@ -81,6 +81,7 @@ import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.inventory.InventoryPickupItemEvent;
 import org.bukkit.event.world.PortalCreateEvent;
 import org.bukkit.event.world.StructureGrowEvent;
+import org.bukkit.inventory.DoubleChestInventory;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
@@ -105,29 +106,21 @@ public class BlockEventHandler implements Listener {
 
         Claim hopperClaim = this.dataStore.getClaimAt(hopperLocation, false, null);
 
-        Location sourceLocation = CompatUtil.getInventoryLocation(event.getSource());
-        Location destLocation = CompatUtil.getInventoryLocation(event.getDestination());
-
-        if (sourceLocation == null || destLocation == null) return;
-
-        Claim sourceClaim = this.dataStore.getClaimAt(sourceLocation, false, hopperClaim);
-        Claim destClaim = this.dataStore.getClaimAt(destLocation, false, hopperClaim);
-
-        // If all three are in the same claim, it's fine.
-        if (hopperClaim == sourceClaim && hopperClaim == destClaim) return;
-
-        // If the hopper is in the wilderness, it can't interact with claimed inventories.
-        if (hopperClaim == null && (sourceClaim != null || destClaim != null)) {
+        if (crossesHopperBoundary(event.getSource(), hopperClaim) || crossesHopperBoundary(event.getDestination(), hopperClaim)) {
             event.setCancelled(true);
-            return;
         }
+    }
 
-        // If the hopper is in a claim, it can't interact with inventories in other claims.
-        if (hopperClaim != null) {
-            if (sourceClaim != hopperClaim || destClaim != hopperClaim) {
-                event.setCancelled(true);
-            }
+    private boolean crossesHopperBoundary(Inventory inventory, @Nullable Claim hopperClaim) {
+        // Legacy DoubleChest is neither a BlockState nor an Entity. Check both halves,
+        // including the one on the far side of a resized claim.
+        if (LEGACY_CHESTS && inventory instanceof DoubleChestInventory) {
+            DoubleChestInventory chest = (DoubleChestInventory) inventory;
+            return crossesHopperBoundary(chest.getLeftSide(), hopperClaim)
+                || crossesHopperBoundary(chest.getRightSide(), hopperClaim);
         }
+        Location location = CompatUtil.getInventoryLocation(inventory);
+        return location != null && this.dataStore.getClaimAt(location, false, hopperClaim) != hopperClaim;
     }
 
     private static final Set<Material> FIRE_BLOCKS = MaterialCompat.availableSet("FIRE", "SOUL_FIRE");
@@ -385,7 +378,7 @@ public class BlockEventHandler implements Listener {
             List<Player> players = block.getWorld().getPlayers();
             for (Player otherPlayer : players) {
                 // Ignore players in creative or spectator mode to avoid users from checking if someone is spectating near them
-                if (otherPlayer.getGameMode() == GameMode.CREATIVE || otherPlayer.getGameMode() == GameMode.SPECTATOR) {
+                if (otherPlayer.getGameMode() == GameMode.CREATIVE || CompatUtil.isSpectator(otherPlayer)) {
                     continue;
                 }
 
@@ -471,7 +464,13 @@ public class BlockEventHandler implements Listener {
         PlayerData playerData = this.dataStore.getPlayerData(player.getUniqueId());
         Claim claim = this.dataStore.getClaimAt(block.getLocation(), true, playerData.lastClaim);
 
-        //If block is a chest, don't allow a DoubleChest to form across a claim boundary
+        // Before 1.13 adjacent chests always join. The only way to prevent a cross-claim
+        // double chest is to reject the placement, since there is no SINGLE block state.
+        Block otherHalf = legacyChestNeighbor(block);
+        if (otherHalf != null && !sameClaimOwner(claim, dataStore.getClaimAt(otherHalf.getLocation(), true, claim))) {
+            placeEvent.setCancelled(true);
+            return;
+        }
         denyConnectingDoubleChestsAcrossClaimBoundary(claim, block, player);
 
         if (claim != null) {
@@ -748,6 +747,19 @@ public class BlockEventHandler implements Listener {
         BlockFace.WEST,
     };
 
+    private static final boolean LEGACY_CHESTS = !CompatUtil.classExists("org.bukkit.block.data.BlockData");
+
+    static @Nullable Block legacyChestNeighbor(Block block) {
+        if (!LEGACY_CHESTS) return null;
+        Material type = block.getType();
+        if (type != Material.CHEST && type != Material.TRAPPED_CHEST) return null;
+        for (BlockFace face : HORIZONTAL_DIRECTIONS) {
+            Block adjacent = block.getRelative(face);
+            if (adjacent.getType() == type) return adjacent;
+        }
+        return null;
+    }
+
     private void denyConnectingDoubleChestsAcrossClaimBoundary(Claim claim, Block block, Player player) {
         if (!BlockDataCompat.isModernChest(block)) return;
 
@@ -892,17 +904,28 @@ public class BlockEventHandler implements Listener {
     // Prevent pistons pushing blocks into or out of claims.
     @EventHandler(ignoreCancelled = true, priority = EventPriority.LOWEST)
     public void onBlockPistonExtend(BlockPistonExtendEvent event) {
-        onPistonEvent(event, event.getBlocks(), false);
+        onPistonEvent(event, event.getBlocks(), event.getDirection(), false);
     }
 
     // Prevent pistons pulling blocks into or out of claims.
     @EventHandler(ignoreCancelled = true, priority = EventPriority.LOWEST)
     public void onBlockPistonRetract(BlockPistonRetractEvent event) {
-        onPistonEvent(event, event.getBlocks(), true);
+        List<Block> blocks;
+        BlockFace direction = event.getDirection();
+        try {
+            blocks = event.getBlocks();
+        } catch (NoSuchMethodError e) {
+            // Before slime blocks, only the single block two spaces in front could be pulled.
+            // 1.7 reports the piston's facing, not the direction this block travels.
+            Block source = event.getBlock().getRelative(direction, 2);
+            blocks = event.isSticky() && !source.isEmpty() ? Collections.singletonList(source) : Collections.emptyList();
+            direction = direction.getOppositeFace();
+        }
+        onPistonEvent(event, blocks, direction, true);
     }
 
     // Handle piston push and pulls.
-    private void onPistonEvent(BlockPistonEvent event, List<Block> blocks, boolean isRetract) {
+    private void onPistonEvent(BlockPistonEvent event, List<Block> blocks, BlockFace direction, boolean isRetract) {
         PistonMode pistonMode = GriefPrevention.instance.config_pistonMovement;
         // Return if piston movements are ignored.
         if (pistonMode == PistonMode.IGNORED) return;
@@ -910,7 +933,6 @@ public class BlockEventHandler implements Listener {
         // Don't check in worlds where claims are not enabled.
         if (!GriefPrevention.instance.claimsEnabledForWorld(event.getBlock().getWorld())) return;
 
-        BlockFace direction = event.getDirection();
         Block pistonBlock = event.getBlock();
         Claim pistonClaim = this.dataStore.getClaimAt(
             pistonBlock.getLocation(),

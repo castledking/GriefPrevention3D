@@ -18,9 +18,8 @@
 
 package me.ryanhamshire.GriefPrevention;
 
-import com.google.common.base.Predicate;
-import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
+import com.google.common.collect.MapMaker;
 import com.griefprevention.api.ClaimToolHandlerRegistry;
 import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.claims.ClaimTrustCommandPermissions;
@@ -79,6 +78,7 @@ import java.util.UUID;
 import java.util.Vector;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -598,7 +598,7 @@ public class GriefPrevention extends JavaPlugin {
 
         // player events
         playerEventHandler = new PlayerEventHandler(this.dataStore, this);
-        pluginManager.registerEvents(playerEventHandler, this);
+        playerEventHandler.register(pluginManager);
         pluginManager.registerEvents(new CombatBorder(this), this);
 
         // /scrollresize sessions intercept scrolling and claim tool clicks while active
@@ -1440,7 +1440,7 @@ public class GriefPrevention extends JavaPlugin {
         // default for claim creation/modification tool
         Material defaultModTool = com.griefprevention.compat.MaterialCompat.get("GOLDEN_SHOVEL");
         if (defaultModTool == null) {
-            defaultModTool = com.griefprevention.compat.MaterialCompat.get("GOLDEN_SHOVEL");
+            defaultModTool = com.griefprevention.compat.MaterialCompat.get("GOLD_SPADE");
         }
         String modificationToolMaterialName = defaultModTool != null ? defaultModTool.name() : "GOLDEN_SHOVEL";
 
@@ -2284,7 +2284,7 @@ public class GriefPrevention extends JavaPlugin {
         // Legacy administrator diagnostic command.
         if (cmd.getName().equalsIgnoreCase("gpblockinfo") && player != null) {
             if (!checkCommandPermission(player, "griefprevention.gpblockinfo")) return true;
-            ItemStack inHand = this.getItemInHand(player, EquipmentSlot.HAND);
+            ItemStack inHand = CompatUtil.getItemInMainHand(player);
             player.sendMessage("In Hand: " + inHand.getType().name());
 
             Block inWorld = PlayerEventHandler.getTargetBlock(player, 300);
@@ -4375,9 +4375,24 @@ public class GriefPrevention extends JavaPlugin {
         return this.getServer().getOfflinePlayer(bestMatchID);
     }
 
-    private static final Cache<UUID, String> PLAYER_NAME_CACHE = CacheBuilder.newBuilder()
-        .expireAfterAccess(5, TimeUnit.MINUTES)
-        .build();
+    private static final Map<UUID, String> PLAYER_NAME_CACHE = createNameCache();
+
+    private static Map<UUID, String> createNameCache() {
+        try {
+            return CacheBuilder.newBuilder().expireAfterAccess(5, TimeUnit.MINUTES).<UUID, String>build().asMap();
+        } catch (NoSuchMethodError oldGuava) {
+            // Bukkit 1.7.10 bundles Guava 10, before CacheBuilder.build() and Cache.put().
+            // Its equivalent MapMaker expiry option disappeared from later Guava releases.
+            MapMaker maker = new MapMaker();
+            try {
+                MapMaker.class.getMethod("expireAfterAccess", long.class, TimeUnit.class)
+                    .invoke(maker, 5L, TimeUnit.MINUTES);
+                return maker.makeMap();
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Unable to create expiring player name cache", e);
+            }
+        }
+    }
 
     // helper method to resolve a player name from the player's UUID
     static @NotNull String lookupPlayerName(@Nullable UUID playerID) {
@@ -4385,7 +4400,7 @@ public class GriefPrevention extends JavaPlugin {
         if (playerID == null) return getDefaultName(null);
 
         // check the cache
-        String cached = PLAYER_NAME_CACHE.getIfPresent(playerID);
+        String cached = PLAYER_NAME_CACHE.get(playerID);
         if (cached != null) return cached;
 
         // If name is not cached, fetch player.
@@ -4453,7 +4468,7 @@ public class GriefPrevention extends JavaPlugin {
 
         // Use cached name if available.
         @SuppressWarnings("null")
-        String name = PLAYER_NAME_CACHE.getIfPresent(player.getUniqueId());
+        String name = PLAYER_NAME_CACHE.get(player.getUniqueId());
 
         if (name == null) {
             // If they're an existing player, they likely have a name. Load from disk.
@@ -4673,7 +4688,7 @@ public class GriefPrevention extends JavaPlugin {
                     net.md_5.bungee.api.ChatMessageType.ACTION_BAR,
                     net.md_5.bungee.api.chat.TextComponent.fromLegacyText(color + message)
                 );
-            } catch (NoSuchMethodError ignored) {
+            } catch (NoSuchMethodError | NoClassDefFoundError | NoSuchFieldError ignored) {
                 sendMessage(player, color, message, delayInTicks);
             }
             return;

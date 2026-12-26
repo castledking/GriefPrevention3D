@@ -6,8 +6,13 @@ import org.bukkit.Material;
 import org.bukkit.Server;
 import org.bukkit.World;
 import org.bukkit.entity.AbstractHorse;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.HorseInventory;
@@ -21,6 +26,8 @@ import java.util.Collections;
 import java.util.UUID;
 import java.util.logging.Logger;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -52,6 +59,26 @@ public class PlayerInteractEntityEventHandlerTest
     {
         GriefPrevention.instance = null;
         ServerMocks.unsetBukkitServer();
+    }
+
+    @Test
+    void armorStandCallbackRemainsPublicAndRegisteredOnModernServers() throws Exception
+    {
+        EventHandler handler = PlayerEventHandler.class
+                .getMethod("onPlayerInteractAtEntity", PlayerInteractAtEntityEvent.class)
+                .getAnnotation(EventHandler.class);
+        assertTrue(handler.ignoreCancelled());
+        assertEquals(EventPriority.LOW, handler.priority());
+
+        Entity target = mock(Entity.class);
+        when(target.getType()).thenReturn(EntityType.ARMOR_STAND, EntityType.COW);
+        PlayerInteractAtEntityEvent event = mock(PlayerInteractAtEntityEvent.class);
+        when(event.getRightClicked()).thenReturn(target);
+        ArrayList<PlayerInteractEntityEvent> interactions = new ArrayList<>();
+        ArmorStandInteraction listener = interactions::add;
+        listener.onPlayerInteractAtEntity(event);
+        listener.onPlayerInteractAtEntity(event);
+        assertEquals(Collections.singletonList(event), interactions);
     }
 
     @Test

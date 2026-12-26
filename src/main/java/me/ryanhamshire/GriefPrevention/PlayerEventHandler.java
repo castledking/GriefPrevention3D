@@ -108,7 +108,6 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.CreatureSpawnEvent;
-import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.PlayerLeashEntityEvent;
@@ -126,7 +125,6 @@ import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerEggThrowEvent;
 import org.bukkit.event.player.PlayerEvent;
 import org.bukkit.event.player.PlayerFishEvent;
-import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
@@ -148,7 +146,7 @@ import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-public class PlayerEventHandler implements Listener {
+public class PlayerEventHandler implements Listener, ArmorStandInteraction {
 
     private static final @NotNull ClaimEditor claimEditor = new ClaimEditorSkeleton();
     private final DataStore dataStore;
@@ -233,6 +231,15 @@ public class PlayerEventHandler implements Listener {
         }
 
         reload();
+    }
+
+    void register(org.bukkit.plugin.PluginManager manager) {
+        if (CompatUtil.classExists("org.bukkit.event.player.PlayerInteractAtEntityEvent")) {
+            manager.registerEvents(this, instance);
+        } else {
+            // Bukkit 1.7 scans inherited methods too, which would resolve the absent 1.8 event.
+            LegacyPlayerEvents.register(manager, this, instance);
+        }
     }
 
     protected void reload() {
@@ -1235,7 +1242,7 @@ public class PlayerEventHandler implements Listener {
             // inventory click handler below blocks those drops at the click, so anything still
             // reaching here (a leftover cursor drop on inventory close, or a hack client) falls
             // like vanilla rather than being destroyed.
-            if (instance.getItemInHand(player, EquipmentSlot.HAND).getType() != Material.AIR && !mainInventoryAccepts(player, dropped)) {
+            if (instance.getItemInHand(player, CompatUtil.mainHandSlot()).getType() != Material.AIR && !mainInventoryAccepts(player, dropped)) {
                 return;
             }
 
@@ -1409,8 +1416,8 @@ public class PlayerEventHandler implements Listener {
     // Prevent endermite spawn at rollback location when pearl was denied in claim (Canvas: endermite spawns at player).
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     public void onCreatureSpawnEndermite(CreatureSpawnEvent event) {
-        if (event.getEntityType() != EntityType.ENDERMITE) return;
-        if (event.getSpawnReason() != SpawnReason.ENDER_PEARL) return;
+        if (!CompatUtil.isEntityType(event.getEntityType(), "ENDERMITE")) return;
+        if (!"ENDER_PEARL".equals(event.getSpawnReason().name())) return;
         if (!instance.config_claims_enderPearlsRequireAccessTrust) return;
         if (!instance.claimsEnabledForWorld(event.getLocation().getWorld())) return;
 
@@ -1530,15 +1537,6 @@ public class PlayerEventHandler implements Listener {
         };
         SchedulerUtil.runLaterGlobal(instance, rollbackTask, 1L);
         SchedulerUtil.runLaterGlobal(instance, rollbackTask, 2L);
-    }
-
-    // when a player interacts with a specific part of entity...
-    @EventHandler(ignoreCancelled = true, priority = EventPriority.LOW)
-    public void onPlayerInteractAtEntity(PlayerInteractAtEntityEvent event) {
-        // treat it the same as interacting with an entity in general
-        if (event.getRightClicked().getType() == EntityType.ARMOR_STAND) {
-            this.onPlayerInteractEntity((PlayerInteractEntityEvent) event);
-        }
     }
 
     // when a player leashes an entity...
@@ -1665,7 +1663,7 @@ public class PlayerEventHandler implements Listener {
 
         // don't allow interaction with item frames or armor stands in claimed areas
         // without build permission
-        if (entity.getType() == EntityType.ARMOR_STAND || entity instanceof Hanging) {
+        if (CompatUtil.isEntityType(entity, "ARMOR_STAND") || entity instanceof Hanging) {
             Supplier<String> noBuildReason = ProtectionHelper.checkPermission(
                 player,
                 entity.getLocation(),
@@ -1865,7 +1863,7 @@ public class PlayerEventHandler implements Listener {
 
         // if should be protected from pulling in land claims without permission; a sulfur cube
         // (Minecraft 26.2+) is a creature but not an animal, so it is named
-        if (entity.getType() == EntityType.ARMOR_STAND || entity instanceof Animals
+        if (CompatUtil.isEntityType(entity, "ARMOR_STAND") || entity instanceof Animals
                 || CompatUtil.isEntityType(entity, "SULFUR_CUBE")
                 // A cushion (26.3+) is a decoration like an armor stand, so reeling one in takes
                 // the same container trust.
@@ -2319,13 +2317,30 @@ public class PlayerEventHandler implements Listener {
 
             // allow players with ignoreclaims permission in spectator mode to access
             // containers
-            if (player.hasPermission("griefprevention.ignoreclaims") && player.getGameMode() == GameMode.SPECTATOR) {
+            if (player.hasPermission("griefprevention.ignoreclaims") && CompatUtil.isSpectator(player)) {
                 // Skip container permission checks for admins in spectator mode
                 return;
             }
 
             // check if player is in a claim for pvp and permission checks below
             Claim claim = this.dataStore.getClaimAt(clickedBlock.getLocation(), false, playerData.lastClaim);
+
+            // An existing double chest may straddle a boundary after a resize. Opening
+            // the unclaimed half on 1.7-1.12 also opens the claimed half.
+            Block otherHalf = BlockEventHandler.legacyChestNeighbor(clickedBlock);
+            if (otherHalf != null) {
+                Claim adjacent = this.dataStore.getClaimAt(otherHalf.getLocation(), false, claim);
+                if (claim == null) {
+                    claim = adjacent;
+                } else if (adjacent != null && adjacent != claim) {
+                    Supplier<String> denial = adjacent.checkPermission(player, ClaimPermission.Container, event);
+                    if (denial != null) {
+                        event.setCancelled(true);
+                        GriefPrevention.sendRateLimitedErrorMessage(player, denial.get());
+                        return;
+                    }
+                }
+            }
 
             // block container use during pvp combat in claimed areas only - in wilderness, allow
             // access since blocking won't prevent attackers from getting those items anyway
@@ -2481,7 +2496,7 @@ public class PlayerEventHandler implements Listener {
             if (
                 clickedBlock != null &&
                 (CompatUtil.isMaterial(materialInHand, "BONE_MEAL") ||
-                    materialInHand == Material.ARMOR_STAND ||
+                    CompatUtil.isMaterial(materialInHand, "ARMOR_STAND") ||
                     (spawnEggs.contains(materialInHand) &&
                         GriefPrevention.instance.config_claims_preventGlobalMonsterEggs) ||
                     CompatUtil.isMaterial(materialInHand, "END_CRYSTAL") ||
@@ -3383,7 +3398,7 @@ public class PlayerEventHandler implements Listener {
     }
 
     private boolean isCreativeEntityPlacement(Material material) {
-        return material == Material.ARMOR_STAND
+        return CompatUtil.isMaterial(material, "ARMOR_STAND")
                 || material == Material.MINECART
                 || CompatUtil.isMaterial(material, "FURNACE_MINECART")
                 || CompatUtil.isMaterial(material, "CHEST_MINECART")
