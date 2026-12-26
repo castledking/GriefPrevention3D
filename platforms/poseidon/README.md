@@ -18,7 +18,7 @@ The adapter uses unique Bukkit world names as keys and limits Y to 0–127. Keep
 
 **Authenticate every player before allowing play.** In the default `mode=name` setting in `identity.properties`, the exact case-sensitive username owns land, trust and balances. Names must match `[A-Za-z0-9_]{1,16}`. A name change creates a different identity. Anyone who can reuse the old name can access the old claims. Offline servers require a trusted authentication layer that also prevents bypass, name reuse and impersonation. The plugin logs a warning in name mode. It never transfers ownership on login.
 
-Use `mode=authenticated-uuid` only when the host verifies online accounts and returns permanent account UUIDs with no offline or random fallback. Set it before first launch on a new store. Original CraftBukkit exposes only an entity UUID and cannot use this mode. The adapter requires online mode and a player account API, then rejects missing and non-v4 UUIDs. A syntactically valid UUID alone cannot prove authentication.
+Use `mode=authenticated-uuid` only when the host verifies online accounts and returns permanent account UUIDs with no offline or random fallback. Set it before first launch on a new store. Original CraftBukkit exposes only an entity UUID and cannot use this mode. The adapter requires online mode and a player account API. It rejects the player if the API fails, returns no UUID or supplies an invalid UUID version or variant. A syntactically valid UUID alone cannot prove authentication.
 
 The adapter refuses mode changes against an existing store and refuses to guess the identity mode of unmarked data. To migrate a name-mode store, stop the server, back it up and independently verify an exact `Name=UUID` mapping for every owner, trust entry and player record. Put one pair per line in a UTF-8 file. Export into a **new** directory outside the source.
 
@@ -50,7 +50,7 @@ The listener uses `Event.Type` and explicit executors. It checks both halves of 
   -PposeidonServerJar=/absolute/path/to/server.jar -PposeidonJava=/absolute/path/to/java
 ```
 
-The default uses the pinned Poseidon server from its [Maven repository](https://repository.johnymuffin.com/repository/maven-public/). The smoke task creates a fresh offline loopback world, local profile lookup stub and a test-only fixture under `build/smoke/`. **Never deploy the fixture**. It can place blocks and teleport players. The harness starts the server twice, drives two protocol 14 clients using the pinned packet codecs and saves both logs. Both launches use name mode.
+The default uses the pinned Poseidon server from its [Maven repository](https://repository.johnymuffin.com/repository/maven-public/). The smoke task creates fresh offline loopback worlds, a local profile lookup stub and a test-only fixture under `build/smoke/`. **Never deploy the fixture.** It can place blocks, grant items and teleport players. The harness drives two protocol 14 clients through two name-mode launches. A third launch intentionally tries authenticated UUIDs on the offline host. The expected refusal in `pass-2.log` must match the actual disconnect packet, and the original identity marker must remain intact.
 
 | Server | Tested JVM | Evidence |
 | --- | --- | --- |
@@ -61,7 +61,10 @@ The default uses the pinned Poseidon server from its [Maven repository](https://
 
 The original server was assembled from both revisions' unchanged Java sources with the Beta 1.7.3 mapped Minecraft server dependency, Guava r03, Ebean 2.7.3, jopt-simple 3.2, JLine 0.9.94, JSON.simple 1.1 and SnakeYAML 1.7. Earlier Bukkit builds that lack the required event or permissions API remain unverified.
 
+Review the server logs even after a pass. The original CraftBukkit network writer sometimes logged a closed socket at disconnect. UberBukkit logged a truncated `Thread-2` exception after saving chunks and starting a second shutdown. Both processes exited successfully and reloaded the saved claim on restart.
+
 - **Wire interactions** cover login, claim creation, trust changes, resize, extension, deletion, reconnect after restart, chest access, torch placement and digging, cross-boundary flint and steel, stick marker packets and restoration.
-- **World checks** compare actual powered pistons, water flow and explosions crossing the boundary with unprotected controls.
-- **Event probes** check break authorization across 3D and nested subdivisions and an L-shaped claim, sticky piston retraction, fire spread and burn, explosion priming, PvP and boat damage. Unit tests cover identity defaults, invalid IDs, offline UUID rejection and mode changes.
-- **Still unverified** are live account authentication, a graphical client, real combat and projectile attribution, natural fire spread, Nether beds, all entity types, every redstone and terrain update, and plugins or mods bypassing Bukkit events. The suite does not establish full protection coverage or production readiness.
+- **Combat** uses a client to strike a boat and a player with a diamond sword, then fire a bow across a claim edge with PvP disabled. The same actions are repeated in wilderness. The fixture checks actual hits and shooter attribution, cancellation, boat destruction and player health after spawn immunity expires.
+- **World checks** compare powered pistons, water flow and explosions crossing the boundary with unprotected controls. Real client clicks on Nether beds verify that a wilderness bed near a claim stays intact and a distant bed explodes. The fixture also runs the host's fire tick with controlled random choices, checking both adjacent wool burning and spread across an air gap. Only the test fixture links the internal fire routine.
+- **Event probes** check break authorization across 3D and nested subdivisions and an L-shaped claim, sticky piston retraction and incendiary explosion priming. Unit tests cover defaults, invalid or missing account IDs, broken account providers, unmarked imports and mode changes.
+- **Still unverified** are live account authentication, a graphical client, other combat and vehicle types, weather-dependent or unattended fire spread, every redstone and terrain update, and plugins or mods bypassing Bukkit events. The suite does not establish full protection coverage or production readiness.

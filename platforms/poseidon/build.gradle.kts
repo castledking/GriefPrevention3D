@@ -60,7 +60,7 @@ val fixture by tasks.registering(Jar::class) {
 
 tasks.register<JavaExec>("smokePoseidon") {
     group = "verification"
-    description = "Starts Poseidon twice and drives two Beta protocol 14 clients over loopback."
+    description = "Exercises two protocol 14 clients, persistence and an incompatible identity restart over loopback."
     dependsOn(tasks.jar, fixture)
     classpath = sourceSets["test"].runtimeClasspath
     mainClass.set("com.griefprevention.poseidon.BetaSmoke")

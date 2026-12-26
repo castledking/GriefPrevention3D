@@ -88,6 +88,8 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
         }
         catch (IllegalArgumentException invalid)
         {
+            if (invalid.getCause() != null)
+                getServer().getLogger().log(Level.WARNING, "[GP3D] Account provider failed", invalid.getCause());
             player.kickPlayer("Invalid claim identity");
         }
     }

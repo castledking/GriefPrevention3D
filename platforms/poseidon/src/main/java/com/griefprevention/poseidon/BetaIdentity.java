@@ -79,7 +79,16 @@ enum BetaIdentity
     {
         UUID nameId = LegacyClaims.nameId(player.getName());
         if (this == NAME) return nameId;
-        UUID id = player.getUniqueId();
+        UUID id;
+        try
+        {
+            id = player.getUniqueId();
+        }
+        catch (RuntimeException | LinkageError failure)
+        {
+            // An incompatible provider must follow the same refusal path as a missing account ID.
+            throw new IllegalArgumentException("Account UUID unavailable", failure);
+        }
         if (id == null || id.version() != 4 || id.variant() != 2)
             throw new IllegalArgumentException("Expected an authenticated account UUID");
         return id;

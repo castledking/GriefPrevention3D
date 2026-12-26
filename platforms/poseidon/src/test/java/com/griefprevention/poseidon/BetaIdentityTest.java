@@ -44,6 +44,44 @@ class BetaIdentityTest
         assertThrows(IllegalArgumentException.class, () -> identity.resolve(player("LandOwner", null)));
         UUID offline = UUID.nameUUIDFromBytes("OfflinePlayer:LandOwner".getBytes(StandardCharsets.UTF_8));
         assertThrows(IllegalArgumentException.class, () -> identity.resolve(player("LandOwner", offline)));
+        assertThrows(IllegalArgumentException.class, () -> identity.resolve(player("LandOwner", new UUID(0x4000, 0))));
+        assertThrows(IllegalArgumentException.class, () -> identity.resolve(player("Bad name", account)));
+    }
+
+    @Test
+    void failedAccountProviderRejectsAnAccountWithoutANameFallback()
+    {
+        Player broken = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(), new Class<?>[]{Player.class},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("getName")) return "LandOwner";
+                    throw new UnsupportedOperationException(method.getName());
+                });
+        assertEquals(LegacyClaims.nameId("LandOwner"), BetaIdentity.NAME.resolve(broken));
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> BetaIdentity.ACCOUNT.resolve(broken));
+        assertInstanceOf(UnsupportedOperationException.class, error.getCause());
+    }
+
+    @Test
+    void missingConfigurationCannotDowngradeAnAccountStore() throws Exception
+    {
+        configure("authenticated-uuid");
+        BetaIdentity.load(config, true);
+        Files.delete(config.resolve("identity.properties"));
+        assertThrows(IOException.class, () -> BetaIdentity.load(config, false));
+        configure("authenticated-uuid");
+        assertEquals(BetaIdentity.ACCOUNT, BetaIdentity.load(config, true));
+    }
+
+    @Test
+    void unmarkedExistingDataRequiresReviewBeforeEitherMode() throws Exception
+    {
+        Path data = Files.createDirectories(config.resolve("data/ClaimData"));
+        Files.write(data.resolve("0.yml"), new byte[]{1});
+        assertThrows(IOException.class, () -> BetaIdentity.load(config, false));
+        configure("authenticated-uuid");
+        assertThrows(IOException.class, () -> BetaIdentity.load(config, true));
+        assertFalse(Files.exists(config.resolve("data/identity.mode")));
     }
 
     @Test

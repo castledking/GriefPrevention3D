@@ -6,6 +6,7 @@ import net.minecraft.server.Packet0KeepAlive;
 import net.minecraft.server.Packet1Login;
 import net.minecraft.server.Packet2Handshake;
 import net.minecraft.server.Packet3Chat;
+import net.minecraft.server.Packet7UseEntity;
 import net.minecraft.server.Packet13PlayerLookMove;
 import net.minecraft.server.Packet14BlockDig;
 import net.minecraft.server.Packet15Place;
@@ -38,6 +39,7 @@ public final class BetaSmoke implements Closeable
     private final DataInputStream input;
     private final DataOutputStream output;
     private int windows;
+    private int entityId;
 
     public static void main(String[] args) throws Exception
     {
@@ -55,7 +57,7 @@ public final class BetaSmoke implements Closeable
             port = portFinder.getLocalPort();
         }
         Files.write(run.resolve("server.properties"), ("server-ip=127.0.0.1\nserver-port=" + port
-                + "\nonline-mode=false\nallow-nether=false\nspawn-animals=false\nspawn-monsters=false"
+                + "\nonline-mode=false\nallow-nether=true\nspawn-animals=false\nspawn-monsters=true\npvp=true"
                 + "\nlevel-seed=gp3dbeta\nview-distance=4\nspawn-protection=0\n").getBytes(StandardCharsets.UTF_8));
         // V2 and UberBukkit still query profile services in offline mode. Return "no such profile"
         // locally so no real account or external Minecraft session is required by the test.
@@ -96,8 +98,12 @@ public final class BetaSmoke implements Closeable
 
     private static void exercise(Path run, Path server, String java, int port) throws Exception
     {
-        for (int pass = 0; pass < 2; pass++)
+        Path identity = run.resolve("plugins/GriefPrevention3D-Beta/identity.properties");
+        for (int pass = 0; pass < 3; pass++)
         {
+            // The final startup deliberately requests authenticated profiles on an offline host.
+            if (pass == 2)
+                Files.write(identity, "mode=authenticated-uuid\n".getBytes(StandardCharsets.UTF_8));
             Path log = run.resolve("pass-" + pass + ".log");
             Process process = new ProcessBuilder(java, "-Xmx640m", "-XX:ActiveProcessorCount=2", "-jar",
                     server.toString(), "--nojline").directory(run.toFile()).redirectErrorStream(true)
@@ -110,13 +116,32 @@ public final class BetaSmoke implements Closeable
                     if (!process.isAlive() || System.nanoTime() > deadline) throw new AssertionError("Startup failed: " + log);
                     Thread.sleep(100);
                 }
-                if (!read(log).contains("[GP3D] Beta protection active")) throw new AssertionError("Enable failed: " + log);
-                try (BetaSmoke owner = new BetaSmoke(port, "LandOwner"); BetaSmoke guest = new BetaSmoke(port, "GuestTest"))
+                if (pass == 2)
                 {
-                    owner.command("/gpfixture prepare", "ready=prepare");
-                    guest.command("/gpfixture prepare", "ready=prepare");
-                    if (pass == 0) first(owner, guest);
-                    else restart(owner, guest);
+                    if (!read(log).contains("authenticated-uuid requires online-mode"))
+                        throw new AssertionError("Expected identity refusal: " + log);
+                    try (BetaSmoke ignored = new BetaSmoke(port, "LandOwner"))
+                    {
+                        throw new AssertionError("Offline login admitted with authenticated-uuid");
+                    }
+                    catch (IOException expected)
+                    {
+                        if (!"Claim protection unavailable".equals(expected.getMessage())) throw expected;
+                    }
+                    if (!"name".equals(read(identity.resolveSibling("data/identity.mode")).trim()))
+                        throw new AssertionError("Mode changed on rejected startup");
+                    System.out.println("PASS incompatible identity mode rejects login and preserves marker");
+                }
+                else
+                {
+                    if (!read(log).contains("[GP3D] Beta protection active")) throw new AssertionError("Enable failed: " + log);
+                    try (BetaSmoke owner = new BetaSmoke(port, "LandOwner"); BetaSmoke guest = new BetaSmoke(port, "GuestTest"))
+                    {
+                        owner.command("/gpfixture prepare", "ready=prepare");
+                        guest.command("/gpfixture prepare", "ready=prepare");
+                        if (pass == 0) first(owner, guest);
+                        else restart(owner, guest);
+                    }
                 }
             }
             finally
@@ -134,7 +159,8 @@ public final class BetaSmoke implements Closeable
             }
             String output = read(log);
             if (process.exitValue() != 0 || output.contains("Could not pass event") || output.contains("NoSuchMethodError")
-                    || output.contains("NoSuchFieldError") || output.contains("NoClassDefFoundError"))
+                    || output.contains("NoSuchFieldError") || output.contains("NoClassDefFoundError")
+                    || output.contains("AssertionError"))
                 throw new AssertionError("Server failed: " + log);
         }
         System.out.println("PASS Beta claims, trust, markers, interactions, event cancellation and persistence");
@@ -153,6 +179,11 @@ public final class BetaSmoke implements Closeable
         guest.build("105 100 100", true);
         owner.command("/gp3d pvp", "Updated claim #");
         guest.command("/gpfixture events", "ready=events");
+        guest.command("/gpfixture spread", "ready=spread");
+        guest.fight(owner, 104); // victim inside, attacker outside
+        guest.fight(owner, 111); // all in wilderness
+        owner.command("/gpfixture return", "ready=return");
+        guest.command("/gpfixture return", "ready=return");
         guest.command("/gpfixture physics", "ready=physics");
         guest.ignite(false);
         owner.ignite(true);
@@ -206,6 +237,42 @@ public final class BetaSmoke implements Closeable
         guest.build("99 100 103", false);
         guest.build("103 100 99", false);
         guest.build("103 100 103", true);
+        owner.command("/gpfixture nether 100", "ready=nether");
+        owner.command("/gp3d claim 2", "Created claim #");
+        guest.bed(owner, 105, false);
+        guest.bed(owner, 124, true);
+    }
+
+    private void bed(BetaSmoke owner, int x, boolean explode) throws IOException
+    {
+        command("/gpfixture nether " + x, "ready=nether");
+        hold(0);
+        click(x, 90, 100);
+        Packet3Chat result = (Packet3Chat) owner.waitFor(p -> p instanceof Packet3Chat
+                && ((Packet3Chat) p).message.startsWith("bed=" + x), "Nether bed at x=" + x);
+        String expected = explode ? "cancelled=false head=0 explosions=1" : "cancelled=true head=26 explosions=0";
+        if (!result.message.contains(expected)) throw new AssertionError(result.message);
+        System.out.println("PASS " + result.message);
+    }
+
+    private void fight(BetaSmoke owner, int x) throws IOException
+    {
+        send(new Packet3Chat("/gpfixture arena " + x));
+        Packet3Chat ids = (Packet3Chat) waitFor(p -> p instanceof Packet3Chat
+                && ((Packet3Chat) p).message.startsWith("targets="), "combat targets at x=" + x);
+        owner.command("/gpfixture sync", "ready=sync");
+        for (String target : ids.message.substring("targets=".length()).split(" "))
+        {
+            Packet7UseEntity attack = new Packet7UseEntity();
+            attack.a = entityId;
+            attack.target = Integer.parseInt(target);
+            attack.c = 1;
+            send(attack);
+        }
+        command("/gpfixture melee", "ready=melee");
+        owner.command("/gpfixture sync", "ready=sync");
+        click(-1, 255, -1, 255); // fire the equipped bow
+        command("/gpfixture arrow", "ready=arrow");
     }
 
     private BetaSmoke(int port, String name) throws IOException
@@ -214,10 +281,18 @@ public final class BetaSmoke implements Closeable
         socket.setSoTimeout(15000);
         input = new DataInputStream(socket.getInputStream());
         output = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
-        send(new Packet2Handshake(name));
-        waitFor(p -> p instanceof Packet2Handshake, "handshake");
-        send(new Packet1Login(name, 14, 0, (byte) 0));
-        waitFor(p -> p instanceof Packet13PlayerLookMove, "login");
+        try
+        {
+            send(new Packet2Handshake(name));
+            waitFor(p -> p instanceof Packet2Handshake, "handshake");
+            send(new Packet1Login(name, 14, 0, (byte) 0));
+            waitFor(p -> p instanceof Packet13PlayerLookMove, "login");
+        }
+        catch (IOException | AssertionError failed)
+        {
+            socket.close();
+            throw failed;
+        }
     }
 
     private void send(Packet packet) throws IOException
@@ -292,7 +367,7 @@ public final class BetaSmoke implements Closeable
         command("/gpfixture block", allowed ? "block=0" : "block=50");
     }
 
-    private void waitFor(Predicate<Packet> match, String description) throws IOException
+    private Packet waitFor(Predicate<Packet> match, String description) throws IOException
     {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(35);
         String last = "";
@@ -302,7 +377,12 @@ public final class BetaSmoke implements Closeable
             if (packet == null) throw new IOException("Disconnected during " + description);
             if (packet instanceof Packet255KickDisconnect) throw new IOException(((Packet255KickDisconnect) packet).a);
             if (packet instanceof Packet0KeepAlive) send(new Packet0KeepAlive());
-            if (packet instanceof Packet3Chat) last = ((Packet3Chat) packet).message;
+            if (packet instanceof Packet1Login) entityId = ((Packet1Login) packet).a;
+            if (packet instanceof Packet3Chat)
+            {
+                last = ((Packet3Chat) packet).message;
+                if (last.contains("internal error")) throw new AssertionError(description + ": " + last);
+            }
             if (packet instanceof Packet13PlayerLookMove)
             {
                 Packet13PlayerLookMove pos = (Packet13PlayerLookMove) packet;
@@ -316,7 +396,7 @@ public final class BetaSmoke implements Closeable
             if (match.test(packet))
             {
                 System.out.println("PASS " + description);
-                return;
+                return packet;
             }
         }
         throw new AssertionError("Timeout: " + description + " (last chat: " + last + ")");
