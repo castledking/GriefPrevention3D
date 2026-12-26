@@ -76,7 +76,20 @@ checkers may log failed outbound lookups. Never install the probe on a live serv
   both inventories on the server. The plugin rechecks block-backed transactions
   when theft protection is on. It does not force the client to close its screen.
   Unit tests also cover mixed drags, player-side shift-clicks and double-click collection.
-  Custom plugin menus and moving storage entities need separate testing.
+* On CraftBukkit, Spigot and PaperSpigot, a guest opens a storage minecart in
+  wilderness and takes three of 15 diamonds. The cart rolls across a claim edge
+  on rails while the same window remains open. Before the fix, CraftBukkit and
+  PaperSpigot let the guest take five more diamonds inside the claim.
+  The patched plugin checks the cart's current position on each transaction.
+  With no trust or only access trust, the guest keeps three and the cart keeps 12.
+  Container trust allows the transfer of five. Revoking it leaves seven in the cart.
+  With theft protection off, the combat restriction still blocks the last seven
+  until the fixture enables `PvP.AllowContainerAccess`.
+  Each step checks a real client shift-click, both inventories and the cursor.
+  The probe also dispatches a drag event against the open inventory view and
+  sets the combat timestamp directly. Live combat, siege, custom menus, other
+  mobile inventories and hybrid player access need separate testing. The hopper
+  minecart automation checks below exercise a different path.
 * The test plugin creates a 3D subdivision, a shaped subdivision with a nested child
   and an L-shaped top-level claim. It checks their edges, floors, ceilings and cutouts
   before and after restart.

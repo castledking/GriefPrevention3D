@@ -22,6 +22,7 @@ import org.bukkit.entity.Cow;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.minecart.HopperMinecart;
+import org.bukkit.entity.minecart.StorageMinecart;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
@@ -39,12 +40,15 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.inventory.InventoryPickupItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.vehicle.VehicleMoveEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.util.Vector;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -57,6 +61,7 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
     private World world;
     private boolean observeHoppers;
     private Inventory window;
+    private StorageMinecart storage;
     private boolean cancelledClick;
     private final java.util.Set<Integer> hopperEvents = new java.util.HashSet<>();
     private final java.util.Set<String> pickupEvents = new java.util.HashSet<>();
@@ -68,9 +73,20 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onWindowClick(InventoryClickEvent event) {
         if (window == null || event.getWhoClicked() != guest) return;
-        check(event.isShiftClick() && event.getInventory().getSize() == 54, "shift click double chest");
+        if (storage == null) {
+            check(event.isShiftClick() && event.getInventory().getSize() == 54, "shift click double chest");
+        } else {
+            check(event.isShiftClick() && event.getInventory().getHolder() == storage, "shift click storage cart");
+        }
         cancelledClick = event.isCancelled();
         getLogger().info("GP3D_WINDOW_CLICK slot=" + event.getRawSlot() + " cancelled=" + cancelledClick);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onCartMove(VehicleMoveEvent event) {
+        if (event.getVehicle() != storage || event.getFrom().getBlockX() == event.getTo().getBlockX()) return;
+        storage.setVelocity(new Vector());
+        getLogger().info("GP3D_STORAGE_CROSS " + event.getFrom().getBlockX() + " -> " + event.getTo().getBlockX());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -262,6 +278,53 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
                         "open chest transfer, guest diamonds=" + diamonds);
                 check(cancelledClick == args[0].equals("retained"), "open chest permission after trust change");
                 break;
+            case "cart-window":
+                check(at(2, 4, 6) == null && at(3, 4, 6) != null, "storage rail spans claim");
+                guest.teleport(new Location(world, 2.5, 4, 7.5));
+                guest.getInventory().remove(Material.DIAMOND);
+                for (int x = 1; x <= 5; x++) {
+                    world.getBlockAt(x, 3, 6).setType(Material.STONE);
+                    world.getBlockAt(x, 4, 6).setTypeIdAndData(66, (byte) 1, false);
+                }
+                storage = world.spawn(new Location(world, 2.5, 4.1, 6.5), StorageMinecart.class);
+                window = storage.getInventory();
+                window.setItem(0, new ItemStack(Material.DIAMOND, 3));
+                window.setItem(1, new ItemStack(Material.DIAMOND, 5));
+                window.setItem(2, new ItemStack(Material.DIAMOND, 7));
+                getLogger().info("GP3D_STORAGE_ID " + storage.getEntityId());
+                break;
+            case "cart-enter":
+                storageState(2, 3, false);
+                storage.setVelocity(new Vector(0.35, 0, 0));
+                break;
+            case "cart-denied":
+                storageState(3, 3, true);
+                break;
+            case "cart-trusted":
+                storageState(3, 8, false);
+                break;
+            case "cart-revoked":
+                storageState(3, 8, true);
+                check(gp.config_claims_preventTheft && !gp.config_pvp_allowContainerAccess, "default container policy");
+                gp.config_claims_preventTheft = false;
+                gp.dataStore.getPlayerData(guest.getUniqueId()).lastPvpTimestamp = System.currentTimeMillis();
+                break;
+            case "cart-combat":
+                storageState(3, 8, true);
+                gp.config_pvp_allowContainerAccess = true;
+                break;
+            case "cart-unprotected":
+                storageState(3, 15, false);
+                check(gp.dataStore.getPlayerData(guest.getUniqueId()).inPvpCombat(), "combat override still active");
+                gp.dataStore.getPlayerData(guest.getUniqueId()).lastPvpTimestamp = 0;
+                gp.config_pvp_allowContainerAccess = false;
+                gp.config_claims_preventTheft = true;
+                break;
+            case "cart-finished":
+                storage.remove();
+                storage = null;
+                window = null;
+                break;
             case "deleted":
                 check(at(8, 4, 8) == null, "claim deletion");
                 break;
@@ -270,6 +333,30 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
         }
         getLogger().info("GP3D_PROBE_OK " + args[0]);
         return true;
+    }
+
+    private void storageState(int x, int transferred, boolean denied) {
+        check(storage.getLocation().getBlockX() == x && guest.getOpenInventory().getTopInventory().getHolder() == storage,
+                "same cart remains open at " + x);
+        int playerCount = diamonds(guest.getInventory());
+        int cartCount = diamonds(window);
+        check(guest.getItemOnCursor() == null || guest.getItemOnCursor().getType() == Material.AIR, "empty cart cursor");
+        check(playerCount == transferred && cartCount == 15 - transferred,
+                "storage cart transfer, guest=" + playerCount + " cart=" + cartCount);
+        check(cancelledClick == denied, "storage cart click, denied=" + denied);
+        // Exercise the drag hook on the same real view, independently of the wire shift-click.
+        ItemStack stack = new ItemStack(Material.DIAMOND);
+        expect(new InventoryDragEvent(guest.getOpenInventory(), null, stack, false,
+                java.util.Collections.singletonMap(0, stack)), denied);
+        getLogger().info("GP3D_STORAGE_COUNTS x=" + x + " guest=" + playerCount + " cart=" + cartCount + " denied=" + denied);
+    }
+
+    private static int diamonds(Inventory inventory) {
+        int count = 0;
+        for (ItemStack stack : inventory.getContents()) {
+            if (stack != null && stack.getType() == Material.DIAMOND) count += stack.getAmount();
+        }
+        return count;
     }
 
     private void machine() throws ReflectiveOperationException {

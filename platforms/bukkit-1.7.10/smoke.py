@@ -37,12 +37,40 @@ def exercise(owner, guest, console, restart, machine):
         guest.wait(lambda: len(guest.opened) > windows, "trusted chest open")
         guest.send(0x0d, guest.opened[-1][:1])  # Close Window
 
-    def shift_diamonds(slot, amount):
-        # Protocol 5 Click Window. The guest shift-clicks from the wilderness
-        # half of the same open double chest on both sides of /untrust.
-        body = struct.pack(">hbhbhbhh", slot, 0, slot + 1, 1, 264, amount, 0, -1)
+    def shift_diamonds(slot, amount, transaction=None):
+        # Protocol 5 Click Window, using the actual item stack in the source slot.
+        number = slot + 1 if transaction is None else transaction
+        body = struct.pack(">hbhbhbhh", slot, 0, number, 1, 264, amount, 0, -1)
         guest.send(0x0e, guest.opened[-1][:1] + body)
         console(None, f"GP3D_WINDOW_CLICK slot={slot}")
+
+    def storage_window():
+        line = console("gp3dprobe cart-window", "GP3D_STORAGE_ID ")
+        cart = int(line.split("GP3D_STORAGE_ID ")[1].strip())
+        guest.wait(lambda: guest.loc[0] == 2.5, "storage rail teleport")
+        windows = len(guest.opened)
+        guest.send(2, struct.pack(">iB", cart, 0))  # Use Entity
+        guest.wait(lambda: len(guest.opened) > windows, "wilderness cart open")
+        shift_diamonds(0, 3, 1)
+        probe("cart-enter")
+        console(None, "GP3D_STORAGE_CROSS 2 -> 3")
+        shift_diamonds(1, 5, 2)
+        probe("cart-denied")
+        command("/accesstrust GuestTester", "Granted")
+        shift_diamonds(1, 5, 3)
+        probe("cart-denied")
+        command("/containertrust GuestTester", "Granted")
+        shift_diamonds(1, 5, 4)
+        probe("cart-trusted")
+        command("/untrust GuestTester", "Revoked")
+        shift_diamonds(2, 7, 5)
+        probe("cart-revoked")
+        shift_diamonds(2, 7, 6)
+        probe("cart-combat")
+        shift_diamonds(2, 7, 7)
+        probe("cart-unprotected")
+        guest.send(0x0d, guest.opened[-1][:1])
+        probe("cart-finished")
 
     probe("hoppers-on" if isinstance(guest, FmlClient) else "hoppers-off")
     probe("setup")
@@ -66,6 +94,8 @@ def exercise(owner, guest, console, restart, machine):
         shift_diamonds(1, 5)
         probe("retained")
         guest.send(0x0d, guest.opened[-1][:1])
+        if not isinstance(guest, FmlClient):
+            storage_window()
         probe("setup")
         guest.wait(lambda: guest.loc[0] == 9.5, "return to single chest")
         start = len(guest.chats)

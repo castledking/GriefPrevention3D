@@ -98,12 +98,14 @@ import org.bukkit.entity.Fish;
 import org.bukkit.entity.Hanging;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Llama;
+import org.bukkit.entity.Minecart;
 import org.bukkit.entity.Mule;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Tameable;
 import org.bukkit.entity.Vehicle;
 import org.bukkit.entity.minecart.PoweredMinecart;
 import org.bukkit.entity.minecart.StorageMinecart;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -1257,15 +1259,39 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
     }
 
     // A claim or its trust can change while a block inventory remains open.
-    // Check the backing blocks at transaction time, including both chest halves.
+    // Use the same rules on open and on every transaction. An open storage cart may
+    // already be in another claim by the time the player clicks its next slot.
+    private @Nullable Supplier<String> vehicleContainerDenial(
+        Player player, PlayerData playerData, Vehicle vehicle, Event event
+    ) {
+        boolean cart = vehicle instanceof StorageMinecart || vehicle instanceof PoweredMinecart;
+        if (cart && playerData.siegeData != null) return () -> dataStore.getMessage(Messages.SiegeNoContainers);
+        boolean combat = cart && !instance.config_pvp_allowContainerAccess && playerData.inPvpCombat();
+        if (!combat && !(instance.config_claims_preventTheft && vehicle instanceof InventoryHolder)) return null;
+
+        Claim claim = dataStore.getClaimAt(vehicle.getLocation(), false, null);
+        if (claim == null) return null;
+        if (combat) return () -> dataStore.getMessage(Messages.PvPNoContainers);
+        return claim.checkPermission(player, ClaimPermission.Container, event);
+    }
+
+    // Check the current holder, including both halves of a double chest.
     private boolean deniedContainerChange(InventoryInteractEvent event, Inventory inventory, Player player) {
         if (inventory instanceof DoubleChestInventory) {
+            if (!instance.config_claims_preventTheft) return false;
             DoubleChestInventory chest = (DoubleChestInventory) inventory;
             return deniedContainerChange(event, chest.getLeftSide(), player)
                 || deniedContainerChange(event, chest.getRightSide(), player);
         }
         InventoryHolder holder = inventory.getHolder();
-        if (!(holder instanceof BlockState)) return false; // Personal inventories and plugin menus.
+        // Horses can also be inventory-holding vehicles and have separate protection settings.
+        if (holder instanceof Minecart) {
+            Vehicle vehicle = (Vehicle) holder;
+            if (!instance.claimsEnabledForWorld(vehicle.getWorld())) return false;
+            PlayerData data = dataStore.getPlayerData(player.getUniqueId());
+            return !data.isIgnoringClaims() && vehicleContainerDenial(player, data, vehicle, event) != null;
+        }
+        if (!instance.config_claims_preventTheft || !(holder instanceof BlockState)) return false;
         BlockState state = (BlockState) holder;
         if (CompatUtil.isMaterial(state.getType(), "LECTERN")) return false;
         Location location = state.getLocation();
@@ -1276,8 +1302,9 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     void onInventoryDrag(InventoryDragEvent event) {
-        if (!instance.config_claims_preventTheft || !(event.getWhoClicked() instanceof Player)) return;
+        if (!(event.getWhoClicked() instanceof Player)) return;
         Inventory top = event.getInventory();
+        if (top == null) return;
         for (int slot : event.getRawSlots()) {
             if (slot < 0 || slot >= top.getSize()) continue;
             if (deniedContainerChange(event, top, (Player) event.getWhoClicked())) event.setCancelled(true);
@@ -1287,10 +1314,10 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
 
     @EventHandler(priority = EventPriority.LOWEST)
     void onInventoryClick(InventoryClickEvent event) {
-        if (instance.config_claims_preventTheft && !event.isCancelled() && event.getWhoClicked() instanceof Player) {
+        if (!event.isCancelled() && event.getWhoClicked() instanceof Player) {
             Inventory top = event.getInventory();
             // Shift-click and double-click can affect the top inventory even from the player's slots.
-            if (((event.getRawSlot() >= 0 && event.getRawSlot() < top.getSize())
+            if (top != null && ((event.getRawSlot() >= 0 && event.getRawSlot() < top.getSize())
                     || event.getAction() == InventoryAction.MOVE_TO_OTHER_INVENTORY
                     || event.getAction() == InventoryAction.COLLECT_TO_CURSOR
                     || event.getAction() == InventoryAction.UNKNOWN)
@@ -1726,44 +1753,12 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
         // always allow interactions when player is in ignore claims mode
         if (playerData.isIgnoringClaims()) return;
 
-        if (playerData.siegeData != null
-                && (entity instanceof StorageMinecart || entity instanceof PoweredMinecart)) {
-            GriefPrevention.sendRateLimitedErrorMessage(player, Messages.SiegeNoContainers);
-            event.setCancelled(true);
-            return;
-        }
-
-        // don't allow container access during pvp combat in claimed areas
-        if (
-            !instance.config_pvp_allowContainerAccess &&
-            (entity instanceof StorageMinecart || entity instanceof PoweredMinecart)
-        ) {
-            if (playerData.inPvpCombat()) {
-                Claim claim = this.dataStore.getClaimAt(entity.getLocation(), false, playerData.lastClaim);
-                if (claim != null) {
-                    GriefPrevention.sendRateLimitedErrorMessage(player, Messages.PvPNoContainers);
-                    event.setCancelled(true);
-                    return;
-                }
-            }
-        }
-
-        // if the entity is a vehicle and we're preventing theft in claims
-        if (instance.config_claims_preventTheft && entity instanceof Vehicle) {
-            Claim claim = this.dataStore.getClaimAt(entity.getLocation(), false, null);
-            if (claim != null) {
-                if (entity instanceof InventoryHolder) {
-                    Supplier<String> noContainersReason = claim.checkPermission(
-                        player,
-                        ClaimPermission.Container,
-                        event
-                    );
-                    if (noContainersReason != null) {
-                        GriefPrevention.sendRateLimitedErrorMessage(player, noContainersReason.get());
-                        event.setCancelled(true);
-                        return;
-                    }
-                }
+        if (entity instanceof Vehicle) {
+            Supplier<String> denial = vehicleContainerDenial(player, playerData, (Vehicle) entity, event);
+            if (denial != null) {
+                GriefPrevention.sendRateLimitedErrorMessage(player, denial.get());
+                event.setCancelled(true);
+                return;
             }
         }
 
