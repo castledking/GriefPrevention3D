@@ -39,6 +39,7 @@ public final class BetaSmoke implements Closeable
     private final DataInputStream input;
     private final DataOutputStream output;
     private int windows;
+    private int slots;
     private int entityId;
 
     public static void main(String[] args) throws Exception
@@ -212,13 +213,13 @@ public final class BetaSmoke implements Closeable
         guest.command("/gpfixture physics", "ready=physics");
         guest.ignite(false);
         owner.ignite(true);
-        guest.chest(false);
+        guest.chest(102, 100, 0);
         guest.torch(false);
         owner.torch(true);
         guest.dig(false);
         owner.dig(true);
         owner.command("/gp3d trust GuestTest container", "Updated claim #");
-        guest.chest(true);
+        guest.chest(102, 100, 27);
         guest.build("100 100 100", false);
         owner.command("/gp3d trust GuestTest build", "Updated claim #");
         guest.torch(true);
@@ -239,7 +240,19 @@ public final class BetaSmoke implements Closeable
         owner.command("/gp3d untrust GuestTest", "Updated claim #");
         guest.build("103 100 100", false);
         guest.build("104 100 100", true);
+        // After the resize, x=103 belongs to the owner while x=104 is wilderness.
+        // An untrusted player cannot join a chest to the claimed half from outside.
+        owner.placeChest(103, "54,0 held=empty");
+        guest.placeChest(104, "54,0 held=54x1");
+        owner.placeChest(104, "54,54 held=empty");
+        guest.chest(104, 98, 0);
+        owner.chest(104, 98, 54);
+        owner.command("/gp3d trust GuestTest container", "Updated claim #");
+        guest.chest(104, 98, 54);
+        owner.command("/gp3d untrust GuestTest", "Updated claim #");
+        guest.chest(104, 98, 0);
         owner.command("/gp3d delete", "Updated claim #");
+        guest.chest(104, 98, 54);
         guest.build("100 100 100", true);
         owner.command("/gp3d 3d 3 4", "Created claim #");
         guest.build("100 99 100", true);
@@ -397,13 +410,23 @@ public final class BetaSmoke implements Closeable
         command("/gpfixture fire", allowed ? "fire=51" : "fire=0");
     }
 
-    private void chest(boolean allowed) throws IOException
+    private void placeChest(int x, String expected) throws IOException
+    {
+        hold(54);
+        click(x, 99, 98);
+        checkResult("edgechest", "edgechest=", expected);
+    }
+
+    private void chest(int x, int z, int expectedSlots) throws IOException
     {
         hold(0);
         int before = windows;
-        click(102, 100, 100);
+        slots = 0;
+        click(x, 100, z);
         hold(0); // ordered chat reply is a barrier after the open-window packet
-        if (windows != before + (allowed ? 1 : 0)) throw new AssertionError("chest access, expected=" + allowed);
+        if (windows != before + (expectedSlots > 0 ? 1 : 0) || slots != expectedSlots)
+            throw new AssertionError("chest at " + x + "," + z + " expected " + expectedSlots + " slots, got " + slots);
+        System.out.println("PASS chest at " + x + "," + z + " opened slots=" + slots);
     }
 
     private void torch(boolean allowed) throws IOException
@@ -449,6 +472,7 @@ public final class BetaSmoke implements Closeable
             if (packet instanceof Packet100OpenWindow)
             {
                 windows++;
+                slots = ((Packet100OpenWindow) packet).d;
                 send(new Packet101CloseWindow(((Packet100OpenWindow) packet).a));
             }
             if (match.test(packet))

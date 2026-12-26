@@ -155,6 +155,12 @@ public final class BetaFixture extends JavaPlugin implements Listener
             case "block":
                 player.sendMessage("block=" + world.getBlockTypeIdAt(100, 100, 102));
                 return true;
+            case "edgechest":
+                ItemStack held = player.getItemInHand();
+                player.sendMessage("edgechest=" + world.getBlockTypeIdAt(103, 100, 98)
+                        + "," + world.getBlockTypeIdAt(104, 100, 98)
+                        + " held=" + (held == null || held.getAmount() == 0 ? "empty" : held.getTypeId() + "x" + held.getAmount()));
+                return true;
             case "fire":
                 player.sendMessage("fire=" + world.getBlockTypeIdAt(104, 100, 101));
                 return true;
