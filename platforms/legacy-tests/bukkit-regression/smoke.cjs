@@ -1,4 +1,4 @@
-// Two protocol clients, no test plugins. Usage and EULA prerequisites are in README.md.
+// Two protocol clients, with an optional Folia region observer. See README.md.
 const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
 const { once } = require('node:events')
@@ -9,10 +9,13 @@ const { join, resolve } = require('node:path')
 const { setTimeout: sleep } = require('node:timers/promises')
 const mc = require('minecraft-protocol')
 
-const [version, server, plugin, eula, java] = process.argv.slice(2)
+const [version, server, plugin, eula, java, ...options] = process.argv.slice(2)
 const old = version === '1.8.8'
-assert((old || version === '1.21.11') && java,
-  'Usage: node smoke.cjs <1.8.8|1.21.11> <server.jar> <plugin.jar> <accepted eula.txt> <java>')
+const [mode, libraries] = options
+const regionTest = !old && options.length === 2 && mode === '--folia-regions' && libraries
+assert((old || version === '1.21.11') && java && (options.length === 0 || regionTest),
+  'Usage: node smoke.cjs <1.8.8|1.21.11> <server.jar> <plugin.jar> <accepted eula.txt> <java> [--folia-regions <libraries>]')
+const folia = regionTest && require('./folia/regions.cjs')
 const host = '127.0.0.1'
 const accepted = fs.readFileSync(eula, 'utf8').split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith('#'))
 assert.deepEqual(accepted, ['eula=true'], 'Supply your existing accepted eula.txt')
@@ -21,6 +24,7 @@ console.log('Temporary world and test logs:', dir)
 fs.mkdirSync(join(dir, 'plugins'))
 fs.copyFileSync(plugin, join(dir, 'plugins', 'gp3d.jar'))
 fs.copyFileSync(eula, join(dir, 'eula.txt'))
+if (folia) folia.installProbe(dir, java, libraries)
 const record = line => fs.appendFileSync(join(dir, 'clients.log'), line + '\n')
 let failure, child
 const fail = error => { failure ??= error }
@@ -55,7 +59,9 @@ function connect(username, port) {
     if (p.slot === 36) c.held = old ? p.item.blockId : p.item.itemId
   })
   c.on('open_window', p => {
-    record(username + ' opened ' + JSON.stringify(p.windowTitle))
+    const title = JSON.stringify(p.windowTitle)
+    record(username + ' opened ' + title)
+    if (folia && !title.includes('container.chest')) fail(Error('Unexpected window ' + title))
     c.windows++
     c.write('close_window', { windowId: p.windowId })
   })
@@ -83,8 +89,8 @@ function connect(username, port) {
     await until(username + ' received ' + reply, () => c.messages.some(s => s.includes(reply)))
   }
   let sequence = 0
-  c.chest = () => c.write('block_place', {
-    location: { x: 102, y: 100, z: 100 }, direction: 4, hand: 0, heldItem: { blockId: -1 },
+  c.chest = (offset = 0) => c.write('block_place', {
+    location: { x: 102 + offset, y: 100, z: 100 + offset }, direction: 4, hand: 0, heldItem: { blockId: -1 },
     cursorX: 0, cursorY: old ? 8 : 0.5, cursorZ: old ? 8 : 0.5, insideBlock: false,
     worldBorderHit: false, sequence: ++sequence
   })
@@ -94,12 +100,19 @@ function connect(username, port) {
   return c
 }
 
-async function exercise(owner, guest, restart) {
+async function exercise(owner, guest, restart, logged) {
   const commands = (...lines) => child.stdin.write(lines.join('\n') + '\n')
-  const open = async () => {
-    const prior = guest.windows
-    guest.chest()
-    await until('guest opened chest', () => guest.windows === prior + 1)
+  const open = async (player = guest, offset = 0) => {
+    const prior = player.windows
+    player.chest(offset)
+    await until(player.username + ' opened ' + (offset ? 'remote' : 'home') + ' chest', () => player.windows === prior + 1)
+  }
+  const regions = folia && folia.scenario({ owner, guest, restart, commands, logged, until, open })
+  // The control runs the same game actions without moving the other player.
+  const apart = async (other, action) => {
+    if (regions) await regions.leave(other)
+    await action()
+    if (regions) await regions.returnHome(other)
   }
   const denied = async () => {
     const prior = guest.windows
@@ -116,22 +129,30 @@ async function exercise(owner, guest, restart) {
       'give GpGuestTest iron_helmet 1', 'adjustbonusclaimblocks GpLandOwner 500',
       'summon ' + (old ? 'ArmorStand' : 'minecraft:armor_stand') + ' 100.5 100 102.5 {NoGravity:1b}')
     await until('armor stand visible', () => guest.stand !== undefined)
+    if (regions) await regions.verify(true)
     await owner.expect('/claim create 5', 'Claim created!')
-    await denied()
-    await owner.expect('/containertrust GpGuestTest', 'permission to access containers')
-    guest.interact() // A repeated denial may be rate limited. Confirm the stand stays empty.
-    await open()
-    assert(!guest.helmet)
-    await owner.expect('/trust GpGuestTest', 'permission to build in this claim')
-    guest.interact()
-    await until('build trust permits equipping stand', () => guest.helmet && owner.helmet)
+    await apart(owner, denied)
+    await apart(guest, () => owner.expect('/containertrust GpGuestTest', 'permission to access containers'))
+    await apart(owner, async () => {
+      guest.interact() // A repeated denial may be rate limited. Confirm the stand stays empty.
+      await open()
+      assert(!guest.helmet)
+    })
+    await apart(guest, () => owner.expect('/trust GpGuestTest', 'permission to build in this claim'))
+    await apart(owner, async () => {
+      guest.interact()
+      await until('build trust permits equipping stand', () => guest.helmet)
+    })
+    await until('owner sees equipped stand', () => owner.helmet)
+    if (regions) await regions.leave(guest)
   } else {
+    if (regions) await regions.resume()
     await until('helmet persisted', () => guest.helmet && owner.helmet)
     await open()
     guest.interact()
     await until('persisted trust permits removing helmet', () => !guest.helmet && !owner.helmet)
-    await owner.expect('/untrust GpGuestTest', 'Revoked')
-    await denied()
+    await apart(guest, () => owner.expect('/untrust GpGuestTest', 'Revoked'))
+    await apart(owner, denied)
     commands('give GpLandOwner golden_shovel 1')
     await until('golden shovel delivered', () => owner.held === (old ? 284 : 927))
     await owner.expect('/extendclaim 2', '457 available claim blocks')
@@ -161,7 +182,7 @@ async function run(port, restart) {
     assert(log.includes('Claims Loaded: ' + Number(restart)))
     clients.push(connect('GpLandOwner', port))
     clients.push(connect('GpGuestTest', port))
-    await exercise(...clients, restart)
+    await exercise(...clients, restart, line => log.includes(line))
   } finally {
     for (const client of clients) {
       client.closing = true
@@ -190,7 +211,7 @@ async function main() {
   fs.writeFileSync(join(dir, 'server.properties'), properties.join('\n') + '\n')
   await run(port, false)
   await run(port, true)
-  console.log('PASS Bukkit ' + version)
+  console.log('PASS Bukkit ' + version + (folia ? ' Folia regions' : ''))
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1 })
