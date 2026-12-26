@@ -50,7 +50,8 @@ val verifyLoginCompanion by tasks.registering {
         val file = companion.get().asFile
         check(file.length() <= 5_000_000)
         val prefix = "com/griefprevention/login/"
-        val expected = setOf("Activation", "DeferredCompletion", "bootstrap/ConnectionTransformer",
+        val expected = setOf("Activation", "DeferredCompletion", "VanillaLogin", "VanillaLogin\$Finish",
+            "VanillaLogin\$Completion", "bootstrap/ConnectionTransformer",
             "bootstrap/LoginPlugin", "bootstrap/LoginTransformer")
             .map { "$prefix$it.class" } + "META-INF/MANIFEST.MF"
         JarFile(file).use { jar ->
@@ -74,3 +75,22 @@ val verifyLoginCompanion by tasks.registering {
     }
 }
 tasks.check { dependsOn(verifyLoginCompanion, activationProbe) }
+
+// Separate from check because a real server needs the operator's accepted EULA and cached runtime.
+val java8 = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(8)) }
+tasks.register<Exec>("checkVanillaLogin") {
+    group = "verification"
+    description = "Test mixed vanilla and FML logins on Forge 1614, then reject vanilla with a custom machine mod."
+    val protection = forge.tasks.named<Jar>("jar")
+    val fixture = forge.tasks.named<Jar>("probeJar")
+    val companion = tasks.jar
+    val eula = providers.gradleProperty("legacyEula").map { rootProject.file(it) }
+    dependsOn(verifyLoginCompanion, fixture)
+    workingDir(forge.projectDir)
+    doFirst {
+        commandLine("python3", "-B", "smoke.py", java8.get().executablePath.asFile,
+            protection.get().archiveFile.get().asFile, fixture.get().archiveFile.get().asFile,
+            eula.orNull ?: throw GradleException("Pass -PlegacyEula=/path/to/accepted/eula.txt"),
+            "--login-compat", companion.get().archiveFile.get().asFile, "--vanilla-login")
+    }
+}

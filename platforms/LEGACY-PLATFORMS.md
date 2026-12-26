@@ -31,7 +31,7 @@ Use exactly the server profile shown. The JAR column omits the common `GriefPrev
 | 1.7.10 | Ornithe Gen2, Fabric 0.19.3 and Quilt 0.31.0-beta.9, Java 8 | Ornithe-1.7.10 | Functional on each, three clients and restart |
 | 1.7.10 | Ornithe Gen1, Fabric 0.19.3 and Quilt 0.31.0-beta.9, Java 8 | OrnitheGen1-1.7.10 | Functional on each, three clients and restart |
 | 1.7.10 | Legacy Fabric, Fabric 0.19.3, Java 8 | LegacyFabric-1.7.10 | Functional, three clients and restart |
-| 1.7.10 | Forge 10.13.4.1614, Java 8 | Forge-1.7.10 | Functional, FML clients, custom machine and restart. Login timing failures reproduced without the [experimental login component](forge-1.7.10-compat/README.md) |
+| 1.7.10 | Forge 10.13.4.1614, Java 8 | Forge-1.7.10 | Functional, FML clients, custom machine and restart. [Experimental login component](forge-1.7.10-compat/README.md) for timing failures. [Opt-in vanilla and ViaFabricPlus logins](forge-1.7.10-compat/README.md#vanilla-clients-on-native-forge-1614) tested offline on a GP3D-only server |
 | 1.7.10 | Crucible 5.4, Java 8 | Universal alone | Functional Bukkit tests, **failed** cross-claim machine isolation |
 | 1.7.10 | Crucible 5.4, Java 8 | Universal or Bukkit, plus Crucible-1.7.10 | Functional, FML clients, custom machine and restart. Login timing failures reproduced without the [experimental login component](forge-1.7.10-compat/README.md) |
 | 1.7.10 | Thermos 57 and 58 alpha, Java 8 | Universal | **Blocked** in stock SpecialSource before plugin enable |

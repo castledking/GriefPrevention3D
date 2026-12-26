@@ -1,6 +1,27 @@
-# FML 1.7.10 login timing experiment
+# FML 1.7.10 login experiments
 
-**Dedicated server experiment. Keep it out of releases.** This separate Java 8 coremod handles early TCP registration and overlapping FML handshake completions. It provides no claim protection. The [native Forge or hybrid installation](../forge-1.7.10/README.md) remains responsible for claims.
+**Dedicated server experiment. Keep it out of releases.** This separate Java 8 coremod handles early TCP registration and overlapping FML handshake completions. It also has an optional vanilla login path for native Forge 1614. It provides no claim protection. The [native Forge or hybrid installation](../forge-1.7.10/README.md) remains responsible for claims.
+
+## Vanilla clients on native Forge 1614
+
+On stock Forge 10.13.4.1614 a vanilla 1.7.10 client stayed on the login screen with zero players online, both with GP3D and with an empty mods folder. The server logged repeated `C00PacketKeepAlive` messages during negotiation. The built-in vanilla detector schedules a disconnect after ten hours. GP3D receives its player login event only after negotiation finishes.
+
+To try this on a **test server with GP3D as the only gameplay mod**, install the login companion from `build/experimental/` alongside the native GP3D JAR in `mods/`. Create the empty file `config/gp3d-allow-vanilla-1.7.10` relative to the server directory and restart. The first allowed login should log `Experimental Forge 1614 vanilla login enabled`. Remove the file and restart to disable the vanilla path. The companion's two timing fixes remain active until you remove its JAR and restart.
+
+[VanillaLogin](src/main/java/com/griefprevention/login/VanillaLogin.java) runs after the normal server login and whitelist checks. It gives a client five seconds to start FML negotiation. The first custom payload reserves that connection for Forge, even if the rest of the handshake takes longer. On both paths the server rechecks its admission rules and looks for an already connected player with the same UUID immediately before completing login.
+
+With no payload, the server tick checks that the same connection is still open, Forge accepts an empty client mod list, and only MCP, FML, Forge and GP3D are present. The registered dimensions must be the three defaults. The sorted block and item names and numeric IDs must match a fresh 1614 server, with no aliases or substitutions. An incompatible server asks the player to use Forge. Eligible clients enter through Forge's normal server player initialization with connection type `VANILLA`. The hook is restricted to the tested native dispatcher fingerprint. Hybrids retain their existing login behavior.
+
+In isolated Java 8 server tests on 2026-12-26, a plain 1.7.10 client and a Forge 1614 client each joined twice and saved a golden shovel and stick from `/claimkit`. A Minecraft 26.1.2 Fabric client with ViaFabricPlus 4.5.6 set to 1.7.6–1.7.10 also joined and saw the cooldown on a second request. None of the three clients had GP3D installed. The test used synthetic offline players. Online authentication, arbitrary client modpacks and other coremods remain unverified.
+
+After populating the [Forge runtime cache](../forge-1.7.10/README.md#build-and-reproduce), run this from the repository root.
+
+```sh
+./gradlew --offline -PlegacyPlatforms=true :forge-1.7.10-compat:checkVanillaLogin \
+  -PlegacyEula=/path/to/accepted/eula.txt
+```
+
+The three-boot loopback test checks whitelist denial, a vanilla login alongside a Forge client paused at registry acknowledgement, kit cooldown, twelve private stick markers, chest trust, restart and revocation. When the Forge client takes the last slot, a second waiting vanilla client must receive the server's full message. Adding the test machine mod on the last boot must refuse vanilla with a Forge requirement message and still allow the Forge client.
 
 ## TCP activation
 
@@ -24,7 +45,7 @@ From the repository root, use a disposable server, its libraries and an existing
 
 ```sh
 ./gradlew -PlegacyPlatforms=true :forge-1.7.10-compat:check
-compat=platforms/forge-1.7.10-compat/build/experimental/GriefPrevention3D-FML-LoginCompat-1.7.10-19.3.9.jar
+compat=platforms/forge-1.7.10-compat/build/experimental/GriefPrevention3D-FML-LoginCompat-1.7.10-20.0.0.jar
 timing=platforms/forge-1.7.10-compat/build/probes/activation-probe.jar
 probe=platforms/bukkit-1.7.10/hybrid_logins.py
 run_pair() {

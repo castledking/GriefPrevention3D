@@ -26,7 +26,7 @@ The build pins the server, Forge, MCP SRG, SpecialSource, LaunchWrapper and ASM 
 
 ## Native Forge commands
 
-Use a matching Forge client. A Java 8 client with Forge 10.13.4.1614 and no client mods completed login, received both kit items and saw the cooldown on the second request. A vanilla client can stall during FML negotiation. GP3D stays on the server.
+Use a matching Forge client for the standard installation. A Java 8 client with Forge 10.13.4.1614 and no client mods completed login, received both kit items and saw the cooldown on the second request. Stock Forge 1614 can leave vanilla clients waiting for FML negotiation indefinitely in practice. The [optional vanilla login experiment](../forge-1.7.10-compat/README.md#vanilla-clients-on-native-forge-1614) covers a native server with GP3D as its only gameplay mod. GP3D stays on the server.
 
 Operators can give a kit with `/claimkit ForgeMember` or `/claim kit ForgeMember` without changing that player’s cooldown. Name completion uses connected players. The same command without a name is available to everyone.
 

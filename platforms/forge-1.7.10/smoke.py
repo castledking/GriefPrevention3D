@@ -1,5 +1,6 @@
 """Forge 1614 integration test. Isolated, local-only and never installs into an existing server."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import queue
 import shutil
@@ -14,7 +15,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "legacy-tests"))
-from protocol5 import FmlClient, check_status, disconnect_fml, fml_markers, join_fml_pair, verify_fml_markers
+from protocol5 import Client, FmlClient, check_status, disconnect_fml, fml_markers, join_fml_pair, verify_fml_markers
 
 
 def dependencies(root, offline=False):
@@ -45,7 +46,7 @@ def dependencies(root, offline=False):
         shutil.copyfile(target, root / relative)
 
 
-def exercise(owner, visitor, send, wait, restart):
+def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
     # At restart the saved spawn can equal the requested destination. Client.loc is replaced
     # only after the position packet has been acknowledged. Wait for both fresh packets.
     def position(origin):
@@ -123,6 +124,33 @@ def exercise(owner, visitor, send, wait, restart):
         actual = markers()
         if len(actual) != len(expected) or dict(actual) != expected:
             raise AssertionError(f"Unexpected preview markers: {actual}")
+
+    if vanilla:
+        if not restart:
+            send("setblock 2 4 0 minecraft:chest")
+            command("claim create 3", "Created claim #0")
+            command("claimkit", "You received your claim kit.")
+        command("claim kit", "You can claim another kit in ")
+        command("claim show", "Claim #0 (49)")
+        command("claim blocks", "Remaining")  # finish the command preview before using the stick
+        owner.send(0x09, struct.pack(">h", 1))  # second hotbar slot in the default kit
+        before, messages = len(owner.blocks), len(owner.chats)
+        owner.click(0, 3, 1, 280)
+        owner.wait_chat("Claim #0 (49)", since=messages)
+        outline(owner, before, rectangle(-3, 3, -3, 3))
+        if restart:
+            chest(True)
+            command("untrust ForgeVisitor", "Updated")
+            chest(False)
+        else:
+            chest(False)
+            command("containertrust ForgeVisitor", "Updated")
+            chest(True)
+        if any(block in (glowstone, gold) for _, block in visitor.blocks):
+            raise AssertionError("FML visitor received private vanilla markers")
+        print("Verified vanilla claim, kit cooldown, stick and FML chest "
+              + ("trust persistence and revocation" if restart else "denial and grant"), flush=True)
+        return
 
     if restart:
         # Both updates were still in the chunk queue after the last resize. No
@@ -426,7 +454,100 @@ def queued_updates(staff, member, command, send, wait):
             print("Verified live callbacks after shrinking claim with two pending ticks", flush=True)
 
 
-def run(root, java, port, restart, login_compat=None):
+def vanilla_pair(port, clients, send, wait, restart):
+    """Keep one FML client in negotiation while the vanilla client enters play."""
+    if not restart:
+        send("whitelist on")
+        wait("Turned on the whitelist", 5)
+        try:
+            clients.append(Client("NotListed", port, timeout=8))
+        except RuntimeError as error:
+            if "white-list" not in str(error) and "whitelist" not in str(error):
+                raise
+        else:
+            raise AssertionError("Unlisted player entered the world")
+        send("whitelist off")
+        wait("Turned off the whitelist", 5)
+        print("Verified whitelist denial before vanilla negotiation", flush=True)
+
+    registry = threading.Event()
+    release = threading.Event()
+
+    class Visitor(FmlClient):
+        def _custom_payload(self, channel, data):
+            if channel == "FML|HS" and data == bytes((255, 3)):
+                if registry.is_set():
+                    raise AssertionError("Repeated FML registry acknowledgement")
+                registry.set()
+                if not release.wait(18):
+                    raise AssertionError("FML registry pause timed out")
+            super()._custom_payload(channel, data)
+
+    pending = threading.Event()
+
+    class LastSlot(Client):
+        def _plugin_message(self, body):
+            # Receiving ServerHello confirms that the initial admission check already passed.
+            if b"FML|HS" in body:
+                pending.set()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        visitor = pool.submit(Visitor, "ForgeVisitor", port, timeout=25)
+        try:
+            if not registry.wait(5):
+                raise AssertionError("Visitor did not reach the FML registry")
+            started = time.monotonic()
+            clients.append(Client("ForgeOwner", port, timeout=12))
+            elapsed = time.monotonic() - started
+            if elapsed >= 12:
+                raise AssertionError(f"Vanilla login took {elapsed:.2f}s")
+            # Stay beyond the fallback window. An FML peer that already sent its mod
+            # list must not be promoted just because its acknowledgement is late.
+            time.sleep(max(0, 6.5 - elapsed))
+            send("list")
+            wait("There are 1/2 players online:", 4)
+            wait("ForgeOwner", 2)
+            if not restart:
+                contender = pool.submit(LastSlot, "LastSlot", port, timeout=12)
+                if not pending.wait(3):
+                    raise AssertionError("Second vanilla client did not reach negotiation")
+        finally:
+            release.set()
+            clients.append(visitor.result())
+        if not restart:
+            try:
+                clients.append(contender.result())
+            except EOFError as error:
+                if "server is full" not in str(error):
+                    raise
+            else:
+                raise AssertionError("A waiting vanilla login exceeded the player limit")
+            print("Verified last slot filled by FML during vanilla wait", flush=True)
+    send("list")
+    wait("There are 2/2 players online:", 5)
+    print(f"Verified vanilla login in {elapsed:.2f}s alongside delayed FML negotiation", flush=True)
+    exercise(*clients, send, wait, restart, vanilla=True)
+
+
+def vanilla_rejection(port, clients, send, wait):
+    """The extra fixture mod requires FML negotiation, even with fallback enabled."""
+    try:
+        clients.append(Client("ForgeOwner", port, timeout=12))
+    except EOFError as error:
+        if "Forge 1.7.10" not in str(error):
+            raise AssertionError("Expected a Forge 1.7.10 disconnect message") from error
+    else:
+        raise AssertionError("Vanilla client joined with an extra mod installed")
+    send("list")
+    wait("There are 0/2 players online:", 5)
+    clients.append(FmlClient("ForgeVisitor", port))
+    send("list")
+    wait("There are 1/2 players online:", 5)
+    wait("ForgeVisitor", 2)
+    print("Verified explicit vanilla rejection and normal FML login with the fixture mod", flush=True)
+
+
+def run(root, java, port, restart, login_compat=None, *, vanilla=False, extra_mod=False):
     process = subprocess.Popen([java, "-Xmx896m", "-XX:ActiveProcessorCount=2",
                                 "-Dlog4j2.formatMsgNoLookups=true", "-jar", "forge.jar", "nogui"],
                                cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -434,10 +555,16 @@ def run(root, java, port, restart, login_compat=None):
     output = queue.Queue()
     errors = []
     markers = fml_markers(login_compat)
+    joins = []
+    connections = []
 
     def read():
         for line in process.stdout:
             print(line.rstrip(), flush=True)
+            if vanilla and " joined the game" in line:
+                joins.append(line.split(" joined the game", 1)[0].split()[-1])
+            if vanilla and "Server side " in line and " connection established" in line:
+                connections.append(line.split("Server side ", 1)[1].split()[0])
             for marker in markers:
                 if marker in line:
                     markers[marker] += 1
@@ -454,8 +581,8 @@ def run(root, java, port, restart, login_compat=None):
         process.stdin.write(command + "\n")
         process.stdin.flush()
 
-    def wait(marker):
-        deadline = time.monotonic() + 100
+    def wait(marker, timeout=100):
+        deadline = time.monotonic() + timeout
         while True:
             line = output.get(timeout=max(0, deadline - time.monotonic()))
             if line is None or errors:
@@ -472,16 +599,25 @@ def run(root, java, port, restart, login_compat=None):
         wait("players online")
         check_status(port)
         names = ("ForgeOwner", "ForgeVisitor")
-        if login_compat:
-            join_fml_pair(port, clients, FmlClient, names)
+        if vanilla:
+            if extra_mod:
+                vanilla_rejection(port, clients, send, wait)
+            else:
+                vanilla_pair(port, clients, send, wait, restart)
         else:
-            for name in names:
-                clients.append(FmlClient(name, port))
-        exercise(*clients, send, wait, restart)
-        staff_checks(clients, port, send, wait, restart)
+            if login_compat:
+                join_fml_pair(port, clients, FmlClient, names)
+            else:
+                for name in names:
+                    clients.append(FmlClient(name, port))
+            exercise(*clients, send, wait, restart)
+            staff_checks(clients, port, send, wait, restart)
         while clients:
             disconnect_fml(clients[-1], send, wait)
             clients.pop()
+        if vanilla:
+            send("list")
+            wait("There are 0/2 players online:", 5)
     finally:
         for client in clients:
             client.close()
@@ -497,6 +633,10 @@ def run(root, java, port, restart, login_compat=None):
     if process.returncode or errors:
         raise AssertionError(f"Forge exit {process.returncode}: {errors}")
     verify_fml_markers(markers)
+    if vanilla and sorted(joins) != (["ForgeVisitor"] if extra_mod else sorted(names)):
+        raise AssertionError(f"Unexpected or duplicate joins: {joins}")
+    if vanilla and connections != (["modded"] if extra_mod else ["vanilla", "modded"]):
+        raise AssertionError(f"Unexpected connection types: {connections}")
 
 
 def main():
@@ -505,20 +645,25 @@ def main():
         parser.add_argument(arg)
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--login-compat", help="Load the experimental FML companion and synchronize player logins")
+    parser.add_argument("--vanilla-login", action="store_true",
+                        help="Test opt-in vanilla access, restart and refusal with an extra mod (offline only)")
     args = parser.parse_args()
+    if args.vanilla_login and not args.login_compat:
+        parser.error("--vanilla-login requires --login-compat")
     java, plugin, fixture, eula = args.java, args.plugin, args.fixture, args.eula
     if "eula=true" not in Path(eula).read_text().splitlines():
         raise RuntimeError("Supply the EULA file from your existing server")
     with tempfile.TemporaryDirectory(prefix="forge-", dir="build") as tmp:
         root = Path(tmp)
-        dependencies(root, args.offline)
+        dependencies(root, args.offline or args.vanilla_login)
         shutil.copyfile("build/toolchain/forge.jar", root / "forge.jar")
         shutil.copyfile("build/toolchain/minecraft.jar", root / "minecraft_server.1.7.10.jar")
         (root / "mods").mkdir()
         if args.login_compat:
             shutil.copy(args.login_compat, root / "mods")
-        for jar in (plugin, fixture):
-            shutil.copy(jar, root / "mods")
+        shutil.copy(plugin, root / "mods")
+        if not args.vanilla_login:
+            shutil.copy(fixture, root / "mods")
         shutil.copyfile(eula, root / "eula.txt")
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
@@ -526,6 +671,18 @@ def main():
         (root / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nlevel-type=FLAT\nallow-flight=true\n"
             "view-distance=3\nspawn-protection=0\nonline-mode=false\ngenerate-structures=false\ngamemode=1\n")
+        if args.vanilla_login:
+            with (root / "server.properties").open("a") as properties:
+                properties.write("max-players=2\n")
+            marker = root / "config/gp3d-allow-vanilla-1.7.10"
+            marker.parent.mkdir(parents=True)
+            marker.touch()
+            for restart in (False, True):
+                run(root, java, port, restart, args.login_compat, vanilla=True)
+            shutil.copy(fixture, root / "mods")
+            run(root, java, port, True, args.login_compat, vanilla=True, extra_mod=True)
+            print("PASS Forge 1614 opt-in vanilla and FML logins, protection, restart and modded refusal.")
+            return
         run(root, java, port, False, args.login_compat)
         with (root / "config/GriefPrevention3D/alias.yml").open("x") as aliases:
             aliases.write("subcommands:\n  claim:\n    kit:\n      commands: [kit, tools]\n      standalone: [gettools]\n")

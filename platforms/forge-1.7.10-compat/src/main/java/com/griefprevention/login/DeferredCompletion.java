@@ -38,6 +38,7 @@ public final class DeferredCompletion extends FMLProxyPacket
     @Override public void func_148833_a(INetHandler handler)
     {
         if (!dispatcher.manager.func_150724_d() || dispatcher.manager.func_150729_e() != handler) return;
+        if (dispatcher instanceof VanillaLogin.Finish && !VanillaLogin.stillAllowed(dispatcher, handler)) return;
 
         // Produce and consume the original completion together on the server thread.
         // FML retains its normal codec, validation, player setup and login events.
