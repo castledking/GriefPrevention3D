@@ -2,23 +2,31 @@ package me.ryanhamshire.GriefPrevention;
 
 import com.griefprevention.test.ServerMocks;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.block.Chest;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.ItemStack;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.UUID;
 import java.util.logging.Logger;
 
@@ -27,6 +35,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -83,6 +92,78 @@ public class PlayerDropItemEventHandlerTest
         when(player.isDead()).thenReturn(false);
         when(dataStore.getPlayerData(PLAYER_UUID)).thenReturn(combatPlayerData());
         return player;
+    }
+
+    @BeforeEach
+    void resetTheftSetting()
+    {
+        plugin.config_claims_preventTheft = false;
+    }
+
+    private static Inventory protectedChest(Claim claim)
+    {
+        World world = mock(World.class);
+        when(plugin.claimsEnabledForWorld(world)).thenReturn(true);
+        Location location = new Location(world, 4, 5, 6);
+        when(dataStore.getClaimAt(location, false, null)).thenReturn(claim);
+        Chest holder = mock(Chest.class);
+        when(holder.getLocation()).thenReturn(location);
+        when(holder.getType()).thenReturn(Material.CHEST);
+        Inventory top = mock(Inventory.class);
+        when(top.getHolder()).thenReturn(holder);
+        when(top.getSize()).thenReturn(27);
+        return top;
+    }
+
+    @Test
+    void playerSlotActionsOnlyRecheckWhenTheyCanAffectTheChest()
+    {
+        PlayerEventHandler handler = new PlayerEventHandler(dataStore, plugin);
+        Player player = mock(Player.class);
+        Claim claim = mock(Claim.class);
+        Inventory chest = protectedChest(claim);
+        InventoryClickEvent event = mock(InventoryClickEvent.class);
+        when(event.getWhoClicked()).thenReturn(player);
+        when(event.getInventory()).thenReturn(chest);
+        when(event.getRawSlot()).thenReturn(28);
+        when(claim.checkPermission(player, ClaimPermission.Container, event)).thenReturn(() -> "denied");
+        when(event.getAction()).thenReturn(InventoryAction.MOVE_TO_OTHER_INVENTORY);
+        handler.onInventoryClick(event);
+        verify(event, never()).setCancelled(true);
+
+        plugin.config_claims_preventTheft = true;
+        when(event.getAction()).thenReturn(InventoryAction.PICKUP_ALL);
+        handler.onInventoryClick(event);
+        verify(event, never()).setCancelled(true);
+        when(event.getAction()).thenReturn(InventoryAction.MOVE_TO_OTHER_INVENTORY);
+        handler.onInventoryClick(event);
+        verify(event).setCancelled(true);
+        when(event.getAction()).thenReturn(InventoryAction.COLLECT_TO_CURSOR);
+        handler.onInventoryClick(event);
+        verify(event, times(2)).setCancelled(true);
+    }
+
+    @Test
+    void dragRechecksTrustOnlyForSlotsInTheOpenChest()
+    {
+        plugin.config_claims_preventTheft = true;
+        PlayerEventHandler handler = new PlayerEventHandler(dataStore, plugin);
+        Player player = mock(Player.class);
+        Claim claim = mock(Claim.class);
+        Inventory chest = protectedChest(claim);
+        InventoryDragEvent event = mock(InventoryDragEvent.class);
+        when(event.getWhoClicked()).thenReturn(player);
+        when(event.getInventory()).thenReturn(chest);
+        when(event.getRawSlots()).thenReturn(new HashSet<>(Arrays.asList(27, 28)));
+        handler.onInventoryDrag(event);
+        verify(claim, never()).checkPermission(player, ClaimPermission.Container, event);
+
+        when(event.getRawSlots()).thenReturn(new HashSet<>(Arrays.asList(26, 27)));
+        handler.onInventoryDrag(event);
+        verify(event, never()).setCancelled(true);
+        when(claim.checkPermission(player, ClaimPermission.Container, event)).thenReturn(() -> "denied");
+        handler.onInventoryDrag(event);
+        verify(event).setCancelled(true);
     }
 
     //during PvP combat, a drop click (Q on a slot, or clicking outside with an item on the

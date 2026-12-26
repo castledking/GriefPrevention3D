@@ -84,6 +84,7 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.World;
 import org.bukkit.World.Environment;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
 import org.bukkit.block.BlockFace;
 import org.bukkit.entity.AbstractHorse;
 import org.bukkit.entity.Animals;
@@ -115,6 +116,8 @@ import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.inventory.InventoryInteractEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
@@ -137,7 +140,9 @@ import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.player.PlayerTeleportEvent.TeleportCause;
 import org.bukkit.event.player.PlayerUnleashEntityEvent;
 import org.bukkit.event.vehicle.VehicleEnterEvent;
+import org.bukkit.inventory.DoubleChestInventory;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.profile.PlayerProfile;
@@ -1251,9 +1256,50 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
         }
     }
 
-    // when a player drops an item from a slot or off their cursor in an inventory window
+    // A claim or its trust can change while a block inventory remains open.
+    // Check the backing blocks at transaction time, including both chest halves.
+    private boolean deniedContainerChange(InventoryInteractEvent event, Inventory inventory, Player player) {
+        if (inventory instanceof DoubleChestInventory) {
+            DoubleChestInventory chest = (DoubleChestInventory) inventory;
+            return deniedContainerChange(event, chest.getLeftSide(), player)
+                || deniedContainerChange(event, chest.getRightSide(), player);
+        }
+        InventoryHolder holder = inventory.getHolder();
+        if (!(holder instanceof BlockState)) return false; // Personal inventories and plugin menus.
+        BlockState state = (BlockState) holder;
+        if (CompatUtil.isMaterial(state.getType(), "LECTERN")) return false;
+        Location location = state.getLocation();
+        if (location.getWorld() == null || !instance.claimsEnabledForWorld(location.getWorld())) return false;
+        Claim claim = this.dataStore.getClaimAt(location, false, null);
+        return claim != null && claim.checkPermission(player, ClaimPermission.Container, event) != null;
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    void onInventoryDrag(InventoryDragEvent event) {
+        if (!instance.config_claims_preventTheft || !(event.getWhoClicked() instanceof Player)) return;
+        Inventory top = event.getInventory();
+        for (int slot : event.getRawSlots()) {
+            if (slot < 0 || slot >= top.getSize()) continue;
+            if (deniedContainerChange(event, top, (Player) event.getWhoClicked())) event.setCancelled(true);
+            return;
+        }
+    }
+
     @EventHandler(priority = EventPriority.LOWEST)
     void onInventoryClick(InventoryClickEvent event) {
+        if (instance.config_claims_preventTheft && !event.isCancelled() && event.getWhoClicked() instanceof Player) {
+            Inventory top = event.getInventory();
+            // Shift-click and double-click can affect the top inventory even from the player's slots.
+            if (((event.getRawSlot() >= 0 && event.getRawSlot() < top.getSize())
+                    || event.getAction() == InventoryAction.MOVE_TO_OTHER_INVENTORY
+                    || event.getAction() == InventoryAction.COLLECT_TO_CURSOR
+                    || event.getAction() == InventoryAction.UNKNOWN)
+                && deniedContainerChange(event, top, (Player) event.getWhoClicked())) {
+                event.setCancelled(true);
+                return;
+            }
+        }
+
         // only the "drop" actions move an item out of a slot or off the cursor into the world
         switch (event.getAction()) {
             case DROP_ONE_SLOT:

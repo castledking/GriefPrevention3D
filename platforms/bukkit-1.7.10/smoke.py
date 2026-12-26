@@ -4,6 +4,7 @@ from pathlib import Path
 import queue
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -36,6 +37,13 @@ def exercise(owner, guest, console, restart, machine):
         guest.wait(lambda: len(guest.opened) > windows, "trusted chest open")
         guest.send(0x0d, guest.opened[-1][:1])  # Close Window
 
+    def shift_diamonds(slot, amount):
+        # Protocol 5 Click Window. The guest shift-clicks from the wilderness
+        # half of the same open double chest on both sides of /untrust.
+        body = struct.pack(">hbhbhbhh", slot, 0, slot + 1, 1, 264, amount, 0, -1)
+        guest.send(0x0e, guest.opened[-1][:1] + body)
+        console(None, f"GP3D_WINDOW_CLICK slot={slot}")
+
     probe("hoppers-on" if isinstance(guest, FmlClient) else "hoppers-off")
     probe("setup")
     owner.wait(lambda: owner.loc[0] == 8.5, "owner teleport")
@@ -46,9 +54,22 @@ def exercise(owner, guest, console, restart, machine):
             probe("hoppers")
             probe("delayed")
         chest()
+        probe("window")
+        guest.wait(lambda: guest.loc[0] == 4.5, "window teleport")
+        windows = len(guest.opened)
+        guest.click(2, 4, 9)
+        guest.wait(lambda: len(guest.opened) > windows, "open double chest")
+        shift_diamonds(0, 3)
+        probe("transferred")
         command("/untrust GuestTester", "Revoked")
+        shift_diamonds(1, 5)
+        probe("retained")
+        guest.send(0x0d, guest.opened[-1][:1])
+        probe("setup")
+        guest.wait(lambda: guest.loc[0] == 9.5, "return to single chest")
+        start = len(guest.chats)
         guest.click(8, 4, 9)
-        guest.wait_chat("permission to use")
+        guest.wait_chat("permission to use", since=start)
         command("/abandonclaim", "Claim abandoned")
         probe("deleted")
         return

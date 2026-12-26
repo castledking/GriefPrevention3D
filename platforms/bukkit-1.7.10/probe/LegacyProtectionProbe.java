@@ -38,6 +38,7 @@ import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.inventory.InventoryPickupItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -55,11 +56,21 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
     private Player guest;
     private World world;
     private boolean observeHoppers;
+    private Inventory window;
+    private boolean cancelledClick;
     private final java.util.Set<Integer> hopperEvents = new java.util.HashSet<>();
     private final java.util.Set<String> pickupEvents = new java.util.HashSet<>();
 
     @Override public void onEnable() {
         Bukkit.getPluginManager().registerEvents(this, this);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onWindowClick(InventoryClickEvent event) {
+        if (window == null || event.getWhoClicked() != guest) return;
+        check(event.isShiftClick() && event.getInventory().getSize() == 54, "shift click double chest");
+        cancelledClick = event.isCancelled();
+        getLogger().info("GP3D_WINDOW_CLICK slot=" + event.getRawSlot() + " cancelled=" + cancelledClick);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -214,6 +225,28 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
                 check(at(8, 4, 8).getArea() == 143, "persisted resize");
                 interactions(false);
                 geometry();
+                break;
+            case "window":
+                check(at(2, 4, 9) == null && at(3, 4, 9) != null, "chest spans claim");
+                guest.teleport(new Location(world, 4.5, 4, 8.5));
+                world.getBlockAt(3, 4, 9).setType(Material.CHEST);
+                world.getBlockAt(2, 4, 9).setType(Material.CHEST);
+                window = ((Chest) world.getBlockAt(2, 4, 9).getState()).getInventory();
+                check(window.getSize() == 54 && !guest.getInventory().contains(Material.DIAMOND), "empty window control");
+                window.setItem(0, new ItemStack(Material.DIAMOND, 3));
+                window.setItem(1, new ItemStack(Material.DIAMOND, 5));
+                break;
+            case "transferred":
+            case "retained":
+                int diamonds = 0;
+                for (ItemStack item : guest.getInventory().getContents()) {
+                    if (item != null && item.getType() == Material.DIAMOND) diamonds += item.getAmount();
+                }
+                ItemStack remaining = window.getItem(1);
+                check(diamonds == 3 && window.getItem(0) == null && remaining != null
+                        && remaining.getType() == Material.DIAMOND && remaining.getAmount() == 5,
+                        "open chest transfer, guest diamonds=" + diamonds);
+                check(cancelledClick == args[0].equals("retained"), "open chest permission after trust change");
                 break;
             case "deleted":
                 check(at(8, 4, 8) == null, "claim deletion");

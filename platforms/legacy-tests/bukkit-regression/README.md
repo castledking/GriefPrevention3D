@@ -18,6 +18,8 @@ node "$runner" 1.21.11 /path/to/paper-1.21.11.jar "$plugin" "$eula" /path/to/jdk
 
 Each invocation starts a fresh offline server on a dynamically selected `127.0.0.1` port. It grants 500 bonus blocks to the owner and uses the default English messages and claim costs. Two protocol clients create a claim and test chest access and precise armor stand interactions before and after container and build trust. The runner restarts the server, verifies persisted equipment and permissions, revokes access, resizes with a golden shovel, inspects ownership with a stick and abandons the claim.
 
+In the standard run the guest shift-clicks three diamonds from a chest after restart and tries to take five more from the same open window after revocation. The owner opens the chest independently to verify the five remain. After abandonment the guest reopens it to verify exactly three in their own inventory. Spigot 1.8.8, Paper, Purpur and Folia 1.21.11 passed this check. The separate Folia region and concurrency scenarios keep their own fixtures.
+
 A failed assertion or timeout gives a nonzero exit code. The printed temporary directory contains the disposable world, `initial.log`, `restart.log` and `clients.log` for diagnosis. Remove that directory after reviewing the logs. These checks cover specific Bukkit regressions. They do not establish complete protection coverage or verify rendering in a graphical client.
 
 ## Folia region changes

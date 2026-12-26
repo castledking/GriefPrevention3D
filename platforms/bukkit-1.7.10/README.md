@@ -67,6 +67,15 @@ checkers may log failed outbound lookups. Never install the probe on a live serv
   and abandonment commands. The guest attempts real chest opens. The owner receives
   glowstone and gold block-change packets and the guest is checked for marker leakage.
   Restart reuses the same flat files, players and world.
+* After restart the guest opens the wilderness half of a double chest that crosses
+  the claim boundary. The guest shift-clicks three diamonds out, loses trust and
+  shift-clicks five more from the same window. The control build gave the guest
+  all eight. CraftBukkit, Spigot, Crucible and both Thermos builds now leave three
+  with the guest and five in the chest. The probe checks the click result and
+  both inventories on the server. The plugin rechecks block-backed transactions
+  when theft protection is on. It does not force the client to close its screen.
+  Unit tests also cover mixed drags, player-side shift-clicks and double-click collection.
+  Custom plugin menus and moving storage entities need separate testing.
 * The test plugin creates a 3D subdivision, a shaped subdivision with a nested child
   and an L-shaped top-level claim. It checks their edges, floors, ceilings and cutouts
   before and after restart.

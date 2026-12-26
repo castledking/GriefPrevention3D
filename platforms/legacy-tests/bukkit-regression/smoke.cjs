@@ -57,14 +57,29 @@ function connect(username, port) {
   })
   c.windows = 0
   c.on('set_slot', p => {
-    if (p.slot === 36) c.held = old ? p.item.blockId : p.item.itemId
+    if (p.windowId === 0 && p.slot === 36) c.held = old ? p.item.blockId : p.item.itemId
+    if (p.windowId === c.menu?.id) {
+      c.menu.state = p.stateId
+      if (c.menu.items) c.menu.items[p.slot] = p.item
+    }
+  })
+  c.on('window_items', p => {
+    if (p.windowId !== c.menu?.id) return
+    c.menu.items = p.items
+    c.menu.state = p.stateId
+  })
+  c.on('transaction', p => {
+    if (p.windowId !== c.menu?.id) return
+    if (!p.accepted) c.write('transaction', { ...p, accepted: true })
+    c.menu.transaction = p
   })
   c.on('open_window', p => {
     const title = JSON.stringify(p.windowTitle)
     record(username + ' opened ' + title)
     if (folia && !title.includes('container.chest')) fail(Error('Unexpected window ' + title))
     c.windows++
-    c.write('close_window', { windowId: p.windowId })
+    if (c.keepOpen) c.menu = { id: p.windowId }
+    else c.write('close_window', { windowId: p.windowId })
   })
   for (const type of ['spawn_entity', 'spawn_entity_living']) c.on(type, p => {
     if (old ? p.type === 78 || p.type === 30 : p.type === 5) c.stand = p.entityId
@@ -109,6 +124,28 @@ async function exercise(owner, guest, restart, logged) {
     await until(player.username + ' opened ' + (offset ? 'remote' : 'home') + ' chest', () => player.windows === prior + 1)
   }
   const regions = folia && folia.scenario({ owner, guest, restart, commands, logged, until, open })
+  const inspectChest = async player => {
+    player.keepOpen = true
+    await open(player)
+    await until('chest contents received', () => player.menu?.items?.length === 63)
+    return player.menu.items
+  }
+  const closeChest = player => {
+    player.write('close_window', { windowId: player.menu.id })
+    player.keepOpen = false
+    player.menu = null
+  }
+  const shiftClick = slot => {
+    const { id, state, items } = guest.menu
+    guest.write('window_click', {
+      windowId: id, slot, mouseButton: 0, mode: 1,
+      ...(old ? { action: slot + 1, item: items[slot] } : { stateId: state, changedSlots: [], cursorItem: null })
+    })
+  }
+  const diamonds = item => (old ? item.blockId === 264 : item.itemId === 898) ? item.itemCount : 0
+  const stock = regions ? '' : old
+    ? ' 0 replace {Items:[{Slot:0b,id:"minecraft:diamond",Count:3b},{Slot:1b,id:"minecraft:diamond",Count:5b}]}'
+    : '{Items:[{Slot:0b,id:"minecraft:diamond",count:3},{Slot:1b,id:"minecraft:diamond",count:5}]}'
   // The control runs the same game actions without moving the other player.
   const apart = async (other, action) => {
     if (regions) await regions.leave(other)
@@ -129,10 +166,17 @@ async function exercise(owner, guest, restart, logged) {
   if (!restart) {
     commands('tp GpLandOwner 100.5 100 100.5', 'tp GpGuestTest 100.5 100 101.5')
     await until('teleports', () => owner.pos.y === 100 && guest.pos.y === 100)
-    commands('fill 91 99 91 109 99 109 minecraft:stone', 'setblock 102 100 100 minecraft:chest',
+    commands('fill 91 99 91 109 99 109 minecraft:stone', 'setblock 102 100 100 minecraft:chest' + stock,
       'give GpGuestTest iron_helmet 1', 'adjustbonusclaimblocks GpLandOwner 500',
       'summon ' + (old ? 'ArmorStand' : 'minecraft:armor_stand') + ' 100.5 100 102.5 {NoGravity:1b}')
     await until('armor stand visible', () => guest.stand !== undefined)
+    if (!regions) {
+      // The initial teleport loads the chunks. A player can fall into the
+      // floor before the fill command runs, saving an invalid Y on restart.
+      owner.pos = guest.pos = undefined
+      commands('tp GpLandOwner 100.5 100 100.5', 'tp GpGuestTest 100.5 100 101.5')
+      await until('both players on completed floor', () => owner.pos?.y === 100 && guest.pos?.y === 100)
+    }
     if (regions) await regions.verify(true)
     await owner.expect('/claim create 5', 'Claim created!')
     await apart(owner, denied)
@@ -155,8 +199,24 @@ async function exercise(owner, guest, restart, logged) {
     await open()
     guest.interact()
     await until('persisted trust permits removing helmet', () => !guest.helmet && !owner.helmet)
+    if (!regions) {
+      const items = await inspectChest(guest)
+      assert.deepEqual(items.slice(0, 2).map(diamonds), [3, 5])
+      shiftClick(0)
+      await until('trusted guest took first stack', () => old
+        ? guest.menu.transaction?.accepted : diamonds(guest.menu.items[0]) === 0)
+    }
     await apart(guest, () => owner.expect('/untrust GpGuestTest', 'Revoked'))
+    if (!regions) {
+      shiftClick(1)
+      closeChest(guest)
+      // The next denied interaction also confirms the preceding click was processed.
+    }
     await apart(owner, denied)
+    if (!regions) {
+      assert.deepEqual((await inspectChest(owner)).slice(0, 2).map(diamonds), [0, 5])
+      closeChest(owner)
+    }
     commands('give GpLandOwner golden_shovel 1')
     await until('golden shovel delivered', () => owner.held === (old ? 284 : 927))
     await owner.expect('/extendclaim 2', '457 available claim blocks')
@@ -164,7 +224,13 @@ async function exercise(owner, guest, restart, logged) {
     await until('stick delivered', () => owner.held === (old ? 280 : 946))
     await owner.expect(owner.chest, 'claimed by GpLandOwner')
     await owner.expect('/abandonclaim', '600 available claim blocks')
-    await open()
+    if (regions) await open()
+    else {
+      const items = await inspectChest(guest)
+      assert.equal(items.slice(27).reduce((total, item) => total + diamonds(item), 0), 3)
+      closeChest(guest)
+      console.log('PASS open chest revocation preserved both item counts')
+    }
   }
 }
 
