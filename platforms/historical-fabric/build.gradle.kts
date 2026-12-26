@@ -159,7 +159,8 @@ for (beta in listOf(true, false)) {
                     if (platform != "Babric") exclude("**/StationChunkMixin.class")
                     val values = mapOf("version" to project.version, "platform" to platform,
                         "minecraft" to if (beta) "1.0.0-beta.7.3" else game,
-                        "extraMixin" to if (beta) ", \"ExplosionFireMixin\"$station" else ", \"BlockUpdateAccessor\", \"HopperMixin\", \"HopperCartMixin\"")
+                        "extraMixin" to if (beta) ", \"ExplosionFireMixin\"$station"
+                            else ", \"BlockUpdateAccessor\", \"DoubleInventoryAccessor\", \"HopperMixin\", \"HopperCartMixin\"")
                     inputs.properties(values)
                     from("src/common/resources") { expand(values) }
                 }

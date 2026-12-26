@@ -1,6 +1,7 @@
 package com.griefprevention.historical;
 
 import com.griefprevention.historical.mixin.BlockUpdateAccessor;
+import com.griefprevention.historical.mixin.DoubleInventoryAccessor;
 import com.griefprevention.protection.BlockPoint;
 import net.minecraft.block.Block;
 import net.minecraft.block.Blocks;
@@ -12,6 +13,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.vehicle.HopperMinecartEntity;
 import net.minecraft.entity.vehicle.InventoryMinecartEntity;
+import net.minecraft.inventory.DoubleInventory;
 import net.minecraft.inventory.Inventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -34,11 +36,18 @@ public final class Game
 
     static final int MAX_Y = 255;
     static final Class<?>[] TARGETS = {BlockUpdateS2CPacket.class, HopperBlockEntity.class, DropperBlock.class,
-            BrewingStandBlockEntity.class, HopperMinecartEntity.class, InventoryMinecartEntity.class};
+            BrewingStandBlockEntity.class, HopperMinecartEntity.class, InventoryMinecartEntity.class, DoubleInventory.class};
 
     public static boolean inventory(Inventory target)
     {
         if (target instanceof BlockEntity) return MachineAccess.inventory((BlockEntity) target);
+        // A cached wrapper has no coordinates. Check both backing inventories before
+        // vanilla can consume a stack or remove a drop even if setItem is denied.
+        if (target instanceof DoubleInventory)
+        {
+            DoubleInventoryAccessor pair = (DoubleInventoryAccessor) target;
+            return inventory(pair.gp3d$first()) && inventory(pair.gp3d$second());
+        }
         return !(target instanceof Entity) || accessible((Entity) target);
     }
 

@@ -1,7 +1,8 @@
 package com.griefprevention.fixture;
 
 import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.block.entity.ChestBlockEntity;
+import net.minecraft.inventory.DoubleInventory;
+import net.minecraft.inventory.Inventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.server.entity.living.player.ServerPlayerEntity;
 import net.minecraft.world.World;
@@ -13,11 +14,11 @@ import static com.griefprevention.fixture.Blocks.put;
 /** An independent machine with no GP3D calls. Run through the world's real tile tick loop. */
 final class TestMachine extends BlockEntity
 {
+    private static final int BASE_Y = 114;
     private final ServerPlayerEntity observer;
-    private final int inside;
-    private final int outside;
-    private final ChestBlockEntity first;
-    private final ChestBlockEntity second;
+    private final Target inside;
+    private final Target outside;
+    private final DoubleInventory mixed;
 
     @SuppressWarnings("unchecked")
     static void install(ServerPlayerEntity player)
@@ -30,51 +31,81 @@ final class TestMachine extends BlockEntity
     private TestMachine(World world, int x, int z, int inside, int outside, ServerPlayerEntity observer)
     {
         this.world = world;
-        this.x = x;
-        this.y = 114;
-        this.z = z;
-        this.inside = inside;
-        this.outside = outside;
         this.observer = observer;
-        first = prepare(inside);
-        second = prepare(outside);
+        this.x = x;
+        this.y = BASE_Y;
+        this.z = z;
+        this.inside = new Target(world, inside, z);
+        this.outside = new Target(world, outside, z);
+        // Mods can combine non-adjacent inventories. Each machine can access only
+        // one half, first for the machine inside the claim and second for the other.
+        mixed = new DoubleInventory("mixed", this.inside.cached[0], this.outside.cached[0]);
     }
 
-    private ChestBlockEntity prepare(int tx)
+    private static int adjacentZ(int z) { return z == 105 ? z + 1 : z - 1; }
+
+    // Leave air gaps so a hopper cannot independently change another inventory.
+    private static int inventoryY(int index) { return BASE_Y + 3 + 2 * index; }
+
+    private static final class Target
     {
-        put(world, tx, y, z, 1, 0);
-        put(world, tx, y + 1, z, 35, 0);
-        put(world, tx, y + 2, z, 35, 0);
-        put(world, tx, y + 3, z, 54, 0);
-        ChestBlockEntity chest = (ChestBlockEntity) world.getBlockEntity(tx, y + 3, z);
-        chest.setItem(0, new ItemStack(byId(1)));
-        return chest;
+        final int x;
+        final Inventory[] cached = new Inventory[Blocks.INVENTORIES.length];
+        final DoubleInventory pair;
+
+        Target(World world, int x, int z)
+        {
+            this.x = x;
+            put(world, x, BASE_Y, z, 1, 0);
+            put(world, x, BASE_Y + 1, z, 35, 0);
+            put(world, x, BASE_Y + 2, z, 35, 0);
+            for (int i = 0; i < cached.length; ++i)
+            {
+                int y = inventoryY(i);
+                put(world, x, y, z, Blocks.INVENTORIES[i], 0);
+                cached[i] = (Inventory) world.getBlockEntity(x, y, z);
+                cached[i].setItem(0, new ItemStack(byId(1)));
+            }
+            put(world, x, inventoryY(0), adjacentZ(z), 54, 0);
+            Inventory adjacent = (Inventory) world.getBlockEntity(x, inventoryY(0), adjacentZ(z));
+            pair = new DoubleInventory("pair", adjacent, cached[0]);
+        }
     }
 
     @Override
     public void tick()
     {
-        attempt(inside, first, x == 10);
-        attempt(outside, second, x == 12);
+        attempt(inside, x == 10);
+        attempt(outside, x == 12);
+        Blocks.insert(this, mixed, false);
         markRemoved();
         if (observer != null) Blocks.reply(observer, "verified environment");
     }
 
-    private void attempt(int tx, ChestBlockEntity cached, boolean allowed)
+    private void attempt(Target target, boolean allowed)
     {
+        int tx = target.x;
         put(world, tx, y, z, 3, 0);
         Blocks.faceWest(world, tx, y + 1, z);
         world.getChunk(tx, z).setBlockMetadataAt(tx & 15, y + 2, z & 15, 4);
-        boolean visible = world.getBlockEntity(tx, y + 3, z) != null;
-        if ((world.getChunk(tx, z).getBlockEntityAt(tx & 15, y + 3, z & 15) != null) != allowed)
-            throw new AssertionError("Chunk lookup at " + tx);
-        boolean readable = cached.getItem(0) != null;
-        boolean removed = cached.removeItem(0, 1) != null;
-        cached.setItem(1, new ItemStack(byId(3)));
-        Blocks.insert(cached, allowed);
-        if ((get(world, tx, y, z) == 3) != allowed || visible != allowed || readable != allowed || removed != allowed)
-            throw new AssertionError("Tile tick from " + x + " to " + tx + ", wrote=" + (get(world, tx, y, z) == 3)
-                    + ", lookup=" + visible + ", read=" + readable + ", extracted=" + removed);
+        if ((get(world, tx, y, z) == 3) != allowed)
+            throw new AssertionError("Tile write from " + x + " to " + tx);
+        for (int i = 0; i < target.cached.length; ++i)
+        {
+            Inventory cached = target.cached[i];
+            int ty = inventoryY(i);
+            boolean visible = world.getBlockEntity(tx, ty, z) != null;
+            boolean inChunk = world.getChunk(tx, z).getBlockEntityAt(tx & 15, ty, z & 15) != null;
+            boolean readable = cached.getItem(0) != null;
+            boolean removed = cached.removeItem(0, 1) != null;
+            cached.setItem(1, new ItemStack(byId(3)));
+            if (visible != allowed || inChunk != allowed || readable != allowed || removed != allowed)
+                throw new AssertionError("Tile tick from " + x + " to " + tx + ", block=" + Blocks.INVENTORIES[i]
+                        + ", lookup=" + visible + ", chunk=" + inChunk + ", read=" + readable + ", extracted=" + removed);
+        }
+        target.pair.setItem(2, new ItemStack(byId(1)));
+        Blocks.insert(this, target.cached[0], allowed);
+        Blocks.insert(this, target.pair, allowed);
     }
 
     static void verify(World world)
@@ -88,11 +119,17 @@ final class TestMachine extends BlockEntity
 
     private static void verify(World world, int x, int z, boolean allowed)
     {
-        ChestBlockEntity chest = (ChestBlockEntity) world.getBlockEntity(x, 117, z);
-        if (get(world, x, 114, z) != (allowed ? 3 : 1)
-                || world.getBlockMetadata(x, 115, z) != (allowed ? 4 : 0)
-                || world.getBlockMetadata(x, 116, z) != (allowed ? 4 : 0)
-                || (chest.getItem(0) == null) != allowed || (chest.getItem(1) != null) != allowed)
+        for (int i = 0; i < Blocks.INVENTORIES.length; ++i)
+        {
+            Inventory inventory = (Inventory) world.getBlockEntity(x, inventoryY(i), z);
+            if ((inventory.getItem(0) == null) != allowed || (inventory.getItem(1) != null) != allowed)
+                throw new AssertionError("Inventory side effects at " + x + ", " + z + ", block=" + Blocks.INVENTORIES[i]);
+        }
+        Inventory adjacent = (Inventory) world.getBlockEntity(x, inventoryY(0), adjacentZ(z));
+        if (get(world, x, BASE_Y, z) != (allowed ? 3 : 1)
+                || adjacent.getItem(0) != null || (adjacent.getItem(2) != null) != allowed
+                || world.getBlockMetadata(x, BASE_Y + 1, z) != (allowed ? 4 : 0)
+                || world.getBlockMetadata(x, BASE_Y + 2, z) != (allowed ? 4 : 0))
             throw new AssertionError("Tile side effects at " + x + ", " + z + ", expected allowed=" + allowed);
     }
 }

@@ -10,6 +10,7 @@ import net.minecraft.entity.projectile.ArrowEntity;
 import net.minecraft.entity.vehicle.BoatEntity;
 import net.minecraft.entity.vehicle.ChestMinecartEntity;
 import net.minecraft.entity.vehicle.HopperMinecartEntity;
+import net.minecraft.inventory.Inventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.network.PacketByteBuf;
@@ -24,17 +25,39 @@ import java.util.Random;
 
 final class Blocks
 {
-    static void insert(ChestBlockEntity chest, boolean allowed)
+    static final int[] INVENTORIES = {54, 23, 61, 117, 154, 158}; // Chest, dispenser, furnace, brewing stand, hopper, dropper
+
+    static void insert(TestMachine machine, Inventory inventory, boolean allowed)
+    {
+        insertAndPickUp(machine, inventory, allowed);
+        if (inventory instanceof ChestBlockEntity)
+        {
+            ChestBlockEntity chest = (ChestBlockEntity) inventory;
+            MachineInventory custom = new MachineInventory(chest);
+            insertAndPickUp(machine, custom, allowed);
+            if (custom.accessed != allowed) throw new AssertionError("Custom inventory access at " + chest.x);
+            insertAndPickUp(machine, new ChestMinecartEntity(machine.getWorld(), chest.x + .5, chest.y, chest.z + .5), allowed);
+        }
+    }
+
+    private static void insertAndPickUp(TestMachine machine, Inventory inventory, boolean allowed)
     {
         ItemStack stack = new ItemStack(byId(57));
-        ItemStack leftover = HopperBlockEntity.pushItem(chest, stack, -1);
+        ItemStack leftover = HopperBlockEntity.pushItem(inventory, stack, -1);
         if (allowed)
         {
-            if (leftover != null || chest.removeItemQuietly(0) != stack)
+            if (leftover != null || inventory.removeItemQuietly(0) != stack)
                 throw new AssertionError("Allowed machine insertion");
         }
-        else if (leftover != stack || stack.size != 1 || chest.removeItemQuietly(0) != null)
-            throw new AssertionError("Blocked machine insertion lost an item");
+        else if (leftover != stack || stack.size != 1 || inventory.removeItemQuietly(0) != null)
+            throw new AssertionError("Blocked machine insertion lost an item in " + inventory.getClass());
+
+        ItemEntity drop = new ItemEntity(machine.getWorld(), machine.x, machine.y, machine.z, new ItemStack(byId(41)));
+        boolean pickedUp = HopperBlockEntity.pickUpItem(inventory, drop);
+        ItemStack stored = inventory.removeItemQuietly(0);
+        if (pickedUp != allowed || drop.removed != allowed || (stored != null) != allowed
+                || (allowed ? stored : drop.getItem()).size != 1)
+            throw new AssertionError("Machine pickup into " + inventory.getClass() + ", expected allowed=" + allowed);
     }
 
     static void hopper(World world)
