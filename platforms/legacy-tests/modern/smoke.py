@@ -13,7 +13,7 @@ import threading
 import time
 import urllib.request
 
-from client26 import VERSIONS
+from client26 import VERSIONS, protection
 
 INSTALLER = "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-installer/0.15.1/quilt-installer-0.15.1.jar"
 SHA256 = "0a229138caa1b87fd8f5622038410696f98bb85871a279640e7002404c4d0dc2"
@@ -40,6 +40,24 @@ def run(args, directory, port, phase, launch):
 
     thread = threading.Thread(target=read, daemon=True)
     thread.start()
+
+    def console(command, expected=None):
+        process.stdin.write(command + "\n")
+        process.stdin.flush()
+        if expected:
+            deadline = time.monotonic() + 15
+            while True:
+                try:
+                    line = output.get(timeout=max(0, deadline - time.monotonic()))
+                except queue.Empty as timeout:
+                    raise TimeoutError(f"No {expected!r} after {command}") from timeout
+                if line is None or errors:
+                    raise RuntimeError(f"Server failed during {command}")
+                if "Test failed" in line:
+                    raise RuntimeError(f"World state mismatch for {command}")
+                if expected in line:
+                    return
+
     try:
         deadline = time.monotonic() + 180
         while True:
@@ -48,8 +66,7 @@ def run(args, directory, port, phase, launch):
                 raise RuntimeError(f"Server startup failed: {errors}")
             if "Done (" in line:
                 break
-        process.stdin.write("gpstatus\n")
-        process.stdin.flush()
+        console("gpstatus")
         # Newer servers can still be preparing the first tick when they print "Done".
         if args.boot_only or args.minecraft in VERSIONS:
             count = 0 if phase == "create" else 1
@@ -61,7 +78,9 @@ def run(args, directory, port, phase, launch):
                     if f"claims: {count} loaded from" not in line:
                         raise RuntimeError(f"Unexpected GP3D status: {line.rstrip()}")
                     break
-        if not args.boot_only:
+        if args.protection:
+            protection(VERSIONS[args.minecraft], port, phase, console)
+        elif not args.boot_only:
             player_session(args, port, phase)
     finally:
         if process.poll() is None:
@@ -92,12 +111,17 @@ def main():
     parser.add_argument("minecraft")
     parser.add_argument("jar", type=Path)
     parser.add_argument("--java", default="java")
+    parser.add_argument("--installer-java", help="Java 17+ for the Quilt installer when the server needs an older JVM")
     parser.add_argument("--loader", default="0.30.2")
     parser.add_argument("--gradle-home", type=Path, default=Path(os.getenv("GRADLE_USER_HOME", Path.home() / ".gradle")))
     parser.add_argument("--platform", choices=("fabric", "quilt", "neoforge"), default="quilt")
     parser.add_argument("--server-dir", type=Path)
-    parser.add_argument("--boot-only", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--boot-only", action="store_true")
+    mode.add_argument("--protection", action="store_true", help="Check two players, chest access and block breaking on 26.2–26.4.1")
     args = parser.parse_args()
+    if args.protection and args.minecraft not in VERSIONS:
+        parser.error("--protection requires a supported client26.py version")
     cache = args.gradle_home / "caches/griefprevention3d"
     family = "neoforge" if args.platform == "neoforge" else "fabric"
     base = cache / (family + "-servers")
@@ -121,7 +145,7 @@ def main():
                     installer.write_bytes(response.read())
             if hashlib.sha256(installer.read_bytes()).hexdigest() != SHA256:
                 raise RuntimeError("Unexpected Quilt installer")
-            subprocess.run([args.java, "-jar", installer, "install", "server", args.minecraft, args.loader],
+            subprocess.run([args.installer_java or args.java, "-jar", installer, "install", "server", args.minecraft, args.loader],
                            cwd=temp, check=True, timeout=180)
             if not (server / "quilt-server-launch.jar").is_file():
                 raise RuntimeError(f"Quilt installer did not create a server for {args.minecraft} and {args.loader}")
@@ -160,7 +184,8 @@ def main():
         run(args, server, port, "create", launch)
         if not args.boot_only:
             run(args, server, port, "restart", launch)
-        print(f"PASS {'boot' if args.boot_only else 'client and restart'} {args.platform}, Minecraft {args.minecraft}, cache {base.name}")
+        check = "boot" if args.boot_only else "protection and restart" if args.protection else "client and restart"
+        print(f"PASS {check} {args.platform}, Minecraft {args.minecraft}, cache {base.name}")
 
 
 if __name__ == "__main__":
