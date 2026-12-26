@@ -110,6 +110,8 @@ class LegacyClaimsTest
         assertTrue(command(bob, true, "aclaim ignore"));
         assertTrue(claims.canBuild(bob, "world", 0, 64, 0));
         assertTrue(claims.canUse(bob, "world", 0, 64, 0));
+        assertFalse(claims.canUseWithoutStaff(bob, "world", 0, 64, 0));
+        assertTrue(claims.canUseWithoutStaff(alice, "world", 0, 64, 0));
         assertFalse(claims.canBuild(null, "world", 0, 64, 0));
         assertFalse(command(bob, true, "trust Bob"));
         assertFalse(command(bob, true, "claim resize 2"));

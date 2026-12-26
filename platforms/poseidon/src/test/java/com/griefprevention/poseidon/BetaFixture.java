@@ -1,6 +1,8 @@
 package com.griefprevention.poseidon;
 
+import net.minecraft.server.EntityPlayer;
 import net.minecraft.server.IInventory;
+import net.minecraft.server.Packet102WindowClick;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -56,7 +58,8 @@ import java.util.Set;
 public final class BetaFixture extends JavaPlugin implements Listener
 {
     private Boat boat;
-    private PermissionAttachment trustDeny, staffDeny;
+    private PermissionAttachment trustDeny, staffDeny, staffGrant;
+    private boolean blockMenus;
     private StorageMinecart cart;
     private int targetX;
     private Boolean boatCancelled, meleeCancelled, arrowCancelled, shooterlessCancelled, dispenseCancelled;
@@ -69,6 +72,11 @@ public final class BetaFixture extends JavaPlugin implements Listener
     @Override
     public void onEnable()
     {
+        // A plugin at an earlier priority may have its own menu restrictions.
+        for (Event.Type type : new Event.Type[]{Event.Type.PLAYER_INTERACT, Event.Type.PLAYER_INTERACT_ENTITY})
+            getServer().getPluginManager().registerEvent(type, this, (listener, raw) -> {
+                if (blockMenus) ((Cancellable) raw).setCancelled(true);
+            }, Event.Priority.High, this);
         getServer().getPluginManager().registerEvent(Event.Type.VEHICLE_MOVE, this, (listener, raw) -> {
             VehicleMoveEvent move = (VehicleMoveEvent) raw;
             if (move.getVehicle() != cart || move.getFrom().getBlockX() == move.getTo().getBlockX()) return;
@@ -256,6 +264,51 @@ public final class BetaFixture extends JavaPlugin implements Listener
                         throw new AssertionError("Missing GP3D command /" + alias);
                 }
                 break;
+            case "blockmenus":
+                blockMenus = Boolean.parseBoolean(args[1]);
+                break;
+            case "grantignore":
+                staffGrant = player.addAttachment(this, "griefprevention.ignoreclaims", true);
+                break;
+            case "clearignore":
+                player.removeAttachment(staffGrant);
+                staffGrant = null;
+                break;
+            case "staffclick":
+                // The owner triggers this while the guest's actual protocol window is open.
+                // Use the play handler directly so no scheduler tick can split the two steps.
+                Player viewer = getServer().getPlayer("GuestTest");
+                EntityPlayer handle = ((CraftPlayer) viewer).getHandle();
+                if (handle.activeContainer == handle.defaultContainer || handle.activeContainer.windowId != Integer.parseInt(args[1]))
+                    throw new AssertionError("Expected the open guest window");
+                Packet102WindowClick click = new Packet102WindowClick();
+                click.a = handle.activeContainer.windowId;
+                click.b = args.length > 3 ? Integer.parseInt(args[3]) : 0;
+                click.d = 1001;
+                IInventory source = handle.activeContainer.b(0).inventory;
+                int count = diamonds(source.getItem(click.b));
+                if (count == 0) throw new AssertionError("Missing initial stack");
+                click.e = new net.minecraft.server.ItemStack(264, count, 0);
+                click.f = true;
+                if ("warp".equals(args[2]))
+                {
+                    if (source != ((CraftEntity) cart).getHandle() || cart.getLocation().getBlockX() != 104)
+                        throw new AssertionError("Expected the open cart in wilderness");
+                    cart.teleport(new Location(world, 103.5, 100.1, 102.5));
+                    if (cart.getLocation().getBlockX() != 103) throw new AssertionError("Cart did not teleport");
+                }
+                else if (!"allow".equals(args[2]))
+                {
+                    String node = "griefprevention." + args[2];
+                    if (!viewer.hasPermission(node)) throw new AssertionError("Missing starting permission");
+                    staffDeny = viewer.addAttachment(this, node, false);
+                    if (viewer.hasPermission(node)) throw new AssertionError("Permission still granted");
+                }
+                handle.netServerHandler.a(click);
+                player.sendMessage("staffclick=" + diamonds(source)
+                        + " player=" + diamonds(handle.inventory) + " cursor=" + diamonds(handle.inventory.j())
+                        + " closed=" + (handle.activeContainer == handle.defaultContainer));
+                return true;
             case "denystaff":
                 staffDeny = player.addAttachment(this, "griefprevention.deleteclaims", false);
                 staffDeny.setPermission("griefprevention.adjustclaimblocks", false);

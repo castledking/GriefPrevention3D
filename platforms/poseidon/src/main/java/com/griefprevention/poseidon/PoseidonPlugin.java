@@ -50,7 +50,7 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
             claims = new LegacyClaims(data, 0, 127, new BetaMessages(settings));
             inspection = new BetaInspection(this, claims, settings);
             windows = new BetaWindows(claims);
-            new BetaProtection(this, claims).register();
+            new BetaProtection(this, claims, windows).register();
 
             getServer().getPluginManager().registerEvent(Event.Type.VEHICLE_MOVE, this,
                     (listener, event) -> windows.moved((VehicleMoveEvent) event, players), Event.Priority.Highest, this);
@@ -83,6 +83,7 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
         ready = false;
         getServer().getScheduler().cancelTasks(this);
         if (inspection != null) inspection.close();
+        if (windows != null) players.keySet().forEach(windows::closeGuarded);
         for (UUID id : players.values()) claims.quit(id);
         players.clear();
     }

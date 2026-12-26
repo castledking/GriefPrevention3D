@@ -236,6 +236,12 @@ public final class LegacyClaims
         return canInteract(at(world, x, y, z), id, ClaimTrustLevel.CONTAINER);
     }
 
+    /** Whether a menu can stay open independently of the viewer's live staff permissions. */
+    public synchronized boolean canUseWithoutStaff(UUID id, String world, int x, int y, int z)
+    {
+        return allows(at(world, x, y, z), id, ClaimTrustLevel.CONTAINER);
+    }
+
     public synchronized boolean canAccess(UUID id, String world, int x, int y, int z)
     {
         return canInteract(at(world, x, y, z), id, ClaimTrustLevel.ACCESS);

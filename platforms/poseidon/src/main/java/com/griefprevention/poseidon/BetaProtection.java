@@ -12,6 +12,7 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.Monster;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
+import org.bukkit.entity.StorageMinecart;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.Listener;
@@ -56,12 +57,14 @@ final class BetaProtection implements Listener
     private static final BlockFace[] HORIZONTAL = {BlockFace.NORTH, BlockFace.SOUTH, BlockFace.WEST, BlockFace.EAST};
     private final PoseidonPlugin plugin;
     private final LegacyClaims claims;
+    private final BetaWindows windows;
     private Egg hatchingEgg;
 
-    BetaProtection(PoseidonPlugin plugin, LegacyClaims claims)
+    BetaProtection(PoseidonPlugin plugin, LegacyClaims claims, BetaWindows windows)
     {
         this.plugin = plugin;
         this.claims = claims;
+        this.windows = windows;
     }
 
     void register()
@@ -101,8 +104,16 @@ final class BetaProtection implements Listener
                 e -> e.blockList().stream().allMatch(b -> claims.canExplode(world(b), b.getX(), b.getY(), b.getZ())));
         protect(Event.Type.ENTITY_INTERACT, EntityInteractEvent.class, e -> !claimed(e.getBlock()));
         protect(Event.Type.ENTITY_DAMAGE, EntityDamageEvent.class, this::damage);
-        protect(Event.Type.PLAYER_INTERACT_ENTITY, PlayerInteractEntityEvent.class,
-                e -> use(plugin.actor(e.getPlayer()), e.getRightClicked().getLocation()));
+        protect(Event.Type.PLAYER_INTERACT_ENTITY, PlayerInteractEntityEvent.class, e -> {
+            UUID id = plugin.actor(e.getPlayer());
+            Entity entity = e.getRightClicked();
+            Location at = entity.getLocation();
+            if (!use(id, at)) return false;
+            // Even a wilderness cart can teleport into a claim without a movement event.
+            if (!(entity instanceof StorageMinecart)) return true;
+            windows.openCart(e.getPlayer(), id, (StorageMinecart) entity);
+            return false;
+        });
         protect(Event.Type.VEHICLE_ENTER, VehicleEnterEvent.class,
                 e -> use(actor(e.getEntered()), e.getVehicle().getLocation()));
         protect(Event.Type.VEHICLE_DAMAGE, VehicleDamageEvent.class,
@@ -176,6 +187,23 @@ final class BetaProtection implements Listener
         return false;
     }
 
+    private boolean ordinaryAccess(UUID id, Block block)
+    {
+        return claims.canUseWithoutStaff(id, world(block), block.getX(), block.getY(), block.getZ());
+    }
+
+    private boolean inventory(PlayerInteractEvent event, Player player, Block block)
+    {
+        // Also check the protected half when clicking the wilderness side of a double chest.
+        boolean chest = block.getTypeId() == 54;
+        UUID id = plugin.actor(player);
+        if (ordinaryAccess(id, block) && (!chest || checkChest(block, other -> ordinaryAccess(id, other)))) return true;
+        if (!container(player, block) || (chest && !checkChest(block, other -> container(player, other)))) return false;
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK) return true;
+        windows.openBlock(player, id, block);
+        return false;
+    }
+
     private boolean edit(Player player, Block b)
     {
         if (!build(player, b)) return false;
@@ -226,9 +254,9 @@ final class BetaProtection implements Listener
         }
         switch (b.getTypeId())
         {
-            case 54: // Check both halves even when the clicked half is in wilderness.
-                return container(player, b) && checkChest(b, other -> container(player, other));
-            case 23: case 61: case 62: case 84: case 92: // dispenser, furnaces, jukebox, cake
+            case 54: case 23: case 61: case 62: // chest, dispenser, furnaces
+                return inventory(event, player, b);
+            case 84: case 92: // jukebox, cake
                 return container(player, b);
             case 26:
                 // Nether beds explode without a prime event. The center can be two blocks

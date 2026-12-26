@@ -6,6 +6,7 @@ import net.minecraft.server.ContainerChest;
 import net.minecraft.server.ContainerDispenser;
 import net.minecraft.server.ContainerFurnace;
 import net.minecraft.server.Entity;
+import net.minecraft.server.EntityHuman;
 import net.minecraft.server.EntityPlayer;
 import net.minecraft.server.IInventory;
 import net.minecraft.server.InventoryLargeChest;
@@ -13,6 +14,7 @@ import net.minecraft.server.InventoryPlayer;
 import net.minecraft.server.ItemStack;
 import net.minecraft.server.TileEntity;
 import org.bukkit.Location;
+import org.bukkit.block.Block;
 import org.bukkit.craftbukkit.entity.CraftEntity;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Player;
@@ -22,8 +24,12 @@ import org.bukkit.event.vehicle.VehicleMoveEvent;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
+import java.util.AbstractSet;
+import java.util.Iterator;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /** Beta Bukkit has no portable inventory-click event or server-side close API. */
 final class BetaWindows
@@ -32,6 +38,7 @@ final class BetaWindows
     // Resolve once on enable so an incompatible layout fails the plugin's startup check.
     private final Field first = half("b");
     private final Field second = half("c");
+    private final Field blocked;
     private final LegacyClaims claims;
 
     BetaWindows(LegacyClaims claims)
@@ -48,7 +55,82 @@ final class BetaWindows
         {
             throw new IllegalStateException("Expected Beta 1.7.3 cursor and inventory close methods", error);
         }
+        // All five hosts consult this set in Container.c(viewer) immediately before
+        // processing a click. Verify its meaning, not just the obfuscated field name.
+        try
+        {
+            blocked = Container.class.getDeclaredField("b");
+            blocked.setAccessible(true);
+            Container probe = new Container() {
+                @Override public boolean b(EntityHuman viewer) { return true; }
+            };
+            if (!probe.c(null)) throw new IllegalStateException("Unexpected initial Beta transaction state");
+            blocked.set(probe, new TransactionGuard(blockedViewers(probe), () -> false));
+            if (probe.c(null)) throw new IllegalStateException("Missing Beta inventory transaction check");
+        }
+        catch (ReflectiveOperationException error)
+        {
+            throw new IllegalStateException("Expected Beta 1.7.3 inventory transaction check", error);
+        }
         this.claims = claims;
+    }
+
+    // Bukkit's interact event runs just before the host opens the inventory. For
+    // staff-only access and moving carts, perform the same activation once here
+    // and consume the event so even the first click is guarded.
+    void openBlock(Player player, UUID actor, Block block)
+    {
+        if (player.getWorld() != block.getWorld()) return;
+        EntityPlayer viewer = ((CraftPlayer) player).getHandle();
+        net.minecraft.server.Block.byId[block.getTypeId()].interact(viewer.world,
+                block.getX(), block.getY(), block.getZ(), viewer);
+        recheck(player, actor);
+    }
+
+    void openCart(Player player, UUID actor, StorageMinecart cart)
+    {
+        if (player.getWorld() != cart.getWorld()) return;
+        ((CraftPlayer) player).getHandle().c(((CraftEntity) cart).getHandle());
+        recheck(player, actor);
+    }
+
+    @SuppressWarnings("unchecked")
+    private Set<EntityHuman> blockedViewers(Container open) throws IllegalAccessException
+    {
+        return (Set<EntityHuman>) blocked.get(open);
+    }
+
+    // Preserve the server's own transaction rejection and acknowledgement state.
+    // This delegate belongs to one window. No change to the server packet registry.
+    private static final class TransactionGuard extends AbstractSet<EntityHuman>
+    {
+        private final Set<EntityHuman> original;
+        private final BooleanSupplier access;
+
+        TransactionGuard(Set<EntityHuman> original, BooleanSupplier access)
+        {
+            this.original = original;
+            this.access = access;
+        }
+
+        @Override public boolean contains(Object viewer) { return !access.getAsBoolean() || original.contains(viewer); }
+        @Override public Iterator<EntityHuman> iterator() { return original.iterator(); }
+        @Override public int size() { return original.size(); }
+        @Override public boolean add(EntityHuman viewer) { return original.add(viewer); }
+        @Override public boolean remove(Object viewer) { return original.remove(viewer); }
+    }
+
+    void closeGuarded(Player player)
+    {
+        EntityPlayer viewer = ((CraftPlayer) player).getHandle();
+        try
+        {
+            if (blockedViewers(viewer.activeContainer) instanceof TransactionGuard) close(viewer);
+        }
+        catch (IllegalAccessException error)
+        {
+            throw new IllegalStateException(error);
+        }
     }
 
     private static Field half(String name)
@@ -96,8 +178,35 @@ final class BetaWindows
         // In each of these Beta menus slot zero belongs to the opened inventory.
         IInventory inventory = open.b(0).inventory;
         if (cart != null && inventory != cart) return;
-        if (allowed(inventory, actor)) return;
+        if (!(inventory instanceof Entity) && allowed(inventory, actor, false)) return;
+        if (!allowed(inventory, actor, true))
+        {
+            close(handle);
+            return;
+        }
 
+        // Also covers a window which first became staff-only after a change
+        // to the claim, trust list or position of its backing cart.
+        try
+        {
+            Set<EntityHuman> original = blockedViewers(open);
+            if (!(original instanceof TransactionGuard))
+                blocked.set(open, new TransactionGuard(original, () -> {
+                    if (handle.activeContainer != open) return false;
+                    if (allowed(inventory, actor, true)) return true;
+                    close(handle);
+                    return false;
+                }));
+        }
+        catch (IllegalAccessException error)
+        {
+            close(handle);
+            throw new IllegalStateException(error);
+        }
+    }
+
+    private static void close(EntityPlayer handle)
+    {
         // A normal Beta close drops the carried stack. Return as much as fits to
         // the player before closing. Only a leftover stack follows vanilla's drop path.
         ItemStack carried = handle.inventory.j();
@@ -110,14 +219,14 @@ final class BetaWindows
         if (carried != null) handle.updateInventory(handle.defaultContainer);
     }
 
-    private boolean allowed(IInventory inventory, UUID actor)
+    private boolean allowed(IInventory inventory, UUID actor, boolean staff)
     {
         if (inventory instanceof InventoryLargeChest)
         {
             try
             {
-                return allowed((IInventory) first.get(inventory), actor)
-                        && allowed((IInventory) second.get(inventory), actor);
+                return allowed((IInventory) first.get(inventory), actor, staff)
+                        && allowed((IInventory) second.get(inventory), actor, staff);
             }
             catch (IllegalAccessException error)
             {
@@ -127,13 +236,18 @@ final class BetaWindows
         if (inventory instanceof TileEntity)
         {
             TileEntity tile = (TileEntity) inventory;
-            return tile.world != null && claims.canUse(actor, tile.world.getWorld().getName(), tile.x, tile.y, tile.z);
+            return tile.world != null && allowed(actor, tile.world.getWorld().getName(), tile.x, tile.y, tile.z, staff);
         }
         if (inventory instanceof Entity)
         {
             Location at = ((Entity) inventory).getBukkitEntity().getLocation();
-            return claims.canUse(actor, at.getWorld().getName(), at.getBlockX(), at.getBlockY(), at.getBlockZ());
+            return allowed(actor, at.getWorld().getName(), at.getBlockX(), at.getBlockY(), at.getBlockZ(), staff);
         }
         return false;
+    }
+
+    private boolean allowed(UUID actor, String world, int x, int y, int z, boolean staff)
+    {
+        return staff ? claims.canUse(actor, world, x, y, z) : claims.canUseWithoutStaff(actor, world, x, y, z);
     }
 }

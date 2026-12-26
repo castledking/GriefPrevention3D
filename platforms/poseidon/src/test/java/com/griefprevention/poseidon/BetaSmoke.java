@@ -268,6 +268,34 @@ public final class BetaSmoke implements Closeable
         guest.chest(102, 100, 0);
         guest.command("/ignoreclaims", "§aNow ignoring claims.");
         guest.command("/gpfixture seedblock 54", "ready=seedblock");
+        owner.command("/gpfixture blockmenus true", "ready=blockmenus");
+        guest.chest(102, 100, 0);
+        owner.command("/gpfixture blockmenus false", "ready=blockmenus");
+        guest.openWindow(102, 100, 27);
+        owner.checkResult("staffclick " + guest.windowId + " allow", "staffclick=", "0 player=3 cursor=0 closed=false");
+        guest.send(new Packet101CloseWindow(guest.windowId));
+        guest.revokeAndClick(owner, "ignoreclaims", 54, 27);
+        guest.chest(102, 100, 0);
+        guest.command("/ic", "§aNow ignoring claims.");
+        guest.revokeAndClick(owner, "ignoreclaims", 61, 3);
+        guest.command("/ic", "§aNow ignoring claims.");
+        guest.revokeAndClick(owner, "ignoreclaims", 23, 9);
+        // Existing inventory remains usable through ordinary trust, even with staff access denied.
+        guest.command("/ic", "§aNow ignoring claims.");
+        guest.command("/gpfixture seedblock 54", "ready=seedblock");
+        guest.openWindow(102, 100, 27);
+        owner.command("/containertrust GuestTest", "§aGranted GuestTest permission");
+        owner.checkResult("staffclick " + guest.windowId + " ignoreclaims", "staffclick=", "0 player=3 cursor=0 closed=false");
+        guest.send(new Packet101CloseWindow(guest.windowId));
+        guest.command("/gpfixture allowstaff", "ready=allowstaff");
+        // Conversely, the same open window may become dependent on staff access.
+        guest.command("/ic", "§aNow ignoring claims.");
+        guest.command("/gpfixture seedblock 54", "ready=seedblock");
+        guest.openWindow(102, 100, 27);
+        owner.command("/untrust GuestTest", "§aRevoked GuestTest");
+        guest.revokeAndClick(owner, "ignoreclaims");
+        guest.command("/ignoreclaims", "§aNow ignoring claims.");
+        guest.command("/gpfixture seedblock 54", "ready=seedblock");
         guest.openWindow(102, 100, 27);
         owner.role(process, "ordinary");
         guest.waitFor(packet -> guest.closedId == guest.windowId, "revoked staff window closed");
@@ -289,6 +317,7 @@ public final class BetaSmoke implements Closeable
         guest.command("/claim create 4", "§aClaim created!");
         guest.command("/bc", "§aReturned to basic claim creation mode.");
         guest.command("/adminclaimslist", "(96, 96) 81");
+        guest.revokeAndClick(owner, "adminclaims", 54, 27);
         guest.openWindow(102, 100, 27);
         owner.role(process, "ordinary");
         guest.waitFor(packet -> guest.closedId == guest.windowId, "revoked administrative window closed");
@@ -299,6 +328,20 @@ public final class BetaSmoke implements Closeable
         guest.command("/aclaim delete", "§aClaim deleted.");
         owner.role(process, "ordinary");
         owner.command("/claim create 4", "§aClaim created!");
+    }
+
+    private void revokeAndClick(BetaSmoke owner, String node, int type, int size) throws IOException
+    {
+        command("/gpfixture seedblock " + type, "ready=seedblock");
+        openWindow(102, 100, size);
+        revokeAndClick(owner, node);
+    }
+
+    private void revokeAndClick(BetaSmoke owner, String node) throws IOException
+    {
+        owner.checkResult("staffclick " + windowId + " " + node, "staffclick=", "3 player=0 cursor=0 closed=true");
+        verifyClosed(0, 3, "window block", "3 player=0 cursor=0");
+        command("/gpfixture allowstaff", "ready=allowstaff");
     }
 
     private static void first(Process process, BetaSmoke owner, BetaSmoke guest) throws IOException
@@ -532,6 +575,19 @@ public final class BetaSmoke implements Closeable
         owner.placeChest(104, "54,54 held=empty");
         guest.chest(104, 98, 0);
         owner.chest(104, 98, 54);
+        // The clicked half is outside. Access to the other half comes solely
+        // from a temporary permission, without ever granting operator status.
+        guest.command("/gpfixture grantignore", "ready=grantignore");
+        guest.command("/ic", "§aNow ignoring claims.");
+        guest.command("/gpfixture seedwindow", "ready=seedwindow");
+        guest.openWindow(104, 98, 54);
+        guest.slot(0, 3, true);
+        owner.checkResult("window", "diamonds=", "0,5 player=0 cursor=3");
+        owner.checkResult("staffclick " + guest.windowId + " ignoreclaims 27", "staffclick=", "5 player=3 cursor=0 closed=true");
+        guest.verifyClosed(27, 5, "window", "0,5 player=3 cursor=0");
+        guest.command("/gpfixture allowstaff", "ready=allowstaff");
+        guest.command("/gpfixture clearignore", "ready=clearignore");
+        guest.chest(104, 98, 0);
         owner.command("/claim trust GuestTest container", "§aGranted GuestTest permission");
         guest.command("/gpfixture seedwindow", "ready=seedwindow");
         guest.openWindow(104, 98, 54);
@@ -808,6 +864,13 @@ public final class BetaSmoke implements Closeable
         Packet3Chat id = (Packet3Chat) waitFor(p -> p instanceof Packet3Chat
                 && ((Packet3Chat) p).message.startsWith("cart="), "storage cart spawned");
         int cart = Integer.parseInt(id.message.substring(5));
+        owner.command("/gpfixture blockmenus true", "ready=blockmenus");
+        openCart(cart, false);
+        owner.command("/gpfixture blockmenus false", "ready=blockmenus");
+        openCart(cart, true);
+        owner.checkResult("staffclick " + windowId + " warp", "staffclick=", "15 player=0 cursor=0 closed=true");
+        verifyClosed(0, 3, "cartstate", "15 player=0 cursor=0 x=103");
+        owner.command("/gpfixture roll east", "cart crossed 103 to 104");
         openCart(cart, true);
         slot(0, 3, true);
         owner.checkResult("cartstate", "diamonds=", "12 player=0 cursor=3 x=104");
