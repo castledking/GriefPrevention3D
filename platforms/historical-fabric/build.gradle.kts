@@ -121,6 +121,7 @@ for (beta in listOf(true, false)) {
         val variant = if (fixture) "Fixture$label" else label
         val source = sourceSets.create(variant.replaceFirstChar(Char::lowercase)) {
             java.srcDir(if (fixture) "src/fixture/java" else "src/common/java")
+            if (fixture && beta) java.srcDir("src/betaClient/java")
             compileClasspath += sourceSets.main.get().compileClasspath + files(named)
         }
         tasks.named<JavaCompile>(source.compileJavaTaskName) {
@@ -147,7 +148,9 @@ for (beta in listOf(true, false)) {
                 if (fixture) {
                     archiveFileName.set("fixture-$platform-$game.jar")
                     destinationDirectory.set(layout.buildDirectory.dir("fixtures"))
-                    from("src/fixture/resources")
+                    val probe = if (beta) ", \"StationProbeMixin\"" else ""
+                    inputs.property("probe", probe)
+                    from("src/fixture/resources") { expand("probe" to probe) }
                 } else {
                     dependsOn(bundled)
                     archiveFileName.set("GriefPrevention3D-$platform-$game.jar")
@@ -165,7 +168,7 @@ for (beta in listOf(true, false)) {
     }
 }
 
-// Standalone protocol 14 client for the Python runner, separate from JUnit and both mods.
+// Also compile a standalone client so the baseline test uses only vanilla protocol 14 codecs.
 val betaClient = sourceSets.create("betaClient") {
     compileClasspath += files(tasks.named("remapBetaNamed"))
 }

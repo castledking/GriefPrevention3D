@@ -17,7 +17,7 @@ abstract class DamageMixin
     private void gp3d$damage(DamageSource source, float amount, CallbackInfoReturnable<Boolean> ci)
     {
         Entity attacker = source.getAttacker();
-        if (attacker instanceof PlayerEntity && (!HistoricalServer.pvp(attacker) || !HistoricalServer.pvp((Entity) (Object) this)))
+        if (attacker instanceof PlayerEntity && !HistoricalServer.mayHit(attacker, (Entity) (Object) this))
             ci.setReturnValue(false);
     }
 }

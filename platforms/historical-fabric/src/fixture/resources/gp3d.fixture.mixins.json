@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "com.griefprevention.fixture.mixin",
   "compatibilityLevel": "JAVA_8",
-  "server": ["FixtureMixin", "PlayerAccess"],
+  "server": ["FixtureMixin", "PlayerAccess"${probe}],
   "injectors": { "defaultRequire": 1 }
 }

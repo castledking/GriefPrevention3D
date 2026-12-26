@@ -5,7 +5,7 @@
   "compatibilityLevel": "JAVA_8",
   "server": [
     "ServerMixin", "PlayersMixin", "CommandMixin", "MiningMixin", "UseMixin",
-    "EntityMixin", "DamageMixin", "PistonMixin", "FireMixin", "LiquidMixin",
+    "EntityMixin", "DamageMixin", "ArrowMixin", "PistonPowerMixin", "PistonMixin", "FireMixin", "LiquidMixin",
     "DispenserMixin", "ExplosionMixin", "BucketMixin"${extraMixin}
   ],
   "injectors": { "defaultRequire": 1 }

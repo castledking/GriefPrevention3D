@@ -1,6 +1,7 @@
 package com.griefprevention.fixture;
 
 import net.minecraft.block.Block;
+import net.minecraft.entity.projectile.ArrowEntity;
 import net.minecraft.entity.vehicle.BoatEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -34,6 +35,18 @@ final class Blocks
     static boolean damaged(BoatEntity boat)
     {
         return boat.damage > 0;
+    }
+
+    static float health(ServerPlayerEntity player) { return player.health; }
+    static void ignite(ArrowEntity arrow) { /* No flame enchantment in Beta. */ }
+    static void checkFire(BoatEntity boat, boolean expected)
+    {
+        /* Beta arrows cannot ignite entities. */
+    }
+
+    static void faceWest(World world, int x, int y, int z)
+    {
+        world.setBlockMetadataQuietly(x, y, z, 4);
     }
 
     static boolean hit(ServerPlayerEntity attacker, ServerPlayerEntity target)

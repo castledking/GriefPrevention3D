@@ -1,7 +1,10 @@
 package com.griefprevention.fixture;
 
 import com.griefprevention.fixture.mixin.PlayerAccess;
+import net.minecraft.block.entity.DispenserBlockEntity;
+import net.minecraft.entity.projectile.ArrowEntity;
 import net.minecraft.entity.vehicle.BoatEntity;
+import net.minecraft.item.ItemStack;
 import net.minecraft.server.entity.living.player.ServerPlayerEntity;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
@@ -44,12 +47,15 @@ public final class TestWorld
                 put(world, 10, 104, 108, 0, 0);
                 Blocks.place(synthetic);
                 check(world.isAir(10, 104, 108), "synthetic owner placement");
+                shootBoat(world, null, 11, false);
+                shootBoat(world, null, 23, true);
                 environment(world, 12, true);
                 environment(world, 24, false);
                 break;
             case "denied":
             case "allowed":
                 boolean allowed = action.equals("allowed");
+                shootBoat(world, player, 11, allowed);
                 mine(player, 10, 104, 108, allowed);
                 put(world, 10, 104, 108, 0, 0);
                 Blocks.place(player);
@@ -64,6 +70,13 @@ public final class TestWorld
                 ServerPlayerEntity target = (ServerPlayerEntity) world.getPlayer("ClaimOwner");
                 ((PlayerAccess) target).gp3dTest$immunity(0);
                 check(Blocks.hit(player, target) == action.equals("pvp"), "player damage " + action);
+                target.invulnerableTimer = 0;
+                float health = Blocks.health(target);
+                ArrowEntity arrow = new ArrowEntity(world, target.x, target.y + 1.4, target.z + 2.0);
+                arrow.shooter = player;
+                arrow.velocityZ = -2.5;
+                arrow.tick();
+                check((Blocks.health(target) < health) == action.equals("pvp"), "arrow damage " + action);
                 break;
             case "volume":
                 mine(player, 10, 103, 108, true);
@@ -90,9 +103,52 @@ public final class TestWorld
         check(allowed == player.world.isAir(x, y, z), "mine " + x + "," + y + "," + z + " expected " + allowed);
     }
 
+    private static void shootBoat(World world, ServerPlayerEntity shooter, int x, boolean allowed)
+    {
+        BoatEntity boat = new BoatEntity(world, x + .5, 123, 108.5);
+        check(world.addEntity(boat), "arrow target");
+        ArrowEntity arrow = new ArrowEntity(world, x + 2.5, 123.3, 108.5);
+        arrow.shooter = shooter;
+        arrow.velocityX = -2.3;
+        Blocks.ignite(arrow);
+        arrow.tick();
+        check(Blocks.damaged(boat) == allowed, "arrow at " + x + " expected damage " + allowed);
+        Blocks.checkFire(boat, allowed);
+        boat.remove();
+    }
+
+    private static void retract(World world, int x, int z, boolean sticky, boolean blocked)
+    {
+        // The head and base are outside. Only a sticky pull reaches the claimed stone.
+        int piston = sticky ? 29 : 33;
+        put(world, x - 1, 113, z, 1, 0);
+        put(world, x, 113, z, 34, sticky ? 12 : 4);
+        put(world, x + 1, 113, z, piston, 12);
+        if (blocked)
+            check(world.getBlockMetadata(x + 1, 113, z) == 12, "sticky bit cleared before event");
+        byId(piston).doEvent(world, x + 1, 113, z, 1, 4);
+        check((get(world, x - 1, 113, z) == 1) == (blocked || !sticky), "retraction stone at " + x);
+        check((get(world, x, 113, z) == 34) == blocked, "retraction head at " + x);
+    }
+
+    private static void dispense(World world, int x, boolean blocked)
+    {
+        put(world, x, 123, 110, 23, 4);
+        Blocks.faceWest(world, x, 123, 110);
+        DispenserBlockEntity dispenser = (DispenserBlockEntity) world.getBlockEntity(x, 123, 110);
+        dispenser.setItem(0, new ItemStack(byId(1)));
+        put(world, x + 1, 122, 110, 1, 0);
+        put(world, x + 1, 123, 110, 76, 5);
+        byId(23).tick(world, x, 123, 110, new Random(1));
+        check((dispenser.getItem(0) != null) == blocked, "dispenser across boundary at " + x);
+    }
+
     @SuppressWarnings("unchecked")
     private static void environment(World world, int x, boolean protectedTarget)
     {
+        retract(world, x, 106, true, protectedTarget);
+        retract(world, x, 110, false, false);
+        dispense(world, x, protectedTarget);
         int target = x - 1;
         put(world, target, 115, 108, 1, 0);
         Explosion explosion = new Explosion(world, null, x, 115, 108, 2);

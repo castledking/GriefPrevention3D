@@ -18,6 +18,7 @@ import java.util.UUID;
 
 public final class Game
 {
+    public static final String PISTON_WRITE = "Lnet/minecraft/world/World;setBlockMetadata(IIIII)Z";
     public static final String LOAD_WORLD = "loadWorld(Ljava/lang/String;Ljava/lang/String;JLnet/minecraft/world/gen/WorldGeneratorType;Ljava/lang/String;)V";
     public static final String RESPAWN = "respawn(Lnet/minecraft/server/entity/living/player/ServerPlayerEntity;IZ)Lnet/minecraft/server/entity/living/player/ServerPlayerEntity;";
     static boolean authenticated(MinecraftServer server) { return server.isOnlineMode(); }
@@ -34,6 +35,11 @@ public final class Game
 
     static boolean admin(ServerPlayerEntity player) { return player.canUseCommand(3, "gp3d"); }
     static boolean stick(ItemStack stack) { return stack.getItem() == Items.STICK; }
+
+    static boolean normalPiston(World world, int x, int y, int z)
+    {
+        return world.getBlock(x, y, z) == Blocks.PISTON;
+    }
 
     static boolean chest(World world, int x, int y, int z)
     {

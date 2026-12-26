@@ -8,6 +8,7 @@ import net.minecraft.block.FlowingLiquidBlock;
 import net.minecraft.block.PistonBaseBlock;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.living.player.PlayerEntity;
+import net.minecraft.entity.projectile.ArrowEntity;
 import net.minecraft.item.BedItem;
 import net.minecraft.item.BucketItem;
 import net.minecraft.item.DoorItem;
@@ -50,7 +51,8 @@ public final class HistoricalServer
         // can appear to work until the first packet, fire tick, or explosion loads its mixin.
         Class<?>[] targets = {PlayerManager.class, ServerPlayerInteractionManager.class,
                 ServerPlayerEntity.class, ServerPlayNetworkHandler.class, PistonBaseBlock.class,
-                FireBlock.class, FlowingLiquidBlock.class, Explosion.class, BucketItem.class, DispenserBlock.class};
+                FireBlock.class, FlowingLiquidBlock.class, Explosion.class, BucketItem.class, DispenserBlock.class,
+                ArrowEntity.class};
         Path folder = Paths.get("config", "GriefPrevention3D");
         authenticated = Game.authenticated(server);
         LegacyClaims.checkIdentityMode(folder, authenticated);
@@ -221,20 +223,43 @@ public final class HistoricalServer
         return claims.canCross(world(level), x, y, z, tx, ty, tz) && safeChest(level, tx, ty, tz);
     }
 
-    public static boolean mayInteract(ServerPlayerEntity player, Entity target)
+    public static boolean sameClaim(World level, double x, double y, double z, Entity entity)
     {
-        if (target == null) return true;
-        if (target instanceof PlayerEntity) return pvp(player) && pvp(target);
-        return claims.canBuild(actor(player), world(target.world), floor(target.x), floor(target.y), floor(target.z));
+        return level == entity.world && claims.canCross(world(level),
+                floor(x), floor(y), floor(z), floor(entity.x), floor(entity.y), floor(entity.z));
     }
 
-    public static boolean pvp(Entity target)
+    public static boolean mayInteract(ServerPlayerEntity player, Entity target)
+    {
+        return target == null || mayHit(player, target);
+    }
+
+    public static boolean mayHit(Entity source, Entity target)
+    {
+        UUID id = source instanceof PlayerEntity ? actor((PlayerEntity) source) : null;
+        if (target instanceof PlayerEntity)
+        {
+            // Preserve ordinary hostile mob combat. Unknown owners (including dispensers
+            // and disconnected players) have no permission to injure a claimed target.
+            if (source != null && !(source instanceof PlayerEntity)) return true;
+            if (id != null) return pvp(source) && pvp(target);
+        }
+        return claims.canBuild(id, world(target.world), floor(target.x), floor(target.y), floor(target.z));
+    }
+
+    private static boolean pvp(Entity target)
     {
         return claims.canPvp(world(target.world), floor(target.x), floor(target.y), floor(target.z));
     }
 
     public static boolean piston(World level, int x, int y, int z, int action, int face)
     {
+        if (face < 0 || face >= DX.length) return false;
+        if (action == 1 && Game.normalPiston(level, x, y, z))
+        {
+            // Only the vanilla regular piston is known to retract without pulling.
+            return claims.canCross(world(level), x, y, z, x + DX[face], y + DY[face], z + DZ[face]);
+        }
         return claims.piston(world(level), x, y, z, action == 0, face, level::isAir);
     }
 

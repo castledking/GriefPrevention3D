@@ -13,6 +13,7 @@ import java.util.UUID;
 
 public final class Game
 {
+    public static final String PISTON_WRITE = "Lnet/minecraft/world/World;setBlockMetadataQuietly(IIII)Z";
     public static final String LOAD_WORLD = "loadWorld(Lnet/minecraft/world/storage/WorldStorageSource;Ljava/lang/String;J)V";
     public static final String RESPAWN = "respawn(Lnet/minecraft/server/entity/living/player/ServerPlayerEntity;I)Lnet/minecraft/server/entity/living/player/ServerPlayerEntity;";
     static boolean authenticated(MinecraftServer server) { return false; }
@@ -24,6 +25,11 @@ public final class Game
     static UUID profile(ServerPlayerEntity player) { return null; }
     static boolean admin(ServerPlayerEntity player) { return player.server.playerManager.isOp(player.name); }
     static boolean stick(ItemStack stack) { return stack.getItem() == Item.STICK; }
+
+    static boolean normalPiston(World world, int x, int y, int z)
+    {
+        return world.getBlock(x, y, z) == Block.PISTON.id;
+    }
 
     static boolean chest(World world, int x, int y, int z)
     {

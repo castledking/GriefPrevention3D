@@ -1,3 +1,5 @@
+package com.griefprevention.fixture;
+
 import net.minecraft.network.packet.BlockUpdatePacket;
 import net.minecraft.network.packet.ChatMessagePacket;
 import net.minecraft.network.packet.CloseInventoryMenuPacket;
@@ -35,7 +37,12 @@ public final class BetaClient implements Closeable
         output = new DataOutputStream(socket.getOutputStream());
         send(new HandshakePacket(name));
         await(p -> p instanceof HandshakePacket, "handshake");
-        send(new LoginPacket(name, 14, 0L, (byte) 0));
+        // StationAPI decorates the four-argument constructor for server replies,
+        // appending the server mod list. Send just the client name and protocol here.
+        LoginPacket login = new LoginPacket();
+        login.username = name;
+        login.gameVersion = 14;
+        send(login);
         await(p -> p instanceof PlayerMovePacket__PositionAndAngles, "spawn");
     }
 
@@ -141,6 +148,26 @@ public final class BetaClient implements Closeable
         {
             socket.close();
         }
+    }
+
+    // StationAPI assigns its packet types at runtime. Use its real codecs on a worker
+    // thread. Both clients still connect over TCP and perform the normal offline login.
+    public static void startStationProbe(String port, String attempt)
+    {
+        Thread clients = new Thread(() -> {
+            try
+            {
+                main(new String[]{port, attempt});
+                System.out.println("[GP3D test] Station clients passed");
+            }
+            catch (Throwable failure)
+            {
+                failure.printStackTrace();
+                System.out.println("[GP3D test] Station clients failed");
+            }
+        }, "GP3D StationAPI protocol tests");
+        clients.setDaemon(true);
+        clients.start();
     }
 
     public static void main(String[] args) throws IOException

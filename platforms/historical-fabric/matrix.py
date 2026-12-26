@@ -170,10 +170,12 @@ def check(args, loader, platform, game):
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nallow-nether=false\n"
             "level-type=flat\nlevel-seed=12345\nspawn-animals=false\nspawn-monsters=false\n"
             "generate-structures=false\nspawn-protection=0\nview-distance=3\n")
+        station = beta and "stationapi" in mod_ids
+        probe = [f"-Dgp3d.stationPort={port}", f"-Dgp3d.stationAttempt={attempt}"] if station else []
         log = folder / f"server-{attempt}.log"
         with log.open("w") as output:
             process = subprocess.Popen([args.java, "-Xmx640m", "-XX:ActiveProcessorCount=2", "-Djava.awt.headless=true",
-                                        *flags, "-cp", os.pathsep.join(paths), main, "nogui"],
+                                        *flags, *probe, "-cp", os.pathsep.join(paths), main, "nogui"],
                                        cwd=folder, stdin=subprocess.PIPE, stdout=output, stderr=subprocess.STDOUT, text=True)
 
         def console(line):
@@ -191,10 +193,20 @@ def check(args, loader, platform, game):
             for mod_id in mod_ids:
                 if mod_id not in log.read_text(errors="replace"):
                     raise AssertionError(f"Missing optional mod {mod_id}, see {log}")
-            if beta:
+            if station:
+                deadline = time.monotonic() + 40
+                while True:
+                    contents = log.read_text(errors="replace")
+                    if "[GP3D test] Station clients passed" in contents:
+                        break
+                    if (process.poll() is not None or time.monotonic() > deadline
+                            or "[GP3D test] Station clients failed" in contents):
+                        raise AssertionError(f"StationAPI clients failed, see {log}")
+                    time.sleep(.15)
+            elif beta:
                 client = os.pathsep.join(map(str, (BUILD / "classes/java/betaClient", BUILD / "minecraft/BetaNamed.jar")))
                 client_flags = ["-Dgp3d.oslClient=true"] if "osl" in mod_ids else []
-                subprocess.run([args.java, *client_flags, "-cp", client, "BetaClient", str(port), str(attempt)],
+                subprocess.run([args.java, *client_flags, "-cp", client, "com.griefprevention.fixture.BetaClient", str(port), str(attempt)],
                                cwd=folder, check=True, timeout=40)
             else:
                 release_clients(port, attempt)

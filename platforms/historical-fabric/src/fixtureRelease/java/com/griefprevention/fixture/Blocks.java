@@ -3,8 +3,13 @@ package com.griefprevention.fixture;
 import io.netty.buffer.Unpooled;
 import net.minecraft.block.Block;
 import net.minecraft.block.entity.ChestBlockEntity;
+import net.minecraft.block.entity.DropperBlockEntity;
 import net.minecraft.block.entity.HopperBlockEntity;
+import net.minecraft.entity.ItemEntity;
+import net.minecraft.entity.projectile.ArrowEntity;
 import net.minecraft.entity.vehicle.BoatEntity;
+import net.minecraft.entity.vehicle.ChestMinecartEntity;
+import net.minecraft.entity.vehicle.HopperMinecartEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.network.PacketByteBuf;
@@ -14,6 +19,8 @@ import net.minecraft.server.entity.living.player.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.LiteralText;
 import net.minecraft.world.World;
+
+import java.util.Random;
 
 final class Blocks
 {
@@ -31,7 +38,58 @@ final class Blocks
             if ((chest.getItem(0) != null) != (x == 10)) throw new AssertionError("Hopper transfer at " + x);
             put(world, x, 104, 107, 0, 0);
             put(world, x, 103, 107, 0, 0);
+
+            // A hopper above the 3D ceiling cannot insert into the chest below it.
+            put(world, x, 107, 107, 54, 0);
+            put(world, x, 108, 107, 154, 0);
+            chest = (ChestBlockEntity) world.getBlockEntity(x, 107, 107);
+            hopper = (HopperBlockEntity) world.getBlockEntity(x, 108, 107);
+            hopper.setItem(0, new ItemStack(byId(1)));
+            hopper.tick();
+            if ((chest.getItem(0) == null) != (x == 10)) throw new AssertionError("Hopper push at " + x);
+            put(world, x, 107, 107, 0, 0);
+            put(world, x, 108, 107, 0, 0);
         }
+        edge(world, 10, true);
+        edge(world, 14, false);
+    }
+
+    private static void edge(World world, int x, boolean blocked)
+    {
+        // x + 1 is always outside. Test against a control with both positions outside.
+        put(world, x, 106, 106, 54, 0);
+        put(world, x + 1, 106, 106, 158, 0);
+        faceWest(world, x + 1, 106, 106);
+        ChestBlockEntity destination = (ChestBlockEntity) world.getBlockEntity(x, 106, 106);
+        DropperBlockEntity dropper = (DropperBlockEntity) world.getBlockEntity(x + 1, 106, 106);
+        dropper.setItem(0, new ItemStack(byId(1)));
+        byId(158).tick(world, x + 1, 106, 106, new Random(1));
+        if ((destination.getItem(0) == null) != blocked || (dropper.getItem(0) != null) != blocked)
+            throw new AssertionError("Dropper transfer at " + x);
+
+        put(world, x, 105, 108, 54, 0);
+        put(world, x + 1, 105, 108, 54, 0);
+        put(world, x + 1, 104, 108, 154, 0);
+        ChestBlockEntity half = (ChestBlockEntity) world.getBlockEntity(x, 105, 108);
+        half.setItem(0, new ItemStack(byId(1)));
+        HopperBlockEntity.pullItem((HopperBlockEntity) world.getBlockEntity(x + 1, 104, 108));
+        if ((half.getItem(0) != null) != blocked) throw new AssertionError("Double chest at " + x);
+
+        ChestMinecartEntity cart = new ChestMinecartEntity(world, x + .95, 104.25, 106.5);
+        if (!world.addEntity(cart)) throw new AssertionError("Minecart spawn");
+        if ((HopperBlockEntity.getInventoryAt(world, x + 1, 104, 106) == null) != blocked)
+            throw new AssertionError("Overlapping minecart at " + x);
+        cart.remove();
+
+        HopperMinecartEntity collector = new HopperMinecartEntity(world, x + 1.15, 104.15, 109.5);
+        ItemEntity loose = new ItemEntity(world, x + .95, 104.25, 109.5, new ItemStack(byId(1)));
+        if (!world.addEntity(loose)) throw new AssertionError("Loose item spawn");
+        // Select the exact item. transferItems() may choose an unrelated drop from
+        // the preceding explosion, dispenser or boat tests within its search box.
+        boolean pickedUp = HopperBlockEntity.pickUpItem(collector, loose);
+        if (pickedUp == blocked || loose.removed != pickedUp || (collector.getItem(0) != null) != pickedUp)
+            throw new AssertionError("Cart pickup at " + x);
+        loose.remove();
     }
 
     static ServerPlayerEntity syntheticOwner(World world)
@@ -54,6 +112,18 @@ final class Blocks
     static boolean damaged(BoatEntity boat)
     {
         return boat.getDamage() > 0;
+    }
+
+    static float health(ServerPlayerEntity player) { return player.getHealth(); }
+    static void ignite(ArrowEntity arrow) { arrow.setOnFireFor(5); }
+    static void checkFire(BoatEntity boat, boolean expected)
+    {
+        if (boat.isOnFire() != expected) throw new AssertionError("Arrow ignition");
+    }
+
+    static void faceWest(World world, int x, int y, int z)
+    {
+        world.setBlockMetadata(x, y, z, 4, 2);
     }
 
     static boolean hit(ServerPlayerEntity attacker, ServerPlayerEntity target)
