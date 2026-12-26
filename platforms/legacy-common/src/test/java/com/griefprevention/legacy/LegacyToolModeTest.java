@@ -254,6 +254,33 @@ class LegacyToolModeTest
         assertNull(claims.at("world", 3, 64, 5));
     }
 
+    @Test void scrollPreviewUsesRealFootprintAndAdapterHeightLimitsWithoutChangingProtection() throws IOException
+    {
+        open();
+        assertTrue(command("claim"));
+        ClaimSnapshot parent = claims.at("world", 0, 64, 0);
+        assertTrue(command("3dssc"));
+        List<BlockPoint> corners = Arrays.asList(new BlockPoint(-2, 124, -2), new BlockPoint(2, 124, -2),
+                new BlockPoint(2, 124, 0), new BlockPoint(0, 124, 0), new BlockPoint(0, 124, 2), new BlockPoint(-2, 124, 2));
+        ClaimSnapshot child = claims.drawSelection(owner, false, "world", claims.shovelMode(owner),
+                parent, corners, 126, replies::add);
+        assertNotNull(child, replies::toString);
+        int[] outside = {1, 123, 1};
+        assertNull(LegacyScroll.target(claims, "world", outside, new double[]{1.5, 123, 1.5, 0, 1, 0}));
+        assertEquals(child, LegacyScroll.target(claims, "world", outside, new double[]{1.5, 124, 1.5, -1, 0, 0}));
+        LegacyScroll preview = new LegacyScroll(child, 0);
+        double[] up = {-1.5, 125, -1.5, 0, 1, 0};
+        assertTrue(preview.move(up, preview.scroll(0, 8), 0, 127));
+        assertEquals(127, preview.preview().bounds().maxY());
+        assertFalse(preview.move(up, 1, 0, 127));
+        assertEquals(127, preview.preview().bounds().maxY());
+        assertEquals(parent, claims.at("world", -1, 127, -1));
+        assertTrue(preview.move(up, 1, 0, 255));
+        assertEquals(128, preview.preview().bounds().maxY());
+        assertNull(claims.resizeShapedSubdivision(owner, false, "world", child, preview.preview().bounds(), replies::add));
+        assertEquals(child, claims.at("world", -1, 126, -1));
+    }
+
     @Test void shapedPreviewCommitChecksLiveSelectionAndPreservesTrustAndHeight() throws IOException
     {
         open();

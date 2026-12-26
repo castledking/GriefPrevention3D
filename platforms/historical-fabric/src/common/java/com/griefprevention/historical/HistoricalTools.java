@@ -79,16 +79,22 @@ final class HistoricalTools
         LegacyOutline.show(claim, y, (point, marker) -> preview.show(player, point, marker), preview);
     }
 
+    static double[] eyeRay(ServerPlayerEntity player)
+    {
+        double yaw = Math.toRadians(player.yaw), pitch = Math.toRadians(player.pitch);
+        return new double[]{player.x, player.y + player.getEyeHeight(), player.z,
+                -Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)};
+    }
+
     private BlockPoint target(int x, int y, int z, int face, int distance)
     {
         double eye = player.y + player.getEyeHeight();
         if (face == 255)
         {
-            double yaw = Math.toRadians(player.yaw), pitch = Math.toRadians(player.pitch);
+            double[] ray = eyeRay(player);
             return LegacyTarget.trace((bx, by, bz) -> by < 0 || by > Game.MAX_Y
                             || !level.isChunkLoaded(bx, by, bz) ? -1 : Game.blockId(level, bx, by, bz),
-                    distance, player.x, eye, player.z, -Math.sin(yaw) * Math.cos(pitch),
-                    -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+                    distance, ray[0], ray[1], ray[2], ray[3], ray[4], ray[5]);
         }
         double dx = x + 0.5 - player.x, dy = y + 0.5 - eye, dz = z + 0.5 - player.z;
         if (face < 0 || face > 5 || y < 0 || y > Game.MAX_Y || dx * dx + dy * dy + dz * dz > 36

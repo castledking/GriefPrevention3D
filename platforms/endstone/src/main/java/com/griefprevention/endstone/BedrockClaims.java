@@ -10,6 +10,7 @@ import com.griefprevention.legacy.LegacyCommands;
 import com.griefprevention.legacy.LegacyMessages;
 import com.griefprevention.legacy.LegacyMarker;
 import com.griefprevention.legacy.LegacyOutline;
+import com.griefprevention.legacy.LegacyScroll;
 import com.griefprevention.legacy.LegacyShovel;
 import com.griefprevention.legacy.LegacyShovelMode;
 import com.griefprevention.messages.MessageKey;
@@ -35,7 +36,7 @@ public final class BedrockClaims {
         String world;
         LegacyShovel selection;
         LegacyDrawing drawing;
-        BedrockScroll scroll;
+        LegacyScroll scroll;
 
         Session(UUID id) { this.id = id; }
 
@@ -170,6 +171,7 @@ public final class BedrockClaims {
         UUID id = s == null ? null : s.id;
         out.allowed = switch (r.op) {
             case "build" -> claims.canBuild(id, w, x, y, z);
+            case "ignite" -> s != null && ignite(s.id, w, x, y, z, out);
             case "use" -> claims.canUse(id, w, x, y, z);
             case "access" -> claims.canAccess(id, w, x, y, z);
             case "pvp" -> claims.canPvp(w, x, y, z);
@@ -212,8 +214,24 @@ public final class BedrockClaims {
         return out;
     }
 
+    // Endstone exposes the player's ignition but no fire-to-block burn event. Protect
+    // the immediate neighbors, including other owners' vertical subdivisions.
+    private boolean ignite(UUID id, String world, int x, int y, int z, Reply out) {
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    if (claims.canBuild(id, world, x + dx, y + dy, z + dz)) continue;
+                    ClaimSnapshot denied = claims.at(world, x + dx, y + dy, z + dz);
+                    out.messages.add("§c" + messages.text(MessageKey.NO_BUILD_PERMISSION, claims.ownerName(denied)));
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     private boolean scroll(Session s, Request r, Reply out) {
-        BedrockScroll edit = s.scroll;
+        LegacyScroll edit = s.scroll;
         if ("cancel".equals(r.label)) {
             s.reset();
             out.messages.add("§e" + messages.text(MessageKey.SCROLL_RESIZE_CANCELLED));
@@ -226,7 +244,7 @@ public final class BedrockClaims {
         }
         if ("start".equals(r.label)) {
             s.reset();
-            ClaimSnapshot selected = BedrockScroll.target(claims, s.world, r.point, r.ray);
+            ClaimSnapshot selected = LegacyScroll.target(claims, s.world, r.point, r.ray);
             if (selected == null) {
                 out.messages.add("§c" + messages.message("BedrockScrollTarget",
                         "Stand inside a shaped subdivision or aim at it with your shovel."));
@@ -236,7 +254,7 @@ public final class BedrockClaims {
                 out.messages.add("§c" + messages.text(MessageKey.NO_PERMISSION_FOR_COMMAND));
                 return false;
             }
-            s.scroll = new BedrockScroll(selected, r.previousSlot);
+            s.scroll = new LegacyScroll(selected, r.previousSlot);
             out.messages.add("§e" + messages.message("BedrockScrollStart",
                     "Scroll resize. Look at a side and scroll. Right-click to apply or use /sr cancel."));
             LegacyOutline.show(selected, r.point[1], out::mark, null);
@@ -255,7 +273,7 @@ public final class BedrockClaims {
                 out.messages.add("§e" + messages.text(MessageKey.SCROLL_RESIZE_CANCELLED));
                 return false;
             }
-            if (!edit.move(r.ray, step)) {
+            if (!edit.move(r.ray, step, -64, 319)) {
                 out.messages.add("§c" + messages.text(MessageKey.SCROLL_RESIZE_LIMIT));
                 return true;
             }

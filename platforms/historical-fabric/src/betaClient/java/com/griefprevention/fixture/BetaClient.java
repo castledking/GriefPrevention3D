@@ -7,7 +7,9 @@ import net.minecraft.network.packet.DisconnectPacket;
 import net.minecraft.network.packet.OpenInventoryMenuPacket;
 import net.minecraft.network.packet.InventoryMenuClickSlotPacket;
 import net.minecraft.item.ItemStack;
+import net.minecraft.network.packet.PlayerHandActionPacket;
 import net.minecraft.network.packet.PlayerUsePacket;
+import net.minecraft.network.packet.SelectSlotPacket;
 import net.minecraft.network.packet.HandshakePacket;
 import net.minecraft.network.packet.LoginPacket;
 import net.minecraft.network.packet.Packet;
@@ -182,11 +184,117 @@ public final class BetaClient implements Closeable
 
     private void chest(boolean permitted, String... replies) throws IOException
     {
+        chestAt(8, 104, permitted, replies);
+    }
+
+    private void chestAt(int x, int y, boolean permitted, String... replies) throws IOException
+    {
         int before = opens;
-        click();
+        use(x, y, 109, 1);
         for (String reply : replies) chat(reply);
         command("/claim blocks", REMAINING);
         if (opens != before + (permitted ? 1 : 0)) throw new AssertionError("Chest access " + permitted);
+    }
+
+    private void drawVolume() throws IOException
+    {
+        command("/3dssc", "§e3D shaped subdivision mode.");
+        for (int[] corner : new int[][]{{6, 106}, {10, 106}, {10, 108}, {8, 108}, {8, 110}, {6, 110}})
+        {
+            use(corner[0], 103, corner[1], 1);
+            chat("§eCorner set.");
+        }
+        use(6, 103, 106, 1);
+        chat("§eOutline closed at Y=103.");
+        use(10, 105, 110, 1);
+        chat("§aShaped subdivision created.");
+        command("/bc", "§aReturned to basic claim creation mode.");
+    }
+
+    private void select(int index) throws IOException
+    {
+        SelectSlotPacket select = new SelectSlotPacket();
+        select.slot = index;
+        send(select);
+    }
+
+    private void scrollVolume(BetaClient guest, boolean restart) throws IOException
+    {
+        if (!restart)
+        {
+            fixture("prepare");
+            guest.fixture("prepare");
+            fixture("subdivisionLane");
+            fixture("shovel");
+            drawVolume();
+            command("/restrictsubclaim", "§aThis subclaim's permissions will no longer inherit");
+            guest.fixture("shovel");
+            guest.command("/src", NO_PERMISSION);
+            guest.fixture("prepare");
+        }
+        fixture(restart ? "scrollProbe" : "scrollLane");
+        if (!restart)
+        {
+            guest.chest(false);
+            guest.chestAt(8, 106, true);
+            updates.clear();
+            guest.updates.clear();
+            command("/sr", "§eScroll resize:");
+            select(8);
+            chat("Y 103–106");
+            endUpdates();
+            guest.endUpdates();
+            if (updates.stream().noneMatch(p -> p.x == 8 && p.y == 106 && p.z == 109 && p.block == 41)
+                    || updates.stream().anyMatch(p -> p.x == 10 && p.y == 106 && p.z == 109 && p.block == 41))
+                throw new AssertionError("Missing or rectangular scroll preview at Y=106");
+            if (guest.updates.stream().anyMatch(BetaClient::marker))
+                throw new AssertionError("Private scroll preview reached guest");
+            guest.chestAt(8, 106, true);
+            updates.clear();
+            PlayerHandActionPacket dig = new PlayerHandActionPacket();
+            dig.action = 0;
+            dig.x = 7;
+            dig.y = 103;
+            dig.z = 107;
+            send(dig);
+            chat("§eScroll resize cancelled.");
+            endUpdates();
+            if (updates.stream().noneMatch(p -> p.x == 8 && p.y == 106 && p.z == 109 && p.block == 54))
+                throw new AssertionError("Cancel did not restore the chest under the preview");
+            guest.chestAt(8, 106, true);
+            select(0);
+            command("/scrollresizeclaim", "§eScroll resize:");
+            select(8);
+            chat("Y 103–106");
+            command("/claim sr cancel", "§eScroll resize cancelled.");
+            select(0);
+            command("/claim scrollresize", "§eScroll resize:");
+            select(8);
+            chat("Y 103–106");
+            PlayerUsePacket apply = new PlayerUsePacket();
+            apply.x = 7;
+            apply.y = 103;
+            apply.z = 107;
+            apply.face = 1;
+            apply.itemInHand = new ItemStack(1, 2, 0);
+            send(apply);
+            use(-1, 255, -1, 255);
+            chat("§aClaim resized.");
+            fixture("scrollAppliedBeta");
+        }
+        // Guest can still use the parent in the notch and immediately above the resized child.
+        guest.chest(false);
+        guest.chestAt(8, 106, false);
+        guest.chestAt(10, 104, true);
+        fixture("scrollAbove");
+        guest.chestAt(8, 107, true);
+        if (restart)
+        {
+            command("/abandonclaim", "§aClaim abandoned.");
+            fixture("prepare");
+            guest.chest(true);
+        }
+        System.out.println("Verified scroll volume, restricted child and notch, restart=" + restart);
     }
 
     private void take(int slot, int count) throws IOException
@@ -414,23 +522,10 @@ public final class BetaClient implements Closeable
                 guest.command("/abandonclaim", "§aClaim abandoned.");
                 guest.command("/claim 4", CREATED);
                 guest.fixture("subdivisionLane");
-                guest.command("/3dssc", "§e3D shaped subdivision mode.");
-                for (int[] corner : new int[][]{{6, 106}, {10, 106}, {10, 108}, {8, 108}, {8, 110}, {6, 110}})
-                {
-                    guest.use(corner[0], 103, corner[1], 1);
-                    guest.chat("§eCorner set.");
-                }
-                guest.use(6, 103, 106, 1);
-                guest.chat("§eOutline closed at Y=103.");
-                guest.use(10, 105, 110, 1);
-                guest.chat("§aShaped subdivision created.");
-                guest.command("/bc", "§aReturned to basic claim creation mode.");
+                guest.drawVolume();
                 guest.command("/ct ClaimOwner", "§aGranted ClaimOwner");
                 owner.chest(true);
-                int opened = owner.opens;
-                owner.use(8, 107, 109, 1);
-                owner.command("/claim blocks", REMAINING);
-                if (owner.opens != opened) throw new AssertionError("Opened chest above shaped 3D subdivision");
+                owner.chestAt(8, 107, false);
                 guest.command("/abandonclaim", "§aClaim abandoned.");
                 owner.chest(false);
                 guest.command("/abandonclaim", "§aClaim abandoned.");
@@ -472,10 +567,12 @@ public final class BetaClient implements Closeable
                 guest.fixture("safe");
                 owner.command("/claim pvp", "§aPvP enabled in this claim.");
                 guest.fixture("pvp");
+                owner.scrollVolume(guest, false);
                 staffAccounts(port, owner, guest);
             }
             else
             {
+                owner.scrollVolume(guest, true);
                 guest.command("/claim kit", CUSTOM_COOLDOWN);
                 guest.command("/claim tools", CUSTOM_COOLDOWN);
                 guest.command("/gettools", CUSTOM_COOLDOWN);

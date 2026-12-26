@@ -2,6 +2,7 @@
 from pathlib import Path
 import shlex
 
+import yaml
 from endstone import Player
 from endstone.event import PlayerJoinEvent, PlayerQuitEvent, event_handler
 from endstone.inventory import ItemStack
@@ -74,6 +75,29 @@ ALIASES = {
 }
 
 
+def configure_fire_tick(server, logger, config):
+    # Endstone 0.11.18 has no cancellable fire tick. Never change a persistent
+    # level gamerule without an explicit setting in the server's own config.
+    settings = yaml.safe_load(config.read_text(encoding="utf-8"))
+    for section in ("GriefPrevention", "Endstone"):
+        if settings is None:
+            break
+        if not isinstance(settings, dict):
+            raise ValueError("Expected a mapping in GP3D config.yml")
+        settings = settings.get(section)
+    if settings is None:
+        settings = {}
+    if not isinstance(settings, dict) or not isinstance(settings.get("DisableFireTick", False), bool):
+        raise ValueError("GriefPrevention.Endstone.DisableFireTick must be true or false")
+    if not settings.get("DisableFireTick", False):
+        logger.warning("Endstone cannot stop natural fire at claim boundaries. Leaving doFireTick unchanged. "
+                       "Set GriefPrevention.Endstone.DisableFireTick to true to stop fire spread server-wide.")
+        return
+    if not server.dispatch_command(server.command_sender, "gamerule dofiretick false"):
+        raise EngineError("Could not disable doFireTick as requested in config.yml")
+    logger.info("Disabled doFireTick server-wide. This level setting persists until changed.")
+
+
 class GriefPrevention3D(Plugin):
     prefix = "GP3D"
     api_version = "0.11"
@@ -94,7 +118,9 @@ class GriefPrevention3D(Plugin):
         self.last_active = {}
         self.failed = False
         try:
-            self.engine = Engine(Path("plugins/GriefPreventionData"), self.server.online_mode)
+            data = Path("plugins/GriefPreventionData")
+            self.engine = Engine(data, self.server.online_mode)
+            configure_fire_tick(self.server, self.logger, data / "config.yml")
             self.protection = Protection(self)
             self.register_events(self)
             self.register_events(self.protection)

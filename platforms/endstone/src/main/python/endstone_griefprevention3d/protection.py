@@ -4,7 +4,7 @@ from time import monotonic
 
 from endstone import Player
 from endstone.event import (
-    ActorDamageEvent, ActorExplodeEvent, BlockBreakEvent, BlockExplodeEvent, BlockFromToEvent,
+    ActorDamageEvent, ActorExplodeEvent, BlockBreakEvent, BlockExplodeEvent, BlockFormEvent, BlockFromToEvent,
     BlockPistonExtendEvent, BlockPistonRetractEvent, BlockPlaceEvent, EventPriority,
     PacketSendEvent, PlayerDeathEvent, PlayerDimensionChangeEvent, PlayerDropItemEvent, PlayerInteractActorEvent,
     PlayerInteractEvent, PlayerItemHeldEvent, event_handler,
@@ -44,6 +44,7 @@ def guard(method):
 
 
 CHESTS = {"minecraft:chest", "minecraft:trapped_chest"}
+IGNITERS = {"minecraft:flint_and_steel", "minecraft:fire_charge", "minecraft:lava_bucket"}
 CONTAINERS = CHESTS | {
     "minecraft:barrel", "minecraft:furnace", "minecraft:lit_furnace", "minecraft:blast_furnace",
     "minecraft:lit_blast_furnace", "minecraft:smoker", "minecraft:lit_smoker", "minecraft:brewing_stand",
@@ -173,8 +174,11 @@ class Protection:
                 return self.allowed("access", block.location, player)
         if not self.allowed("build", block.location, player):
             return False
-        # Buckets, flint and other items can change the adjoining block before a place event.
-        return not item or self.allowed("build", block.get_relative(event.block_face).location, player)
+        # A fire lit just outside a claim can burn the other side without a place event.
+        if not item:
+            return True
+        target = block.get_relative(event.block_face)
+        return self.allowed("ignite" if item in IGNITERS else "build", target.location, player)
 
     def _reset_tool(self, player):
         try:
@@ -229,6 +233,24 @@ class Protection:
     @guard
     def flow(self, event: BlockFromToEvent):
         return self.allowed("flow", event.block.location, targets=[point(event.to_block.location)])
+
+    @guard
+    def solidify(self, event: BlockFormEvent):
+        # LiquidBlockBase::_solidify supplies the lava position but not the changing neighbor.
+        # Only water (or blue ice for basalt) beside or above this block can trigger it.
+        formed = event.new_state.type
+        if formed not in ("minecraft:obsidian", "minecraft:cobblestone", "minecraft:basalt"):
+            return True
+        sources = ("minecraft:blue_ice",) if formed == "minecraft:basalt" else (
+            "minecraft:water", "minecraft:flowing_water")
+        target = event.block
+        offsets = ((-1, 0, 0), (1, 0, 0), (0, 0, -1), (0, 0, 1), (0, 1, 0))
+        neighbors = [target.get_relative(*offset) for offset in offsets]
+        candidates = [block for block in neighbors if block.type in sources]
+        # Bedrock can hide water behind a waterlogged block. Endstone exposes
+        # only the main layer, so check every possible origin when none is visible.
+        return all(self.allowed("flow", block.location, targets=[point(target.location)])
+                   for block in candidates or neighbors)
 
     @guard
     def actor_blast(self, event: ActorExplodeEvent):

@@ -271,17 +271,7 @@ def release_clients(port, restart, log, permissions):
                 chest(False, player=owner, at=(11, 104, 109))
                 command(guest, "/abandonclaim", "§aClaim abandoned.")
                 chest(False, player=owner)
-            command(guest, "/3dssc", "§e3D shaped subdivision mode.")
-            for x, z in ((6, 106), (10, 106), (10, 108), (8, 108), (8, 110), (6, 110)):
-                before = len(guest.chats)
-                guest.click(x, 103, z, item=284)
-                guest.wait_chat("§eCorner set.", since=before)
-            before = len(guest.chats)
-            guest.click(6, 103, 106, item=284)
-            guest.wait_chat("§eOutline closed at Y=103.", since=before)
-            guest.click(10, 105, 110, item=284)
-            guest.wait_chat("§aShaped subdivision created.", since=before)
-            command(guest, "/bc", "§aReturned to basic claim creation mode.")
+            draw_volume(guest)
             command(guest, "/ct ClaimOwner", "§aGranted ClaimOwner")
             chest(True, player=owner)
             chest(False, player=owner, at=(8, 107, 109))
@@ -289,6 +279,82 @@ def release_clients(port, restart, log, permissions):
             chest(False, player=owner)
             command(guest, "/abandonclaim", "§aClaim abandoned.")
             fixture(owner, "prepare")
+
+        def draw_volume(player):
+            command(player, "/3dssc", "§e3D shaped subdivision mode.")
+            for x, z in ((6, 106), (10, 106), (10, 108), (8, 108), (8, 110), (6, 110)):
+                before = len(player.chats)
+                player.click(x, 103, z, item=284)
+                player.wait_chat("§eCorner set.", since=before)
+            before = len(player.chats)
+            player.click(6, 103, 106, item=284)
+            player.wait_chat("§eOutline closed at Y=103.", since=before)
+            player.click(10, 105, 110, item=284)
+            player.wait_chat("§aShaped subdivision created.", since=before)
+            command(player, "/bc", "§aReturned to basic claim creation mode.")
+
+        def scroll_volume():
+            if not restart:
+                fixture(owner, "prepare")
+                fixture(guest, "prepare")
+                fixture(owner, "subdivisionLane")
+                fixture(owner, "shovel")
+                draw_volume(owner)
+                command(owner, "/restrictsubclaim", "§aThis subclaim's permissions will no longer inherit")
+                fixture(guest, "shovel")
+                command(guest, "/src", NO_PERMISSION)
+                fixture(guest, "prepare")
+            fixture(owner, "scrollProbe" if restart else "scrollLane")
+
+            def step(label):
+                command(owner, label, "§eScroll resize:")
+                before = len(owner.chats)
+                owner.send(9, struct.pack(">h", 8))
+                owner.wait_chat("Y 103–106", since=before)
+                # A real 1.7.10 client echoes the server's hotbar correction on its next tick.
+                owner.send(9, struct.pack(">h", 0))
+
+            if not restart:
+                complete(owner, "/claim scroll", ["scrollresize"])
+                complete(owner, "/sr c", ["cancel"])
+                chest(False)
+                chest(True, at=(8, 106, 109))
+                first, other = len(owner.blocks), len(guest.blocks)
+                step("/sr")
+                fixture(owner, "endUpdates")
+                fixture(guest, "endUpdates")
+                shown = dict(owner.blocks[first:])
+                if shown.get((8, 106, 109)) != bytes((41, 0)) or shown.get((10, 106, 109)) == bytes((41, 0)):
+                    raise AssertionError("Missing or rectangular scroll preview at Y=106")
+                if any(data[0] in (41, 89) for _, data in guest.blocks[other:]):
+                    raise AssertionError("Private scroll preview reached guest")
+                chest(True, at=(8, 106, 109))
+                before = len(owner.chats)
+                owner.dig(7, 103, 107)
+                owner.wait_chat("§eScroll resize cancelled.", since=before)
+                fixture(owner, "endUpdates")
+                if dict(owner.blocks[first:])[(8, 106, 109)][0] != 54:
+                    raise AssertionError("Cancel did not restore the chest under the preview")
+                chest(True, at=(8, 106, 109))
+                step("/scrollresizeclaim")
+                command(owner, "/claim sr cancel", "§eScroll resize cancelled.")
+                step("/claim scrollresize")
+                before = len(owner.chats)
+                owner.click(7, 103, 107, item=284)
+                owner.send(8, struct.pack(">iBiBhBhhBBB", -1, 255, -1, 255, 284, 1, 0, -1, 0, 0, 0))
+                owner.wait_chat("§aClaim resized.", since=before)
+                fixture(owner, "scrollAppliedRelease")
+            # Guest can use the parent in the notch and immediately above the restricted child.
+            chest(False)
+            chest(False, at=(8, 106, 109))
+            chest(True, at=(10, 104, 109))
+            fixture(owner, "scrollAbove")
+            chest(True, at=(8, 107, 109))
+            if restart:
+                command(owner, "/abandonclaim", "§aClaim abandoned.")
+                fixture(owner, "prepare")
+                chest(True)
+            print(f"Verified scroll volume, restricted child and notch, restart={restart}", flush=True)
 
         def take(player, window, slot, count):
             player.send(0x0E, window + struct.pack(">hbhbhbhh", slot, 0, slot + 1, 0, 57, count, 0, -1))
@@ -439,8 +505,10 @@ def release_clients(port, restart, log, permissions):
             fixture(guest, "safe")
             command(owner, "/claim pvp", "§aPvP enabled in this claim.")
             fixture(guest, "pvp")
+            scroll_volume()
             staff_accounts()
         else:
+            scroll_volume()
             for label in ("/claimkit", "/claim tools", "/gettools"):
                 command(guest, label, CUSTOM_COOLDOWN)
             markers("rectangle")

@@ -69,6 +69,8 @@ public final class HistoricalServer
     private static final Map<UUID, Long> lastDenial = new HashMap<>();
     private static final Map<UUID, Preview> previews = new HashMap<>();
     private static final Map<UUID, HistoricalTools> tools = new HashMap<>();
+    private static final Map<UUID, HistoricalScroll> scrolls = new HashMap<>();
+    private static final Map<UUID, Integer> scrollClicks = new HashMap<>();
     private static int ticks;
 
     private HistoricalServer() {}
@@ -130,6 +132,8 @@ public final class HistoricalServer
         {
             tools.remove(id);
             previews.remove(id);
+            scrolls.remove(id);
+            scrollClicks.remove(id);
         }
         connected.put(player, id);
         ServerPlayNetworkHandler connection = player.networkHandler;
@@ -145,6 +149,8 @@ public final class HistoricalServer
         lastDenial.remove(id);
         previews.remove(id);
         tools.remove(id);
+        scrolls.remove(id);
+        scrollClicks.remove(id);
         claims.quit(id);
     }
 
@@ -157,8 +163,16 @@ public final class HistoricalServer
             ServerPlayerEntity player = (ServerPlayerEntity) entry;
             UUID id = connected.get(player);
             if (id == null) continue;
-            HistoricalTools held = equipped(player, id);
-            if (held != null) held.tick(claims, messages, id);
+            HistoricalScroll active = scrolls.get(id);
+            if (active != null)
+            {
+                if (!active.valid(player, id, claims, modification)) cancelScroll(player);
+            }
+            else
+            {
+                HistoricalTools held = equipped(player, id);
+                if (held != null) held.tick(claims, messages, id);
+            }
             if (ticks % 20 != 0) continue;
             if (ticks % 1200 == 0)
             {
@@ -197,13 +211,35 @@ public final class HistoricalServer
     {
         if (!connected.containsKey(player)) return Collections.emptyList();
         String[] parts = input.split("\\s+", -1);
-        return claims.suggestions(connected.get(player), parts[0], Arrays.copyOfRange(parts, 1, parts.length), Game.admin(player));
+        return HistoricalScroll.suggest(parts, claims.suggestions(connected.get(player), parts[0],
+                Arrays.copyOfRange(parts, 1, parts.length), Game.admin(player)));
     }
 
     public static boolean command(ServerPlayerEntity player, String message)
     {
         if (!message.startsWith("/")) return false;
         String[] parts = message.trim().split("\\s+");
+        int length = HistoricalScroll.commandLength(parts);
+        if (length > 0)
+        {
+            UUID id = connected.get(player);
+            if (id == null) return true;
+            if (length == parts.length)
+            {
+                HistoricalScroll active = HistoricalScroll.start(player, id, modification, claims, messages);
+                if (active != null)
+                {
+                    tools.remove(id);
+                    scrolls.put(id, active);
+                }
+            }
+            else if (length + 1 == parts.length && "cancel".equalsIgnoreCase(parts[length]))
+            {
+                if (!cancelScroll(player)) Game.message(player, "§e" + messages.text(MessageKey.SCROLL_RESIZE_CANCELLED));
+            }
+            else Game.message(player, "§e/sr [cancel]");
+            return true;
+        }
         String[] args = claims.commands.resolve(parts[0].substring(1), Arrays.copyOfRange(parts, 1, parts.length),
                 player.yaw, player.pitch);
         if (args == null) return false;
@@ -255,7 +291,11 @@ public final class HistoricalServer
         boolean success = claims.commandWithMarkers(id, Game.admin(player), world(player.world), x, y, z, args,
                 message -> Game.message(player, message), (point, marker) -> preview.show(player, point, marker), preview);
         if (success && args.length > 0 && ("mode".equals(args[0]) || "adminmode".equals(args[0])
-                || "basicmode".equals(args[0]))) tools.remove(id);
+                || "basicmode".equals(args[0])))
+        {
+            tools.remove(id);
+            scrolls.remove(id);
+        }
         if (success && LegacyCommands.changesAccess(args)) recheckWindows();
         if (!preview.points.isEmpty()) previews.put(id, preview);
     }
@@ -475,14 +515,83 @@ public final class HistoricalServer
         return held;
     }
 
+    public static boolean cancelScroll(ServerPlayerEntity player)
+    {
+        UUID id = connected.get(player);
+        HistoricalScroll active = scrolls.remove(id);
+        if (active == null) return false;
+        active.cancel(player, id, messages);
+        return true;
+    }
+
+    /** Consume the whole interaction, including a possible use-in-air fallback on the same click. */
+    public static boolean cancelScrollInteraction(ServerPlayerEntity player)
+    {
+        if (!cancelScroll(player)) return false;
+        scrollClicks.put(connected.get(player), ticks);
+        player.onSlotChanged(player.playerMenu, 36 + player.inventory.selectedSlot, player.getItemInHand());
+        return true;
+    }
+
+    /** Consume only adjacent wheel steps. A number-key jump ends the preview and changes slots normally. */
+    public static boolean scroll(ServerPlayerEntity player, int next)
+    {
+        UUID id = connected.get(player);
+        HistoricalScroll active = scrolls.get(id);
+        if (active == null) return false;
+        if (next < 0 || next > 8) return true;
+        // A 1.7.10 client echoes the server's correction. It is not a reverse wheel step.
+        if (next == player.inventory.selectedSlot) return false;
+        if (!active.valid(player, id, claims, modification) || !active.step(player, id, next, messages))
+        {
+            cancelScroll(player);
+            return false;
+        }
+        return true;
+    }
+
     public static boolean tool(ServerPlayerEntity player, int x, int y, int z, int face)
     {
         UUID id = connected.get(player);
         if (id == null) return false;
+        // A block use can be followed by use-in-air for the same click. Consume both, even
+        // when Beta's client now highlights an ordinary item instead of the original shovel.
+        Integer previous = scrollClicks.remove(id);
+        if (face == 255 && previous != null && ticks - previous <= 1) return true;
+        HistoricalScroll active = scrolls.get(id);
+        if (active != null)
+        {
+            if (face != 255) scrollClicks.put(id, ticks);
+            // Beta scrolls to a real hotbar slot. Undo any local item and placement prediction
+            // before drawing the new markers, without ever invoking the highlighted item's use.
+            if (player.getItemInHand() != null && player.getItemInHand().getItem() != modification)
+            {
+                player.onSlotChanged(player.playerMenu, 36 + player.inventory.selectedSlot, player.getItemInHand());
+                if (face >= 0 && face < DX.length && Math.abs(x - player.x) <= 6
+                        && Math.abs(y - player.y) <= 6 && Math.abs(z - player.z) <= 6)
+                {
+                    restore(player, x, y, z);
+                    restore(player, x + DX[face], y + DY[face], z + DZ[face]);
+                }
+            }
+            if (!active.valid(player, id, claims, modification)) cancelScroll(player);
+            else if (active.apply(player, id, claims, messages))
+            {
+                scrolls.remove(id);
+                recheckWindows();
+            }
+            return true;
+        }
         HistoricalTools held = equipped(player, id);
         if (held == null) return false;
         if (held.click(claims, messages, id, ticks, x, y, z, face)) recheckWindows();
         return true;
+    }
+
+    private static void restore(ServerPlayerEntity player, int x, int y, int z)
+    {
+        if (y >= 0 && y <= Game.MAX_Y && player.world.isChunkLoaded(x, y, z))
+            Game.update(player, new BlockPoint(x, y, z), null);
     }
 
     static Preview preview(ServerPlayerEntity player, UUID id)

@@ -73,6 +73,36 @@ public final class TestWorld
                 put(world, 8, 108, 109, 0, 0);
                 put(world, 11, 104, 109, 54, 0);
                 break;
+            case "scrollLane":
+            case "scrollProbe":
+                // An L-shaped child ends at x=8 on z=109. One step up adds y=106, only inside the L.
+                put(world, 11, 104, 109, 0, 0);
+                put(world, 10, 104, 109, 54, 0);
+                put(world, 8, 107, 109, 0, 0);
+                put(world, 8, 106, 109, 54, 0);
+                put(world, 7, 104, 107, 0, 0);
+                // The restart probe only checks persisted access. Equipping a shovel here can
+                // trigger its delayed automatic outline during the next rectangle assertion.
+                if (action.equals("scrollProbe")) break;
+                player.inventory.selectedSlot = 0;
+                player.inventory.items[0] = Blocks.shovel();
+                player.inventory.items[8] = new ItemStack(byId(1), 2, 0);
+                player.networkHandler.teleport(8.5, 104, 108.5, 0, -90);
+                break;
+            case "scrollAbove":
+                put(world, 8, 106, 109, 0, 0);
+                put(world, 8, 107, 109, 54, 0);
+                put(world, 8, 108, 109, 0, 0);
+                break;
+            case "scrollAppliedBeta":
+            case "scrollAppliedRelease":
+                // A Beta client now highlights real stone, while 1.7.10 can stay on the shovel.
+                check(player.inventory.selectedSlot == (action.endsWith("Beta") ? 8 : 0), "scroll hotbar");
+                check(player.inventory.items[0] != null && player.inventory.items[0].getItem() == Blocks.shovel().getItem()
+                        && player.inventory.items[8] != null && player.inventory.items[8].size == 2
+                        && get(world, 7, 103, 107) == 1 && get(world, 7, 104, 107) == 0,
+                        "used, placed or dropped a highlighted item or broke the target");
+                break;
             case "shovel":
                 player.inventory.items[player.inventory.selectedSlot] = Blocks.shovel();
                 break;

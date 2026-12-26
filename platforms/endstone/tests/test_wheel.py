@@ -14,7 +14,7 @@ with ZipFile(os.environ["GP3D_WHEEL"]) as package:
     package.extractall(unpacked.name)
 sys.path.insert(0, unpacked.name)
 from endstone_griefprevention3d.engine import Engine, EngineError
-from endstone_griefprevention3d.plugin import GriefPrevention3D
+from endstone_griefprevention3d.plugin import GriefPrevention3D, configure_fire_tick
 from endstone_griefprevention3d.protection import Protection, world
 from endstone.level import Dimension
 
@@ -421,6 +421,44 @@ class ClaimTests(unittest.TestCase):
         self.assertFalse(self.allowed("build", staff=False))
         self.assertFalse(self.allowed("build", staff=True))
 
+    def test_fire_tick_change_requires_explicit_operator_setting(self):
+        config = self.data / "config.yml"
+        server, logger = Mock(), Mock()
+        configure_fire_tick(server, logger, config)
+        logger.warning.assert_called_once()
+        key = "GriefPrevention:\n  Endstone:\n    DisableFireTick: "
+        config.write_text(key + "false")
+        configure_fire_tick(server, logger, config)
+        config.write_text(key + "'false'")
+        with self.assertRaises(ValueError):
+            configure_fire_tick(server, logger, config)
+        server.dispatch_command.assert_not_called()
+        config.write_text(key + "true")
+        configure_fire_tick(server, logger, config)
+        server.dispatch_command.assert_called_once_with(server.command_sender, "gamerule dofiretick false")
+        server.dispatch_command.return_value = False
+        with self.assertRaises(EngineError):
+            configure_fire_tick(server, logger, config)
+
+    def test_igniters_honor_adjacent_build_trust_including_floors_and_ceilings(self):
+        self.command("claim")
+        self.assertFalse(self.allowed("ignite", None, (7, -12, 0)))
+        self.assertFalse(self.allowed("ignite", point=(6, -12, 6)))
+        self.assertTrue(self.allowed("ignite", point=(7, -12, 6)))
+        self.assertTrue(self.allowed("ignite", "a", (6, -12, 6)))
+        self.command("ct", "Other Player")
+        self.assertFalse(self.allowed("ignite", point=(6, -12, 0)))
+        self.command("tr", "Other Player")
+        self.assertTrue(self.allowed("ignite", point=(6, -12, 0)))
+        self.command("claim", "sub", "1", "2")
+        self.assertTrue(self.allowed("ignite", point=(0, -13, 0)))
+        self.command("rsc")
+        for y in (-13, -10):
+            self.assertTrue(self.allowed("build", point=(0, y, 0)))
+            self.assertFalse(self.allowed("ignite", point=(0, y, 0)))
+        for y in (-14, -9):
+            self.assertTrue(self.allowed("ignite", point=(0, y, 0)))
+
     def test_events_use_native_locations_and_the_destination_of_every_effect(self):
         self.assertEqual("0.11", GriefPrevention3D.api_version)
         self.command("claim")
@@ -444,6 +482,19 @@ class ClaimTests(unittest.TestCase):
         event.to_block = block(7)
         hooks.flow(event)
         event.cancel.assert_not_called()
+        for formed, source in (("obsidian", "water"), ("cobblestone", "flowing_water"), ("basalt", "blue_ice"),
+                               ("obsidian", "oak_stairs")):
+            with self.subTest(formed=formed, source=source):
+                lava = block(5, kind="minecraft:lava")
+                change = SimpleNamespace(block=lava, new_state=block(5, kind="minecraft:" + formed), cancel=Mock())
+                origin = block(6, kind="minecraft:" + source)
+                lava.get_relative = lambda dx, dy, dz: origin if dx == 1 else block(5 + dx)
+                hooks.solidify(change)
+                change.cancel.assert_called_once()
+                change.cancel.reset_mock()
+                lava.get_relative = lambda dx, dy, dz: block(4, kind="minecraft:" + source)
+                hooks.solidify(change)
+                change.cancel.assert_not_called()
         event.location = outside.location
         event.block_list = [block(8), block(7), block(5)]
         for action in (hooks.block_blast, hooks.actor_blast):

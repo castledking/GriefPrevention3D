@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Build before entering the isolated network. Never enable offline mode on the input server.
 set -euo pipefail
-if [[ $# != 2 ]]; then
-  echo "Usage: bash $0 <stock Endstone server directory> <GP3D wheel>" >&2
+if [[ $# != 2 && ( $# != 3 || "${3:-}" != --fire ) ]]; then
+  echo "Usage: bash $0 <stock Endstone server directory> <GP3D wheel> [--fire]" >&2
   exit 2
 fi
 
 base=$(realpath "$1")
 wheel=$(realpath "$2")
 fixture=$(cd "$(dirname "$0")" && pwd)
+suite=smoke.py
+if [[ ${3:-} == --fire ]]; then suite=fire.py; fi
 out=$(mktemp -d "${TMPDIR:-/tmp}/gp3d-bedrock.XXXXXXXX")
 echo "Evidence directory $out"
 grep -qx '26.71' "$base/version.txt"
@@ -54,7 +56,7 @@ unshare --user --map-root-user --net --pid --fork --kill-child bash -ec '
   ip link set local0 up
   export GP3D_ENDSTONE_OFFLINE_TEST=1 PIP_NO_INDEX=1
   exec "$@"
-' fixture "${PYTHON:-python3}" -u "$fixture/smoke.py" server 2>&1 | tee test.log
+' fixture "${PYTHON:-python3}" -B -u "$fixture/$suite" server 2>&1 | tee test.log
 # Offline players have no XUID. Bedrock reports this exact persistence diagnostic
 # once per op/deop while still changing the connected player's live privileges.
 if ! awk -v note="Missing id, won't persist permissions on disk." '

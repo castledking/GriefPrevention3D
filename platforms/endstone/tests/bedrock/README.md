@@ -36,3 +36,16 @@ The staff client has no Xbox ID in this isolated world. Bedrock logs `Missing id
 - After a second restart the guest still has container access at Y=200 in all three subdivisions and at Y=202 only in the full-height one. The owner's 10,700 total and 10,600 remaining blocks confirm the subdivisions cost no extra blocks.
 
 These checks exercise server behavior and packet contents. They do not establish client rendering, Xbox identity, public connectivity, or full protection coverage.
+
+## Fire and liquid contact
+
+Run the separate two-client [fire fixture](fire.py) with the same environment variables. It uses another disposable server.
+
+```bash
+bash platforms/endstone/tests/bedrock/run.sh /absolute/path/to/stock/bedrock_server \
+  platforms/endstone/build/dist/endstone_griefprevention3d-20.0.0-py3-none-any.whl --fire
+```
+
+- A guest clicks netherrack with flint and steel inside the claim, one block outside and farther into wilderness. Only the last lights. After the owner grants build trust, the edge lights too. Following revocation, fire charges and a lava bucket work in wilderness and fail beside the claim.
+- The console places water beside lava and blue ice beside lava on soul soil. The protected lava must survive when the neighboring block is outside. Same-claim and wilderness pairs must produce obsidian and basalt respectively.
+- The console lights fires just outside a row of ten claimed wool blocks and repeats the setup in wilderness. With stock fire ticks, **both rows must lose wool**. This reproduces Endstone's missing natural fire protection. The test enables `GriefPrevention.Endstone.DisableFireTick` only in its isolated copy, restarts, verifies the saved claim and gamerule, and checks that the owner can still light a fire. Both rows must remain intact under the same seven-second exposure. The console counts survivors using `fill ... replace` with a separate counting block.
