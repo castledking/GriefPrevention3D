@@ -43,6 +43,64 @@ class LegacyClaimsTest
         assertTrue(run(alice, 0, 64, 0, args), replies::toString);
     }
 
+    @Test void showTracesEveryClaimedEdgeBlockAndLeavesTheInteriorAlone()
+    {
+        ok("claim 4");
+        ok("show");
+        assertEquals(32, markers.size());
+        for (int x = -4; x <= 4; x++)
+            for (int z = -4; z <= 4; z++)
+                assertEquals(Math.abs(x) == 4 || Math.abs(z) == 4, markers.contains(new BlockPoint(x, 63, z)));
+    }
+
+    @Test void showFindsTheLocalFloorAboveAndBelowFootLevelWithoutClimbingThroughACaveCeiling()
+    {
+        ok("claim 4");
+        assertTrue(claims.command(alice, false, "world", 0, 64, 0, new String[]{"show"},
+                replies::add, markers::add, (x, y, z) -> y <= 63 + x || y >= 75));
+        assertEquals(32, markers.size());
+        for (BlockPoint p : markers) assertEquals(63 + p.x(), p.y());
+    }
+
+    @Test void largePreviewsKeepAllSidesWithinOnePacketBudget()
+    {
+        assertTrue(claims.command(alice, true, "world", 0, 64, 0,
+                new String[]{"admin", "511"}, replies::add, markers::add));
+        ok("show");
+        assertTrue(markers.size() <= 512);
+        for (int sign : new int[]{-1, 1})
+        {
+            assertTrue(markers.contains(new BlockPoint(sign * 511, 63, -511)));
+            assertTrue(markers.contains(new BlockPoint(sign * 511, 63, 511)));
+            assertTrue(markers.stream().anyMatch(p -> p.x() == sign * 511 && Math.abs(p.z()) < 10));
+            assertTrue(markers.stream().anyMatch(p -> p.z() == sign * 511 && Math.abs(p.x()) < 10));
+        }
+    }
+
+    @Test void aOneBlockClaimNeverScansPastWorldHeightOrShowsAnEmptyColumn()
+    {
+        ok("claim 0");
+        LegacySurface terrain = (x, y, z) -> {
+            assertTrue(y >= 0 && y <= 127);
+            return y == 0 || y >= 126;
+        };
+        for (int y : new int[]{0, 64, 127})
+            assertTrue(claims.command(alice, false, "world", 0, y, 0, new String[]{"show"},
+                    replies::add, markers::add, terrain));
+        assertEquals(2, markers.size());
+        assertEquals(new BlockPoint(0, 0, 0), markers.get(0));
+        assertEquals(new BlockPoint(0, 127, 0), markers.get(1));
+    }
+
+    @Test void aSingleLayerVolumeKeepsItsExactHeightAndDoesNotQueryTerrain()
+    {
+        ok("3d 2 1");
+        assertTrue(claims.command(alice, false, "world", 0, 64, 0, new String[]{"show"},
+                replies::add, markers::add, (x, y, z) -> fail("3D preview queried terrain")));
+        assertEquals(16, markers.size());
+        for (BlockPoint p : markers) assertEquals(64, p.y());
+    }
+
     @Test void verifiedIdentityIsNeverAssumedFromNames() throws Exception
     {
         assertNotEquals(alice, LegacyClaims.nameId("ALICE"));
@@ -101,8 +159,10 @@ class LegacyClaimsTest
         assertFalse(run(alice, 4, 64, 0, "delete"));
         assertFalse(claims.canFlow("world", 0, 67, 0, 0, 66, 0));
         ok("show");
-        assertEquals(8, markers.size());
+        assertEquals(20, markers.size()); // two 8-block rims, plus the four vertical edges
         assertTrue(markers.contains(new BlockPoint(-1, 66, -1)));
+        assertTrue(markers.contains(new BlockPoint(1, 65, -1)));
+        assertFalse(markers.contains(new BlockPoint(1, 65, 0)));
     }
 
     @Test void revokingInheritedTrustAndTogglingPvpAreLocalAndDurable() throws Exception
@@ -170,7 +230,9 @@ class LegacyClaimsTest
         ok("shape 0,0 8,0 8,3 3,3 3,8 0,8");
         ok("subshape 0,0 6,0 6,1 1,1 1,6 0,6");
         ok("show");
-        assertEquals(6, markers.size());
+        assertEquals(24, markers.size());
+        assertTrue(markers.contains(new BlockPoint(1, 63, 4)));
+        assertFalse(markers.contains(new BlockPoint(6, 63, 4)));
         open();
         assertTrue(claims.claimed("world", 1, 64, 7));
         assertFalse(claims.claimed("world", 7, 64, 7));

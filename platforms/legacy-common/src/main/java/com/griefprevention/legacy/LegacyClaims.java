@@ -268,6 +268,13 @@ public final class LegacyClaims
     public synchronized boolean command(UUID id, boolean admin, String world, int x, int y, int z,
             String[] args, Consumer<String> reply, Consumer<BlockPoint> show)
     {
+        return command(id, admin, world, x, y, z, args, reply, show, null);
+    }
+
+    /** The optional terrain lookup is only used for ordinary, full-height claim previews. */
+    public synchronized boolean command(UUID id, boolean admin, String world, int x, int y, int z,
+            String[] args, Consumer<String> reply, Consumer<BlockPoint> show, LegacySurface surface)
+    {
         try
         {
             require(id != null && world != null && !world.trim().isEmpty() && world.indexOf(';') == -1, "identity");
@@ -283,7 +290,7 @@ public final class LegacyClaims
             {
                 require(current != null, "none");
                 reply.accept(message("show") + current.id() + " (" + current.bounds().area() + ")");
-                LegacyGeometry.show(current, y, show);
+                LegacyOutline.show(current, y, show, surface);
                 return true;
             }
             if ("claim".equals(op) || "3d".equals(op) || "admin".equals(op) || "sub".equals(op)

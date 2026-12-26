@@ -5,15 +5,12 @@ import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.claims.editor.ClaimEditResult;
 import com.griefprevention.claims.editor.ClaimExtension;
 import com.griefprevention.geometry.CellRegion;
-import com.griefprevention.geometry.OrthogonalEdge2i;
 import com.griefprevention.geometry.OrthogonalPoint2i;
 import com.griefprevention.geometry.OrthogonalPolygon;
-import com.griefprevention.protection.BlockPoint;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.function.Consumer;
 
 /** Inputs from chat must be bounded before constructing or indexing any region. */
 final class LegacyGeometry
@@ -108,30 +105,5 @@ final class LegacyGeometry
         OrthogonalPolygon polygon = joined.toPolygon();
         require(polygon.cellRegion().containsAll(joined) && joined.containsAll(polygon.cellRegion()), "merge");
         return ClaimBounds.shaped(polygon, a.minY(), a.maxY());
-    }
-
-    static void show(ClaimSnapshot claim, int y, Consumer<BlockPoint> show)
-    {
-        ClaimBounds b = claim.bounds();
-        int low = claim.threeDimensional() ? b.minY() : Math.max(b.minY(), y - 1);
-        int high = claim.threeDimensional() ? b.maxY() : low;
-        if (!b.isShaped())
-        {
-            for (int x : new int[]{b.minX(), b.maxX()})
-            {
-                for (int z : new int[]{b.minZ(), b.maxZ()})
-                {
-                    show.accept(new BlockPoint(x, low, z));
-                    if (high != low) show.accept(new BlockPoint(x, high, z));
-                }
-            }
-            return;
-        }
-        int count = 0;
-        for (OrthogonalEdge2i edge : b.polygon().edges())
-        {
-            if (++count > 256) break;
-            show.accept(new BlockPoint(edge.start().x(), low, edge.start().z()));
-        }
     }
 }
