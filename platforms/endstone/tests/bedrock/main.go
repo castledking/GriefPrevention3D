@@ -28,7 +28,7 @@ func must(err error) {
 }
 
 func main() {
-	if len(os.Args) != 2 || (os.Args[1] != "TestGuest" && os.Args[1] != "TestOwner") {
+	if len(os.Args) != 2 || (os.Args[1] != "TestGuest" && os.Args[1] != "TestStaff" && os.Args[1] != "TestOwner") {
 		log.Fatal("expected one fixture name")
 	}
 	name := os.Args[1]
@@ -88,6 +88,22 @@ func main() {
 				return
 			}
 			switch m := pk.(type) {
+			case *packet.AvailableCommands:
+				var aliases []string
+				for _, cmd := range m.Commands {
+					if cmd.AliasesOffset >= uint32(len(m.Enums)) {
+						continue
+					}
+					for _, index := range m.Enums[cmd.AliasesOffset].ValueIndices {
+						if index >= uint32(len(m.EnumValues)) {
+							continue
+						}
+						if alias := m.EnumValues[index]; alias != cmd.Name {
+							aliases = append(aliases, alias)
+						}
+					}
+				}
+				fmt.Println("ALIASES", strings.Join(aliases, " "))
 			case *packet.CommandOutput:
 				for _, o := range m.OutputMessages {
 					fmt.Printf("CMD %s %v\n", o.Message, o.Parameters)

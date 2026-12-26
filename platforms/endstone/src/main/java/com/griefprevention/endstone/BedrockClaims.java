@@ -5,10 +5,12 @@ import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.claims.ClaimKit;
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.legacy.LegacyClaims;
+import com.griefprevention.legacy.LegacyCommands;
 import com.griefprevention.legacy.LegacyMessages;
 import com.griefprevention.legacy.LegacyMarker;
 import com.griefprevention.legacy.LegacyOutline;
 import com.griefprevention.legacy.LegacyShovel;
+import com.griefprevention.legacy.LegacyShovelMode;
 import com.griefprevention.messages.MessageKey;
 import com.griefprevention.protection.BlockPoint;
 
@@ -30,9 +32,17 @@ public final class BedrockClaims {
         boolean staff;
         String world;
         LegacyShovel selection;
+        Drawing drawing;
 
         Session(UUID id) { this.id = id; }
+
+        void reset() {
+            selection = null;
+            drawing = null;
+        }
     }
+
+    private record Drawing(LegacyShovelMode mode, ClaimSnapshot parent, List<BlockPoint> corners) {}
 
     private static final class Reply {
         boolean allowed;
@@ -77,6 +87,7 @@ public final class BedrockClaims {
             }
             return messages.render(key, fallback, arguments);
         });
+        claims.commands.enableShovelModes();
     }
 
     private static List<String> kitItems(Path data) throws IOException {
@@ -129,7 +140,7 @@ public final class BedrockClaims {
                     claims.quit(s.id);
                     return out;
                 }
-                case "reset" -> { s.selection = null; return out; }
+                case "reset" -> { s.reset(); return out; }
                 case "accrue" -> { claims.accrue(s.id); return out; }
                 case "kit" -> {
                     Map<Session, UUID> connected = new HashMap<>();
@@ -148,6 +159,10 @@ public final class BedrockClaims {
 
         String w = r.world;
         if (w == null || w.isBlank() || w.contains(";")) return out;
+        if (s != null && !w.equals(s.world)) {
+            s.reset();
+            s.world = w;
+        }
         int x = r.point[0], y = r.point[1], z = r.point[2];
         UUID id = s == null ? null : s.id;
         out.allowed = switch (r.op) {
@@ -163,13 +178,7 @@ public final class BedrockClaims {
             case "sticky" -> sticky(w, x, y, z);
             case "blast" -> claims.canExplode(w, x, y, z)
                     && Arrays.stream(r.targets).allMatch(p -> claims.canExplode(w, p[0], p[1], p[2]));
-            case "command" -> {
-                if (s == null) yield false;
-                String[] args = claims.commands.resolve(r.label, r.args, r.yaw, r.pitch);
-                if (args == null) yield false;
-                s.selection = null;
-                yield claims.commandWithMarkers(id, s.staff, w, x, y, z, args, out.messages::add, out::mark, null);
-            }
+            case "command" -> s != null && command(s, r, out);
             case "shovel" -> s != null && shovel(s, w, new BlockPoint(x, y, z), out);
             case "nearby" -> {
                 if (s == null) yield false;
@@ -198,6 +207,23 @@ public final class BedrockClaims {
         return out;
     }
 
+    private boolean command(Session s, Request r, Reply out) {
+        String[] args = claims.commands.resolve(r.label, r.args, r.yaw, r.pitch);
+        if (args == null || !claims.commandWithMarkers(s.id, s.staff, s.world, r.point[0], r.point[1], r.point[2],
+                args, out.messages::add, out::mark, null)) return false;
+        switch (args[0]) {
+            case "help" -> out.messages.add("§e" + messages.message("BedrockToolHelp",
+                    "/bc | /subdivideclaim | /3dsc | /shapedclaim | /ssc"));
+            case "staffhelp" -> out.messages.add("§e" + messages.message("BedrockStaffHelp",
+                    "/acb <player> <amount> | /scb <player> <amount> | /ac | /3dac | /ic"));
+            case "mode", "adminmode", "basicmode" -> s.reset();
+            default -> {
+                if (LegacyCommands.changesAccess(args)) s.reset();
+            }
+        }
+        return true;
+    }
+
     // Bedrock's piston events omit the attached blocks. A slime or honey assembly can
     // branch in any direction within the 12-block push limit, plus one destination.
     private boolean sticky(String world, int x, int y, int z) {
@@ -218,16 +244,22 @@ public final class BedrockClaims {
     }
 
     private boolean shovel(Session s, String w, BlockPoint p, Reply out) {
-        if (s.selection != null && (!w.equals(s.world) || s.selection.administrative != claims.adminMode(s.id)))
-            s.selection = null;
+        LegacyShovelMode mode = claims.shovelMode(s.id);
+        if ((s.drawing != null && mode != s.drawing.mode)
+                || (s.selection != null && s.selection.administrative != (mode == LegacyShovelMode.ADMIN))) {
+            // A revoked administrative selection must never finish as a personal claim.
+            s.reset();
+            out.messages.add("§c" + messages.text(MessageKey.NO_PERMISSION_FOR_COMMAND));
+            return false;
+        }
+        if (mode != LegacyShovelMode.BASIC && mode != LegacyShovelMode.ADMIN) return draw(s, mode, p, out);
         if (s.selection == null) {
             ClaimSnapshot at = claims.at(w, p.x(), p.y(), p.z());
             if (at != null && (!claims.canEdit(s.id, at, s.staff) || !LegacyShovel.isResizeCorner(at, p.x(), p.z()))) {
                 out.messages.add("§c" + messages.text(MessageKey.CREATE_CLAIM_FAIL_OVERLAP));
                 return false;
             }
-            s.world = w;
-            s.selection = new LegacyShovel(p, at, claims.adminMode(s.id));
+            s.selection = new LegacyShovel(p, at, mode == LegacyShovelMode.ADMIN);
             out.messages.add("§e" + messages.text(at == null ? MessageKey.CLAIM_START : MessageKey.RESIZE_START));
             out.mark(p, LegacyMarker.CORNER);
             return true;
@@ -237,6 +269,62 @@ public final class BedrockClaims {
         s.selection = null;
         LegacyOutline.show(created, p.y() + 1, out::mark, null);
         return true;
+    }
+
+    // Collect only the clicks here. LegacyClaims checks the original parent again at commit
+    // and owns geometry, overlap, nesting, limits, accounting and persistence.
+    private boolean draw(Session s, LegacyShovelMode mode, BlockPoint p, Reply out) {
+        if (s.drawing == null) {
+            ClaimSnapshot at = claims.at(s.world, p.x(), p.y(), p.z());
+            if (mode.subdivision) {
+                if (at == null || !claims.canEdit(s.id, at, s.staff)) {
+                    out.messages.add("§c" + messages.text(MessageKey.NO_PERMISSION_FOR_COMMAND));
+                    return false;
+                }
+                if ((!mode.volume && at.threeDimensional()) || (at.subdivision() && !claims.tools.allowNestedSubClaims)) {
+                    out.messages.add("§c" + messages.text(MessageKey.RESIZE_FAIL_OVERLAP_SUBDIVISION));
+                    return false;
+                }
+            } else if (at != null) {
+                out.messages.add("§c" + messages.text(MessageKey.CREATE_CLAIM_FAIL_OVERLAP_SHORT));
+                return false;
+            }
+            s.drawing = new Drawing(mode, at, new ArrayList<>());
+        }
+        ClaimSnapshot parent = s.drawing.parent;
+        if (parent != null && !parent.bounds().contains(p.x(), p.y(), p.z(), !parent.threeDimensional())) {
+            out.messages.add("§c" + messages.text(MessageKey.RESIZE_FAIL_SUBDIVISION_EXCEEDS_PARENT));
+            return false;
+        }
+        List<BlockPoint> corners = s.drawing.corners;
+        if (corners.isEmpty() || (mode.shaped && !sameColumn(corners.get(0), p))) {
+            if (!corners.isEmpty()) {
+                BlockPoint last = corners.get(corners.size() - 1);
+                if (sameColumn(last, p)) return false;
+                if (corners.size() >= 64 || (last.x() != p.x() && last.z() != p.z())) {
+                    out.messages.add("§c" + messages.message("ShapedAxis",
+                            "Choose a corner on the same X or Z as your previous corner."));
+                    return false;
+                }
+            }
+            corners.add(p);
+            corners.forEach(corner -> out.mark(corner, LegacyMarker.CORNER));
+            out.messages.add("§e" + (mode.shaped ? messages.message("ShapedCornerPlaced",
+                    "Corner set. Click the first corner again to close the outline.")
+                    : messages.text(mode.subdivision ? MessageKey.SUBDIVISION_START : MessageKey.CLAIM_START)));
+            return true;
+        }
+        if (!mode.shaped && corners.get(0).equals(p)) return false;
+        List<BlockPoint> path = mode.shaped ? corners : List.of(corners.get(0), p);
+        ClaimSnapshot created = claims.drawSelection(s.id, s.staff, s.world, mode, parent, path, out.messages::add);
+        if (created == null) return false;
+        s.reset();
+        LegacyOutline.show(created, p.y() + 1, out::mark, null);
+        return true;
+    }
+
+    private static boolean sameColumn(BlockPoint a, BlockPoint b) {
+        return a.x() == b.x() && a.z() == b.z();
     }
 
     public static void main(String[] args) throws IOException {
@@ -252,7 +340,8 @@ public final class BedrockClaims {
             System.setOut(System.err);
             BedrockClaims engine = new BedrockClaims(data, args[1].equals("online"));
             Gson json = new Gson();
-            output.println(json.toJson(Map.of("ready", 1, "kit", kitItems(data))));
+            output.println(json.toJson(Map.of("ready", 1, "kit", kitItems(data),
+                    "commands", engine.claims.commands.registeredNames())));
             for (String line; (line = input.readLine()) != null; ) {
                 output.println(json.toJson(engine.handle(json.fromJson(line, Request.class))));
                 if (output.checkError()) break;

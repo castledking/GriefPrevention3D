@@ -45,7 +45,7 @@ view-distance=5
 tick-distance=4
 EOF
 
-# NetherNet's ICE negotiation needs a non-loopback candidate. Both clients and the
+# NetherNet's ICE negotiation needs a non-loopback candidate. The clients and the
 # server share only this dummy interface and loopback, with no route off the host.
 unshare --user --map-root-user --net --pid --fork --kill-child bash -ec '
   ip link set lo up
@@ -55,7 +55,18 @@ unshare --user --map-root-user --net --pid --fork --kill-child bash -ec '
   export GP3D_ENDSTONE_OFFLINE_TEST=1 PIP_NO_INDEX=1
   exec "$@"
 ' fixture "${PYTHON:-python3}" -u "$fixture/smoke.py" server 2>&1 | tee test.log
-if grep -E 'ERROR\]|Traceback|Exception' test.log; then
+# Offline players have no XUID. Bedrock reports this exact persistence diagnostic
+# once per op/deop while still changing the connected player's live privileges.
+if ! awk -v note="Missing id, won't persist permissions on disk." '
+  /^Server > (op|deop) TestStaff$/ { changing = 1 }
+  /^Server \[[0-9:]+ INFO\]: (Opped|De-opped): TestStaff$/ { changing = 0 }
+  changing && /^Server \[[0-9:]+ ERROR\]: / && substr($0, index($0, "]: ") + 3) == note {
+    changing = 0
+    next
+  }
+  /ERROR\]|Traceback|Exception/ { print; failed = 1 }
+  END { exit failed }
+' test.log; then
   echo 'Unexpected runtime error in server log' >&2
   exit 1
 fi

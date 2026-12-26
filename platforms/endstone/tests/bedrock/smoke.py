@@ -1,4 +1,4 @@
-"""Two real Bedrock protocol connections against a disposable Endstone world."""
+"""Real Bedrock protocol connections against a disposable Endstone world."""
 import contextlib
 import queue
 import re
@@ -83,7 +83,78 @@ def chest(player, allowed, expected=None, pos='1 200 2', feedback=False):
         player.wait('claimed by TestOwner', forbidden='OPEN')
 
 
-def exercise(folder, restart):
+def account_actions(server, staff, owner, guest):
+    denied = "§cYou don't have permission"
+    guest.send('/claim help', '§e/bc .* /subdivideclaim .* /3dsc ')
+    guest.send('/acb TestOwner 10000', denied)
+    guest.send('/scb TestOwner 700', denied)
+    owner.send('/claimslist', r'100 blocks from play \+ 0 bonus = 100 total\.')
+    server.send('op TestStaff', 'Opped: TestStaff')
+    staff.send('/aclaim help', '§e/acb .* /scb .* /3dac ')
+    staff.send('/acb TestOwner 10000', 'Adjusted TestOwner.*10000')
+    owner.send('/claimslist', r'100 blocks from play \+ 10000 bonus = 10100 total\.')
+    staff.send('/scb TestOwner 700', 'Updated accrued claim blocks')
+    server.send('deop TestStaff', 'De-opped: TestStaff')
+    staff.send('/acb TestOwner -10', denied)
+    owner.send('/claimslist', r'700 blocks from play \+ 10000 bonus = 10700 total\.')
+    log('PASS operator changed bonus and accrued balances, guest and de-opped staff denied')
+
+
+def subdivision_actions(server, owner, guest, move, reload):
+    # Both footprints use the same dimensions. The right child ends at Y=201.
+    for x, mode, top in ((-2, '/subdivideclaim', 199), (2, '/3dsc', 201)):
+        move(owner, x + .5, 200, -.5)
+        move(guest, x + 1.5, 200, -.5)
+        if not reload:
+            owner.send(mode, '3D Subdivision mode' if top == 201 else '§eSubdivision mode')
+            for pos, response in ((f'{x-1} 199 0', 'Subdivision corner set'),
+                                  (f'{x+1} {top} 2', 'Subdivision created')):
+                server.send(f'setblock {pos} dirt', 'Block placed')
+                owner.wait(r'BLOCK \[' + pos + r'\]')
+                owner.send('click ' + pos, response)
+            owner.send('/bc', 'basic claim creation mode')
+        move(owner, x + .5)
+        if reload:
+            owner.send('/trustlist', '§a>TestGuest')
+        else:
+            owner.send('/at TestGuest', 'Granted TestGuest')
+        low, high = f'{x} 200 1', f'{x} 202 1'
+        for pos in (low, high):
+            if reload:
+                server.send(f'setblock {pos} air', 'Block placed')
+            server.send(f'setblock {pos} chest', 'Block placed')
+        time.sleep(.2)
+        if not reload:
+            chest(guest, False, pos=low)
+            owner.send('/ut TestGuest', 'Revoked TestGuest')
+            owner.send('/ct TestGuest', 'Granted TestGuest')
+        chest(guest, True, pos=low)
+        guest.send('close', 'CLOSE')
+        chest(guest, top == 199, pos=high)
+        if top == 199:
+            guest.send('close', 'CLOSE')
+        if not reload:
+            # One column outside the child remains protected by the parent.
+            chest(guest, False, pos='0 200 1')
+            owner.send('/ut TestGuest', 'Revoked TestGuest')
+            chest(guest, False, pos=low)
+            owner.send('/mt TestGuest', 'Granted TestGuest permission to manage permissions')
+            owner.send('/ut TestGuest', 'Revoked TestGuest')
+            owner.send('/tr TestGuest', 'Granted TestGuest')
+            torch = f'{x-1} 200 1'
+            server.send(f'setblock {torch} torch', 'Block placed')
+            check_block(server, torch, 'torch')
+            guest.send('dig ' + torch, 'ACT dig')
+            check_block(server, torch, 'air')
+            owner.send('/ut TestGuest', 'Revoked TestGuest')
+            owner.send('/ct TestGuest', 'Granted TestGuest')
+        log('PASS', mode, 'child geometry and container access', 'after restart' if reload else 'from shovel clicks')
+    owner.send('/claimslist', r'700 blocks from play \+ 10000 bonus = 10700 total\.')
+    owner.wait('= 10600 blocks left')
+    log('PASS both subdivisions cost zero extra blocks')
+
+
+def exercise(folder, boot):
     with contextlib.ExitStack() as cleanup:
         server = Process('Server', sys.executable, '-m', 'endstone', '--no-interactive', '-s', folder)
         cleanup.callback(server.stop, 'stop')
@@ -93,6 +164,10 @@ def exercise(folder, restart):
             player = Process(name, './probe', name)
             cleanup.callback(player.stop, 'quit')
             player.runtime_id = player.wait('SPAWN ' + name, 45).split()[2]
+            aliases = set(player.wait('^ALIASES ').split()[1:])
+            missing = {'acb', 'scb', '3dsc', 'subdivideclaim', 'at', 'ct', 'tr', 'ut', 'mt', 'bc'} - aliases
+            if missing:
+                raise AssertionError(f'Missing Bedrock command aliases: {sorted(missing)}')
             server.wait(name + ' joined the game')
             return player
 
@@ -102,11 +177,11 @@ def exercise(folder, restart):
             time.sleep(.15)
 
         owner, guest = join('TestOwner'), join('TestGuest')
-        if not restart:
+        if boot == 1:
             server.send('fill -5 198 -6 22 199 7 stone', 'blocks filled')
         move(owner, .5)
         move(guest, 1.5)
-        if not restart:
+        if boot == 1:
             server.send('setblock 1 200 2 chest', 'Block placed')
             server.send('replaceitem block 1 200 2 slot.container 0 diamond 3')
             server.send('replaceitem block 1 200 2 slot.container 1 diamond 5')
@@ -189,8 +264,12 @@ def exercise(folder, restart):
             check_block(server, '4 200 4', 'red_wool')
             check_block(server, '18 200 4', 'air')
             log('PASS TNT spared claimed wool and removed wilderness wool')
+            # A dropped torch can occupy the shovel's hotbar slot. Ensure there is
+            # always a torch to clear since Bedrock treats an empty clear as an error.
+            server.send('give TestOwner torch 1')
+            server.send('clear TestOwner', 'Cleared the inventory of TestOwner')
             owner.send('/claimkit', 'received your claim kit')
-        else:
+        elif boot == 2:
             owner.send('/claim show', 'claimed by TestOwner')
             markers = [owner.wait('^MARK ') for _ in range(12)]
             if len(set(markers)) != 12 or sum('flame_particle' in m for m in markers) != 4:
@@ -235,10 +314,20 @@ def exercise(folder, restart):
             owner.wait('= 0 blocks left')
             owner.send('/abandonclaim', 'Claim abandoned.*100 available')
             log('PASS shovel restored 10x10 and abandonment refunded it')
+            staff = join('TestStaff')
+            move(staff, 4.5)
+            account_actions(server, staff, owner, guest)
+            server.send('fill -4 200 -3 5 203 3 air', 'blocks filled')
+            server.send('setblock 0 200 1 chest', 'Block placed')
+            move(owner, .5)
+            owner.send('/claim', 'Claim created')
+            subdivision_actions(server, owner, guest, move, False)
+        else:
+            subdivision_actions(server, owner, guest, move, True)
 
 
 if __name__ == '__main__':
     if {i for _, i in socket.if_nameindex()} != {'lo', 'local0'}:
         sys.exit('Expected the isolated network namespace')
-    for restart in (False, True):
-        exercise(Path(sys.argv[1]), restart)
+    for boot in (1, 2, 3):
+        exercise(Path(sys.argv[1]), boot)

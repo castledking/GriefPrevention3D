@@ -52,6 +52,148 @@ class ClaimTests(unittest.TestCase):
     def allowed(self, op, actor="b", point=(0, -12, 0), world=WORLD, targets=(), staff=False):
         return self.engine.call(op, session=actor, world=world, point=point, targets=targets, staff=staff)["allowed"]
 
+    def click(self, x, y, z, actor="a", staff=False, world=WORLD, okay=True):
+        result = self.engine.call("shovel", session=actor, point=(x, y, z), world=world, staff=staff)
+        self.assertEqual(okay, result["allowed"], result)
+        return result["markers"]
+
+    def test_native_commands_cover_the_shared_registry(self):
+        names = []
+        for name, metadata in GriefPrevention3D.commands.items():
+            # Endstone fails at server startup if a usage starts with a numeric label.
+            self.assertTrue(name[0].isalpha(), name)
+            names.extend([name, *metadata["aliases"]])
+        self.assertCountEqual(self.engine.commands, names)
+        self.assertIn("/3dsc", str(self.command("claim", "help")["messages"]))
+        self.assertNotIn("/acb", str(self.command("aclaim", "help", okay=False)["messages"]))
+        self.assertIn("/acb", str(self.command("aclaim", "help", staff=True)["messages"]))
+
+    def test_operator_balance_commands_check_each_request_and_survive_restart(self):
+        self.command("acb", "Bedrock Owner", "10000", okay=False)
+        self.command("acb", "Bedrock Owner", "10000", staff=True)
+        self.assertIn("10100", str(self.command("claim", "blocks")["messages"]))
+        self.command("adjustbonusclaimblocks", "Bedrock Owner", "-50", staff=True)
+        self.command("scb", "Bedrock Owner", "700", staff=True)
+        self.command("acb", "Bedrock Owner", "2147483647", staff=True, okay=False)
+        self.command("scb", "Bedrock Owner", "-1", staff=True, okay=False)
+        self.command("acb", "Missing", "500", staff=True, okay=False)
+        self.command("scb", "Bedrock Owner", "0", okay=False)
+        self.command("aclaim", "blocks", "bonus", "Bedrock Owner", "50", okay=False)
+        self.engine.close()
+        self.start()
+        self.assertIn("10650", str(self.command("claim", "blocks")["messages"]))
+        self.assertIn("100 ", str(self.command("claim", "blocks", actor="b")["messages"]))
+
+    def test_3d_subdivision_shovel_retries_and_permissions(self):
+        self.command("create")
+        self.command("3dsc", actor="b")
+        self.click(2, -10, 2, actor="b", okay=False)
+        self.command("3dsc")
+        self.assertEqual([[2, -10, 2, "CORNER"]], self.click(2, -10, 2))
+        self.click(-5, -14, -2, okay=False)
+        self.command("claim", "blocks")
+        self.assertGreater(len(self.click(-2, -14, -2)), 1)
+        self.command("bc")
+        self.command("tr", "Other Player")
+        self.engine.close()
+        self.start()
+        for pos in ((-2, -14, -2), (2, -10, 2)):
+            self.assertTrue(self.allowed("build", point=pos))
+        for pos in ((0, -15, 0), (0, -9, 0), (3, -12, 0)):
+            self.assertFalse(self.allowed("build", point=pos))
+        self.command("subdivideclaim")
+        self.click(0, -12, 0, okay=False)
+        self.command("ut", "Other Player")
+        self.assertFalse(self.allowed("build"))
+
+    def test_subdivision_discards_a_pending_selection_on_reset_dimension_or_mode_change(self):
+        self.command("claim")
+        self.command("subdivideclaim")
+        self.click(-4, -11, -4)
+        self.engine.call("reset", session="a")
+        self.assertEqual(1, len(self.click(4, -10, 4)))
+        self.click(0, -10, 0, world=NETHER, okay=False)
+        self.assertEqual(1, len(self.click(-3, -11, -3)))
+        self.command("claim", "mode", "3d")
+        self.assertEqual(1, len(self.click(-2, -11, -2)))
+        self.command("sc")
+        self.assertEqual(1, len(self.click(2, -10, 2)))
+        self.assertGreater(len(self.click(-2, -16, -2)), 1)
+        self.command("ct", "Other Player")
+        self.assertTrue(self.allowed("use", point=(2, 300, 2)))
+        self.assertFalse(self.allowed("use", point=(3, 0, 0)))
+
+    def test_admin_volume_requires_current_authority_at_both_corners(self):
+        self.command("3dac", okay=False)
+        self.command("3dac", staff=True)
+        self.click(0, -12, 0, staff=True)
+        self.click(9, 1, 9, okay=False)
+        self.assertTrue(self.allowed("build"))
+        self.command("adminclaims3d", staff=True)
+        self.click(0, -12, 0, staff=True)
+        self.click(9, 1, 9, staff=True)
+        self.assertFalse(self.allowed("build", actor="a"))
+        self.assertFalse(self.allowed("build", point=(9, 1, 9)))
+        self.assertTrue(self.allowed("build", point=(9, 2, 9)))
+        self.assertIn("overworld", str(self.command("adminclaimslist", staff=True)))
+
+    def test_staff_transfer_rechecks_parent_and_invalidates_the_previous_owners_drawing(self):
+        self.command("claim")
+        self.command("makeadmin", okay=False)
+        self.command("makeadmin", staff=True)
+        self.assertFalse(self.allowed("build", actor="a"))
+        self.command("makebasic", staff=True)
+        self.command("3dsc")
+        self.click(-3, -14, -3)
+        self.command("giveclaim", "Other Player", actor="b", okay=False)
+        self.command("giveclaim", "Other Player", actor="b", staff=True, okay=False)
+        self.command("transferclaim", "Other Player", "confirm", actor="b", staff=True)
+        self.click(3, -10, 3, okay=False)
+        self.assertTrue(self.allowed("build"))
+        self.assertFalse(self.allowed("build", actor="a"))
+        self.command("deleteclaim", actor="a", okay=False)
+        self.command("deleteclaim", actor="a", staff=True)
+        self.assertTrue(self.allowed("build", actor="a"))
+
+    def test_nested_volume_has_independent_trust_and_honors_config(self):
+        self.command("claim")
+        self.command("sc3d")
+        self.click(-3, -15, -3)
+        self.click(3, -9, 3)
+        self.command("tr", "Other Player")
+        self.click(-1, -13, -1)
+        self.click(1, -8, 1, okay=False)
+        self.click(1, -11, 1)
+        self.assertFalse(self.allowed("build"))
+        self.assertTrue(self.allowed("build", point=(0, -10, 0)))
+        self.engine.close()
+        config = self.data / "config.yml"
+        settings = config.read_text()
+        for option in ("Allow3DSubdivisions", "AllowShapedClaims", "AllowShapedSubClaims"):
+            settings = settings.replace(option + ": true", option + ": false")
+        config.write_text(settings)
+        self.start()
+        for label in ("3dsc", "shapedclaims", "ssc"):
+            self.command(label, okay=False)
+        self.command("claim", "mode", "3d", okay=False)
+        self.assertFalse(self.allowed("build"))
+        self.assertTrue(self.allowed("build", point=(0, -10, 0)))
+
+    def test_shaped_modes_close_at_first_column_and_preserve_cutouts(self):
+        self.command("shapedclaim")
+        self.click(0, -12, 0)
+        self.click(2, -12, 3, okay=False)
+        for x, z in ((9, 0), (9, 6), (6, 6), (6, 9), (0, 9), (0, 0)):
+            self.click(x, -11, z)
+        self.assertTrue(self.allowed("build", point=(8, -12, 8)))
+        self.assertFalse(self.allowed("build", point=(6, -12, 8)))
+        self.command("ssc")
+        for x, z in ((0, 0), (5, 0), (5, 5), (0, 5), (0, 0)):
+            self.click(x, -11, z)
+        self.command("tr", "Other Player")
+        self.assertTrue(self.allowed("build", point=(5, 90, 5)))
+        self.assertFalse(self.allowed("build", point=(6, 90, 5)))
+
     def test_xuid_is_the_online_identity(self):
         for xuid in ("", "0", "00101", "-1", "18446744073709551616", "101", None):
             self.assertFalse(self.join("bad", "Impostor", xuid))

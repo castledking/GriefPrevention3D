@@ -1,6 +1,6 @@
 # Endstone dedicated server test
 
-This optional test uses two Gophertunnel clients and a disposable Endstone 0.11.18 server. The installed Bedrock Dedicated Server must be 1.26.71.1 (protocol 2259). Gophertunnel 1.64.1 speaks that protocol. No client mod or Microsoft account is involved.
+This optional test uses three Gophertunnel clients and a disposable Endstone 0.11.18 server. The installed Bedrock Dedicated Server must be 1.26.71.1 (protocol 2259). Gophertunnel 1.64.1 speaks that protocol. No client mod or Microsoft account is involved.
 
 Use Linux with user and network namespaces, `unshare`, `ip`, dummy network interface support, Go 1.25 or later, a Java 17+ runtime and a Python environment with Endstone and pip installed. Start with a clean, already installed server distribution. The directory must contain `version.txt`, `bedrock_server` and the stock game resources. The script copies those resources, creates new settings, and leaves the original server, plugins and worlds alone.
 
@@ -17,9 +17,11 @@ The Go build can fetch pinned dependencies. The server and clients then run in a
 
 The command prints a temporary evidence directory containing `test.log`, `checksums.txt` and the server copy. Never start that copy outside the isolated network. Remove the temporary directory when finished.
 
+The staff client has no Xbox ID in this isolated world. Bedrock logs `Missing id, won't persist permissions on disk.` when the console grants and removes operator status. The runner allows that exact diagnostic once during each change. It verifies the live permission changes and rejects other server errors.
+
 ## What it checks
 
-- Both survival clients connect. The owner claims 100 blocks with `/claim`. Denied chest use and block placement return the owner's name in red.
+- All eight joins across three server starts check the native Bedrock command list for the tested aliases. The owner claims 100 blocks with `/claim`. Denied chest use and block placement return the owner's name in red.
 - The guest receives container trust and takes three diamonds. Revoking access with the chest open disconnects that viewer. On reconnect the guest retains three diamonds and the chest retains five. Closing the menu before revocation leaves the guest connected.
 - The guest cannot break a torch or place stone without trust. The owner can break the torch. Granting build trust permits placement and consumes one block.
 - A melee attack with PvP disabled leaves the guest unharmed. After the owner enables PvP the same attack causes a hurt event and lowers health from 20 to 19.
@@ -27,5 +29,8 @@ The command prints a temporary evidence directory containing `test.log`, `checks
 - On restart the owner sees a saved claim and trust row, a 12-point particle outline and a cooldown for the previous kit. The trusted guest can break a block until trust is revoked.
 - A chest touching a matching chest across a subdivision boundary stays closed. Removing the neighbor allows the guest to open the chest within the 3D subdivision. A chest above its ceiling stays protected.
 - After the owner abandons the subdivision and parent, the guest can break the torch in wilderness. The owner then uses the kit shovel for a new 10×10 claim and recovers all 100 blocks on abandonment.
+- `/claim help` and `/aclaim help` show player and staff shortcuts. An operator runs `/acb TestOwner 10000` and `/scb TestOwner 700`. The guest cannot run either command. Removing operator status immediately prevents the staff client from changing the bonus again.
+- The owner creates a new claim and selects opposite corners with the shovel in `/subdivideclaim` and `/3dsc` modes, returning to basic mode with `/bc`. The guest tries chests inside both subdivisions, above the 3D ceiling and just outside each footprint. The test exercises `/at`, `/ct`, `/ut` and `/tr` with chest interactions and torch breaking. It checks the grant and revocation messages for `/mt`.
+- After a second restart the guest still has container access at Y=200 in both subdivisions and at Y=202 only in the full-height one. The owner's 10,700 total and 10,600 remaining blocks confirm the subdivisions cost no extra blocks.
 
 These checks exercise server behavior and packet contents. They do not establish client rendering, Xbox identity, public connectivity, or full protection coverage.

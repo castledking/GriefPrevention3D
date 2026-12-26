@@ -12,6 +12,7 @@ from .protection import Protection, item_name, point, world
 
 COMMANDS = {
     "claim": "Claim land, inspect it, resize it or manage trust",
+    "create": "Create a claim here",
     "claimkit": "Receive the configured claim tools",
     "claimslist": "List your claims and available blocks",
     "trust": "Allow building in this claim",
@@ -26,17 +27,54 @@ COMMANDS = {
     "restrictsubclaim": "Toggle permission inheritance",
     "claimpvp": "Change PvP in this claim",
     "basicclaims": "Return to basic claims",
+    "subdivideclaims": "Select two corners of a subdivision with the golden shovel",
+    "subdivide3d": "Select opposite corners of a 3D subdivision",
+    "shapedclaims": "Outline a shaped claim with the golden shovel",
+    "shapedsubdivideclaims": "Outline a shaped subdivision with the golden shovel",
     "aclaim": "Manage administrative claims",
     "adminclaims": "Create administrative claims",
+    "adminclaims3d": "Select opposite corners of a 3D administrative claim",
+    "adminclaimslist": "List administrative claims",
+    "adjustbonusclaimblocks": "Add or subtract bonus claim blocks for an online player",
+    "setaccruedclaimblocks": "Set an online player's accrued claim blocks",
+    "makeadmin": "Convert a player claim to an administrative claim",
+    "makebasic": "Convert an administrative claim to a player claim",
+    "transferclaim": "Transfer this claim to another player",
     "deleteclaim": "Delete the current claim as staff",
     "ignoreclaims": "Toggle staff interaction access",
+}
+
+ALIASES = {
+    "basicclaims": ["bc"],
+    "subdivideclaims": ["sc", "subdivideclaim"],
+    # Endstone's usage parser requires an alphabetic command name. Aliases may start with a digit.
+    "subdivide3d": ["3dsubdivideclaims", "3dsubdivideclaim", "3dsc", "sc3d", "3dsubdivide"],
+    "shapedclaims": ["shapedclaim"],
+    "shapedsubdivideclaims": ["shapedsubdivideclaim", "ssc", "shapedsubdivide"],
+    "adminclaims": ["ac", "aclaims"],
+    "adminclaims3d": ["3dadminclaims", "adminclaim3d", "3dadminclaim", "3dac"],
+    "adjustbonusclaimblocks": ["acb"],
+    "setaccruedclaimblocks": ["scb"],
+    "transferclaim": ["giveclaim"],
+    "ignoreclaims": ["ic"],
+    "trust": ["tr"],
+    "untrust": ["ut"],
+    "accesstrust": ["at"],
+    "containertrust": ["ct"],
+    "managetrust": ["mt"],
+    "claimslist": ["claimlist", "listclaims"],
+    "abandonclaim": ["unclaim", "declaim", "removeclaim", "disclaim"],
+    "restrictsubclaim": ["rsc"],
+    "extendclaim": ["expandclaim", "resizeclaim"],
+    "mergeclaims": ["mergeclaim"],
 }
 
 
 class GriefPrevention3D(Plugin):
     prefix = "GP3D"
     api_version = "0.11"
-    commands = {name: {"description": desc, "usages": [f"/{name} [args: message]"],
+    commands = {name: {"description": desc, "aliases": ALIASES.get(name, []),
+                       "usages": [f"/{name} [args: message]"],
                        "permissions": ["griefprevention.commands"]} for name, desc in COMMANDS.items()}
     permissions = {
         "griefprevention.commands": {"description": "Use GP3D commands", "default": True},

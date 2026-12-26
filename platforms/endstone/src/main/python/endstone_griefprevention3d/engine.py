@@ -35,6 +35,7 @@ class Engine:
             if hello.get("ready") != 1:
                 raise EngineError("Incompatible GP3D engine")
             self.kit = hello["kit"]
+            self.commands = frozenset(hello["commands"])
         except Exception:
             self.close()
             raise
