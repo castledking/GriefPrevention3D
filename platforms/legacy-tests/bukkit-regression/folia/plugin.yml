@@ -3,6 +3,7 @@ version: '1.0'
 api-version: '1.21.11'
 folia-supported: true
 main: gp3d.test.RegionProbe
+depend: [GriefPrevention3D]
 commands:
   gp3dregions:
     description: Record player region ownership for the two-client test

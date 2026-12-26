@@ -7,6 +7,7 @@ function installProbe(dir, java, libraries) {
   const classes = join(dir, 'probe')
   const jars = fs.readdirSync(libraries, { recursive: true })
     .filter(name => name.endsWith('.jar')).map(name => join(libraries, name))
+  jars.push(join(dir, 'plugins', 'gp3d.jar'))
   fs.mkdirSync(classes)
   execFileSync(join(bin, 'javac'), ['-proc:none', '-classpath', jars.join(delimiter), '-d', classes,
     join(__dirname, 'RegionProbe.java')], { stdio: 'inherit' })

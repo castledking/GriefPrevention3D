@@ -48,6 +48,26 @@ import java.util.List;
  * Provides safe access to APIs that may not exist in 1.8.8 Bukkit.
  */
 public class CompatUtil {
+    private static final Method REGION_OWNS_CHUNK = regionOwnershipMethod();
+
+    private static Method regionOwnershipMethod() {
+        try {
+            return Bukkit.class.getMethod("isOwnedByCurrentRegion", World.class, int.class, int.class);
+        } catch (NoSuchMethodException singleThreadedBukkit) {
+            return null;
+        }
+    }
+
+    /** Called from a server tick thread. Older Bukkit versions have a single world owner. */
+    public static boolean ownsChunk(World world, int chunkX, int chunkZ) {
+        if (REGION_OWNS_CHUNK == null) return true;
+        try {
+            return (boolean) REGION_OWNS_CHUNK.invoke(null, world, chunkX, chunkZ);
+        } catch (ReflectiveOperationException ex) {
+            throw new IllegalStateException("Unable to check chunk ownership", ex);
+        }
+    }
+
 
     // 1.7.10 has one hand and no EquipmentSlot or spectator mode.
     public static EquipmentSlot mainHandSlot() {

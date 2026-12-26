@@ -5,19 +5,92 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.plugin.java.JavaPlugin;
+import me.ryanhamshire.GriefPrevention.events.TrustChangedEvent;
+
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /** Observe Folia ownership from each player's scheduler without changing game state. */
-public final class RegionProbe extends JavaPlugin {
+public final class RegionProbe extends JavaPlugin implements Listener {
+    private volatile Gate gate;
+
+    @Override
+    public void onEnable() {
+        Bukkit.getPluginManager().registerEvents(this, this);
+    }
+
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (!(sender instanceof ConsoleCommandSender) || args.length != 1) return false;
+        if (!(sender instanceof ConsoleCommandSender) || args.length < 1 || args.length > 2) return false;
         Player owner = Bukkit.getPlayerExact("GpLandOwner");
         Player guest = Bukkit.getPlayerExact("GpGuestTest");
         if (owner == null || guest == null) return false;
+        if (args.length == 2) {
+            gate = new Gate(args[0], args[1], owner, guest);
+            getLogger().info(args[0] + " armed " + args[1]);
+            return true;
+        }
         observe(args[0], owner, guest);
         observe(args[0], guest, owner);
         return true;
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onCommandStart(PlayerCommandPreprocessEvent event) {
+        Gate current = gate;
+        if (current != null && event.getMessage().split(" ", 2)[0].equals(current.action)) {
+            current.arrive(event.getPlayer(), null);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onTrust(TrustChangedEvent event) {
+        Gate current = gate;
+        if (current != null && current.action.equals(event.isGiven() ? "grant" : "revoke")
+                && event.getClaims().size() == 1) {
+            current.arrive(event.getChanger(), event.getClaims().iterator().next().getID());
+        }
+    }
+
+    // Disposable test server only. Never wait on a claim-created event inside the datastore lock.
+    private final class Gate {
+        final String sample, action;
+        final Player owner, guest;
+        final CountDownLatch ready = new CountDownLatch(2);
+        final Set<Long> threads = ConcurrentHashMap.newKeySet();
+        final Set<Long> claims = ConcurrentHashMap.newKeySet();
+
+        Gate(String sample, String action, Player owner, Player guest) {
+            this.sample = sample;
+            this.action = action;
+            this.owner = owner;
+            this.guest = guest;
+        }
+
+        void arrive(Player player, Long claim) {
+            if (ready.getCount() == 0 || (player != owner && player != guest)) return;
+            Player other = player == owner ? guest : owner;
+            if (!Bukkit.isOwnedByCurrentRegion(player) || Bukkit.isOwnedByCurrentRegion(other)) return;
+            threads.add(Thread.currentThread().threadId());
+            if (claim != null) claims.add(claim);
+            ready.countDown();
+            try {
+                if (ready.await(1, TimeUnit.SECONDS) && threads.size() == 2) {
+                    getLogger().info(sample + " " + player.getName() + " threads=2 claims=" + claims.size());
+                } else {
+                    getLogger().warning(sample + " did not meet on separate threads");
+                }
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 
     private void observe(String sample, Player player, Player other) {

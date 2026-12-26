@@ -202,7 +202,11 @@ final class ClaimCreateCommandAction implements TabExecutor
         else
         {
             minY = lesser.getBlockY() - plugin.config_claims_claimsExtendIntoGroundDistance - 1;
-            maxY = world.getHighestBlockYAt(greater) - plugin.config_claims_claimsExtendIntoGroundDistance - 1;
+            // Folia can place the far corner outside the command's region. Sample the
+            // local surface in that case, keeping the player's own depth as a lower bound.
+            Location surface = CompatUtil.ownsChunk(world, greater.getBlockX() >> 4, greater.getBlockZ() >> 4)
+                    ? greater : player.getLocation();
+            maxY = world.getHighestBlockYAt(surface) - plugin.config_claims_claimsExtendIntoGroundDistance - 1;
         }
         CreateClaimResult result = plugin.dataStore.createClaim(world,
                 lesser.getBlockX(), greater.getBlockX(),

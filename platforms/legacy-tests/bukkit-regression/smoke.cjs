@@ -12,9 +12,10 @@ const mc = require('minecraft-protocol')
 const [version, server, plugin, eula, java, ...options] = process.argv.slice(2)
 const old = version === '1.8.8'
 const [mode, libraries] = options
-const regionTest = !old && options.length === 2 && mode === '--folia-regions' && libraries
+const concurrent = mode === '--folia-concurrent'
+const regionTest = !old && options.length === 2 && (mode === '--folia-regions' || concurrent) && libraries
 assert((old || version === '1.21.11') && java && (options.length === 0 || regionTest),
-  'Usage: node smoke.cjs <1.8.8|1.21.11> <server.jar> <plugin.jar> <accepted eula.txt> <java> [--folia-regions <libraries>]')
+  'Usage: node smoke.cjs <1.8.8|1.21.11> <server.jar> <plugin.jar> <accepted eula.txt> <java> [--folia-regions|--folia-concurrent <libraries>]')
 const folia = regionTest && require('./folia/regions.cjs')
 const host = '127.0.0.1'
 const accepted = fs.readFileSync(eula, 'utf8').split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith('#'))
@@ -89,8 +90,8 @@ function connect(username, port) {
     await until(username + ' received ' + reply, () => c.messages.some(s => s.includes(reply)))
   }
   let sequence = 0
-  c.chest = (offset = 0) => c.write('block_place', {
-    location: { x: 102 + offset, y: 100, z: 100 + offset }, direction: 4, hand: 0, heldItem: { blockId: -1 },
+  c.chest = (offset = 0, zOffset = offset) => c.write('block_place', {
+    location: { x: 102 + offset, y: 100, z: 100 + zOffset }, direction: 4, hand: 0, heldItem: { blockId: -1 },
     cursorX: 0, cursorY: old ? 8 : 0.5, cursorZ: old ? 8 : 0.5, insideBlock: false,
     worldBorderHit: false, sequence: ++sequence
   })
@@ -102,9 +103,9 @@ function connect(username, port) {
 
 async function exercise(owner, guest, restart, logged) {
   const commands = (...lines) => child.stdin.write(lines.join('\n') + '\n')
-  const open = async (player = guest, offset = 0) => {
+  const open = async (player = guest, offset = 0, zOffset = offset) => {
     const prior = player.windows
-    player.chest(offset)
+    player.chest(offset, zOffset)
     await until(player.username + ' opened ' + (offset ? 'remote' : 'home') + ' chest', () => player.windows === prior + 1)
   }
   const regions = folia && folia.scenario({ owner, guest, restart, commands, logged, until, open })
@@ -122,6 +123,9 @@ async function exercise(owner, guest, restart, logged) {
     assert(!guest.helmet)
   }
   await until('two clients joined', () => owner.pos && guest.pos)
+  if (concurrent) {
+    return require('./folia/concurrent.cjs')({ owner, guest, commands, logged, until, open, restart, regions })
+  }
   if (!restart) {
     commands('tp GpLandOwner 100.5 100 100.5', 'tp GpGuestTest 100.5 100 101.5')
     await until('teleports', () => owner.pos.y === 100 && guest.pos.y === 100)
@@ -211,7 +215,7 @@ async function main() {
   fs.writeFileSync(join(dir, 'server.properties'), properties.join('\n') + '\n')
   await run(port, false)
   await run(port, true)
-  console.log('PASS Bukkit ' + version + (folia ? ' Folia regions' : ''))
+  console.log('PASS Bukkit ' + version + (concurrent ? ' Folia concurrent claims' : folia ? ' Folia regions' : ''))
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1 })

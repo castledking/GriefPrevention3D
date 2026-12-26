@@ -72,7 +72,7 @@ public class AutoExtendClaimTask implements Runnable
         {
             for (int chunkZ = lesserCorner.getBlockZ() >> 4; chunkZ <= greaterCorner.getBlockZ() >> 4; chunkZ++)
             {
-                if (world.isChunkLoaded(chunkX, chunkZ))
+                if (world.isChunkLoaded(chunkX, chunkZ) && CompatUtil.ownsChunk(world, chunkX, chunkZ))
                 {
                     Chunk chunk = world.getChunkAt(chunkX, chunkZ);
 
