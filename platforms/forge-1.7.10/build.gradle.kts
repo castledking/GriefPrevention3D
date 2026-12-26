@@ -126,7 +126,12 @@ tasks.register<Exec>("checkForgeServer") {
 val crucible = sourceSets.create("crucible") {
     compileClasspath += sourceSets.main.get().compileClasspath + sourceSets.main.get().output
 }
-repositories { maven("https://hub.spigotmc.org/nexus/content/repositories/snapshots/") }
+repositories {
+    mavenCentral() // Bukkit's org.sonatype.oss parent POM
+    maven("https://hub.spigotmc.org/nexus/content/repositories/snapshots/") {
+        content { includeModule("org.bukkit", "bukkit") }
+    }
+}
 dependencies {
     add(crucible.compileOnlyConfigurationName, "org.bukkit:bukkit:${rootProject.property("legacyBukkitVersion")}-R0.1-SNAPSHOT") {
         isTransitive = false
