@@ -39,22 +39,27 @@ MATRIX = [
 def check_mod_list(contents, requested, log):
     # Fabric prints a dependency tree. Quilt prints an indexed table. A path
     # or a warning mentioning an ID is insufficient evidence of a loaded mod.
-    loaded = set(re.findall(r"(?m)^[ \t]*(?:[|\\]?-+\s+|\|\s*\d+\s*\|[^|\n]+\|\s*)([\w.-]+)\s+", contents))
+    loaded = set(re.findall(
+        r"(?m)^[ \t]*(?:[|\\]?-+\s+|\|\s*\d+\s*\|[^|\n]+\|\s*)([\w.-]+)\s+(?:\|\s*)?([^\s|]+)", contents))
     required = set(requested)
     if "osl" in required:
         # On Beta the wrong Gen1 distribution still loads the parent and Core.
         required.update(("osl-core", "osl-entrypoints", "osl-lifecycle-events", "osl-networking"))
-    missing = required - loaded
+    missing = required - {name for name, _ in loaded}
     if missing:
         raise AssertionError(f"Missing optional modules {sorted(missing)}, see {log}")
+    # A nested module with the same ID may have been selected over a supplied update.
+    for name, version in requested.items():
+        if (name, version) not in loaded:
+            raise AssertionError(f"Expected {name} {version} in the loaded mod list, see {log}")
 
 
-def libraries(loader, target, offline):
+def pinned(scopes, offline):
     folder = BUILD / "server-libraries"
     folder.mkdir(exist_ok=True)
     for line in (ROOT / "server-libraries.lock").read_text().splitlines():
         scope, digest, url = line.split()
-        if scope not in ("common", loader, target):
+        if scope not in scopes:
             continue
         path = folder / url.rsplit("/", 1)[1]
         if not path.exists() and not offline:
@@ -65,7 +70,11 @@ def libraries(loader, target, offline):
             path.write_bytes(data)
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise ValueError(f"Unexpected digest for {path}")
-        yield str(path)
+        yield path
+
+
+def libraries(loader, target, offline):
+    return map(str, pinned(("common", loader, target), offline))
 
 
 def release_clients(port, restart):
@@ -134,6 +143,12 @@ def release_clients(port, restart):
             command(owner, "untrust GuestTester", "Updated claim #")
             guest.send(0x0E, window + struct.pack(">hbhbhbhh", 1, 0, 2, 0, 57, 5, 0, -1))
             fixture(guest, "retained")
+            fixture(guest, "cart")
+            window = guest.opened[-1][:1]
+            guest.send(0x0E, window + struct.pack(">hbhbhbhh", 0, 0, 1, 0, 57, 3, 0, -1))
+            fixture(guest, "moveCart")
+            guest.send(0x0E, window + struct.pack(">hbhbhbhh", 1, 0, 2, 0, 57, 5, 0, -1))
+            fixture(guest, "movedCart")
             fixture(guest, "denied")
             chest(False)
             command(owner, "delete", "Updated claim #")
@@ -163,17 +178,31 @@ def check(args, loader, platform, game):
     verify(artifact, platform, game)
     shutil.copy(artifact, folder / "mods")
     shutil.copy(BUILD / "fixtures" / f"fixture-{target}.jar", folder / "mods")
-    mod_ids = set()
+    mod_ids = {}
     for mod in args.mod:
         with ZipFile(mod) as archive:
-            mod_ids.add(json.loads(archive.read("fabric.mod.json"))["id"])
+            metadata = json.loads(archive.read("fabric.mod.json"))
+            if metadata["id"] in mod_ids:
+                raise ValueError(f"Duplicate mod ID in {mod}")
+            mod_ids[metadata["id"]] = metadata["version"]
         if (folder / "mods" / mod.name).exists():
             raise ValueError(f"Duplicate mod filename {mod.name}")
         shutil.copy(mod, folder / "mods")
     paths = [str(path.resolve(strict=True)) for path in args.library]
-    paths.extend(libraries(loader, target, args.offline))
-    paths.append(str(BUILD / "minecraft" / ("BetaServer.jar" if beta else "ReleaseServer.jar")))
+    server = BUILD / "minecraft" / ("BetaServer.jar" if beta else "ReleaseServer.jar")
     quilt = loader == "quilt"
+    if args.profile and not quilt:
+        # Fabric discovers logging libraries in an unordered set. Give it the
+        # original logging resources separately, or it can pick up Minecraft's
+        # embedded Log4j API alongside the profile's newer Log4j Core.
+        resources = folder / "logging"
+        resources.mkdir()
+        with ZipFile(server) as archive:
+            (resources / "log4j2.xml").write_bytes(archive.read("log4j2.xml"))
+        paths.append(str(resources))
+        paths.extend(map(str, pinned({"fabric-logging"}, args.offline)))
+    paths.extend(libraries(loader, target, args.offline))
+    paths.append(str(server))
     main = ("org.quiltmc" if quilt else "net.fabricmc") + ".loader.impl.launch.knot.KnotServer"
     flags = ["-Dgp3d.integrationTest=true"]
     if beta and mod_ids:
@@ -272,6 +301,8 @@ if __name__ == "__main__":
     parser.add_argument("--eula", type=Path, help="Path to an existing accepted eula.txt for 1.7.10")
     parser.add_argument("--mod", type=Path, action="append", default=[], help="Extra local mod JAR for a single target")
     parser.add_argument("--library", type=Path, action="append", default=[], help="Extra server classpath JAR for a single target")
+    parser.add_argument("--profile", choices=("osl-0.18.0", "osl-0.18.0-legacy-api"),
+                        help="Ornithe Gen2 1.7.10 with OSL Lifecycle Events 0.6.1 and optionally Legacy Fabric API 1.17.1")
     options = parser.parse_args()
     selected = [row for row in MATRIX if not options.target or options.target in "-".join(row)]
     if not selected:
@@ -281,5 +312,13 @@ if __name__ == "__main__":
     if any(game == "1.7.10" for _, _, game in selected):
         if not options.eula or not options.eula.is_file() or "eula=true" not in options.eula.read_text().splitlines():
             parser.error("1.7.10 requires --eula /path/to/accepted/eula.txt")
+    if options.profile:
+        if len(selected) != 1 or selected[0][1:] != ("Ornithe", "1.7.10"):
+            parser.error("Select --target fabric-Ornithe-1.7.10 or quilt-Ornithe-1.7.10 for an OSL profile")
+        mods = {"osl018-mod"}
+        if options.profile == "osl-0.18.0-legacy-api":
+            mods.add("legacy117-mod")
+        options.mod.extend(pinned(mods, options.offline))
+        options.library.extend(pinned({"osl018-lib"}, options.offline))
     for case in selected:
         check(options, *case)

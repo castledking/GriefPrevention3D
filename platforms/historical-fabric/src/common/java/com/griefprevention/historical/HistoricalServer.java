@@ -127,6 +127,16 @@ public final class HistoricalServer
         }
     }
 
+    public static void checkMovingWindow(ServerPlayerEntity player)
+    {
+        if (OpenWindows.moving(player)) recheckWindow(player);
+    }
+
+    public static boolean recheckWindow(ServerPlayerEntity player)
+    {
+        return OpenWindows.recheck(claims, player, connected.get(player));
+    }
+
     public static boolean command(ServerPlayerEntity player, String message)
     {
         String[] parts = message.trim().split("\\s+");

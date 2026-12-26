@@ -222,6 +222,7 @@ final class Blocks
         player.interactionManager.useBlock(player, player.world, new ItemStack(byId(1)), 10, 103, 108, 1, .5f, 1, .5f);
     }
 
+    static ChestMinecartEntity cart(World world) { return new ChestMinecartEntity(world, 12.25, 104, 108.5); }
     static ItemStack stick() { return new ItemStack(Items.STICK); }
     static Block byId(int id) { return Block.byId(id); }
     static int get(World w, int x, int y, int z) { return Block.getId(w.getBlock(x, y, z)); }

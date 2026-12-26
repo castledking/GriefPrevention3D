@@ -13,21 +13,28 @@ import net.minecraft.world.World;
 
 import java.util.UUID;
 
-/** A claim edit can revoke access before the next packet in the same tick. */
+/** Check both claim edits and containers whose location can change while open. */
 final class OpenWindows
 {
     private OpenWindows() {}
 
-    static void recheck(LegacyClaims claims, ServerPlayerEntity player, UUID id)
+    static boolean moving(ServerPlayerEntity player)
     {
-        if (player.menu == player.playerMenu) return;
+        // Vanilla storage carts put their own slots before the player's inventory.
+        return player.menu != player.playerMenu && !player.menu.slots.isEmpty()
+                && ((InventorySlotAccessor) player.menu.slots.get(0)).gp3d$inventory() instanceof Entity;
+    }
+
+    static boolean recheck(LegacyClaims claims, ServerPlayerEntity player, UUID id)
+    {
+        if (player.menu == player.playerMenu) return true;
         Inventory previous = null;
         for (Object slot : player.menu.slots)
         {
             Inventory inventory = ((InventorySlotAccessor) slot).gp3d$inventory();
             if (inventory == previous) continue;
             previous = inventory;
-            if (allowed(claims, inventory, id)) continue;
+            if (allowed(claims, player, inventory, id)) continue;
 
             // Preserve any authorized transfer already on the cursor. A vanilla
             // close drops only the remainder if the player's inventory is full.
@@ -38,16 +45,17 @@ final class OpenWindows
                 if (carried.size == 0) player.inventory.setCursorItem(null);
             }
             player.closeMenu();
-            return;
+            return false;
         }
+        return true;
     }
 
-    private static boolean allowed(LegacyClaims claims, Inventory inventory, UUID id)
+    private static boolean allowed(LegacyClaims claims, ServerPlayerEntity player, Inventory inventory, UUID id)
     {
         if (inventory instanceof DoubleInventory)
         {
             DoubleInventoryAccessor halves = (DoubleInventoryAccessor) inventory;
-            return allowed(claims, halves.gp3d$first(), id) && allowed(claims, halves.gp3d$second(), id);
+            return allowed(claims, player, halves.gp3d$first(), id) && allowed(claims, player, halves.gp3d$second(), id);
         }
         if (inventory instanceof BlockEntity)
         {
@@ -62,6 +70,7 @@ final class OpenWindows
         if (inventory instanceof Entity)
         {
             Entity entity = (Entity) inventory;
+            if (entity.removed || entity.world != player.world) return false;
             return claims.canBuild(id, HistoricalServer.world(entity.world), (int) Math.floor(entity.x),
                     (int) Math.floor(entity.y), (int) Math.floor(entity.z));
         }

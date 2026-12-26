@@ -4,6 +4,7 @@ import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.projectile.ArrowEntity;
 import net.minecraft.entity.vehicle.BoatEntity;
+import net.minecraft.entity.vehicle.MinecartEntity;
 import net.minecraft.inventory.Inventory;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -77,6 +78,7 @@ final class Blocks
         player.interactionManager.useBlock(player, player.world, new ItemStack(byId(1)), 10, 103, 108, 1);
     }
 
+    static MinecartEntity cart(World world) { return new MinecartEntity(world, 12.25, 104, 108.5, 1); }
     static ItemStack stick() { return new ItemStack(Item.STICK); }
     static Block byId(int id) { return Block.BY_ID[id]; }
     static int get(World w, int x, int y, int z) { return w.getBlock(x, y, z); }

@@ -240,6 +240,13 @@ public final class BetaClient implements Closeable
                         && ((CloseInventoryMenuPacket) packet).id == guest.heldWindow, "server window close");
                 guest.take(1, 5);
                 guest.fixture("retained");
+                guest.keepOpen = true;
+                guest.fixture("cart");
+                guest.keepOpen = false;
+                guest.take(0, 3);
+                guest.fixture("moveCart");
+                guest.take(1, 5);
+                guest.fixture("movedCart");
                 guest.fixture("denied");
                 guest.chest(false);
                 owner.command("delete", "Updated claim #");

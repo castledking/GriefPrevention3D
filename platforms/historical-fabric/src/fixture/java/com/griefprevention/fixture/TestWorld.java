@@ -2,6 +2,7 @@ package com.griefprevention.fixture;
 
 import com.griefprevention.fixture.mixin.PlayerAccess;
 import net.minecraft.block.entity.DispenserBlockEntity;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.projectile.ArrowEntity;
 import net.minecraft.entity.vehicle.BoatEntity;
 import net.minecraft.inventory.Inventory;
@@ -20,6 +21,8 @@ import static com.griefprevention.fixture.Blocks.put;
 /** Test-only mod. Exercise the game's own methods, with an unclaimed positive control per scenario. */
 public final class TestWorld
 {
+    private static Entity cart;
+
     public static void run(ServerPlayerEntity player, String action)
     {
         World world = player.world;
@@ -64,32 +67,42 @@ public final class TestWorld
             case "deferred":
                 ScheduledMachine.verify(world);
                 break;
+            case "cart":
+                for (int x = 11; x <= 13; x++)
+                {
+                    put(world, x, 103, 108, 1, 0);
+                    put(world, x, 104, 108, 0, 0);
+                    put(world, x, 105, 108, 0, 0);
+                }
+                cart = Blocks.cart(world);
+                stock((Inventory) cart);
+                check(world.addEntity(cart), "storage cart spawn");
+                check(cart.interact(player), "storage cart menu");
+                break;
+            case "moveCart":
+                check(cart.x >= 12 && cart.x < 12.5, "cart outside");
+                verifyWindow(player, (Inventory) cart, 63, action);
+                // Cross the boundary without a command that changes the claim.
+                cart.setPosition(11.75, cart.y, cart.z);
+                break;
+            case "movedCart":
+                check(cart.x >= 11.5 && cart.x < 12, "cart inside");
+                verifyWindow(player, (Inventory) cart, 0, action);
+                ((Inventory) cart).setItem(1, null);
+                cart.remove();
+                cart = null;
+                break;
             case "stock":
                 put(world, 9, 103, 109, 1, 0);
                 put(world, 9, 105, 109, 0, 0);
                 put(world, 9, 104, 109, 54, 0);
-                Inventory stock = (Inventory) world.getBlockEntity(8, 104, 109);
-                stock.setItem(0, new ItemStack(byId(57), 3));
-                stock.setItem(1, new ItemStack(byId(57), 5));
+                stock((Inventory) world.getBlockEntity(8, 104, 109));
                 break;
             case "carried":
             case "retained":
                 boolean open = action.equals("carried");
-                Inventory chest = (Inventory) world.getBlockEntity(8, 104, 109);
-                ItemStack cursor = player.inventory.getCursorItem();
-                int count = 0;
-                for (ItemStack stack : player.inventory.items)
-                    if (stack != null && stack.getItem() == new ItemStack(byId(57)).getItem()) count += stack.size;
-                check(open ? player.menu.slots.size() == 90 : player.menu == player.playerMenu, "window " + action);
-                check(open ? cursor != null && cursor.size == 3 : cursor == null, "cursor " + action);
-                check(count == (open ? 0 : 3), "player inventory " + action);
-                check(chest.getItem(0) == null && chest.getItem(1) != null && chest.getItem(1).size == 5,
-                        "stored stack " + action);
-                if (!open)
-                {
-                    player.inventory.items[player.inventory.selectedSlot] = null;
-                    put(world, 9, 104, 109, 0, 0);
-                }
+                verifyWindow(player, (Inventory) world.getBlockEntity(8, 104, 109), open ? 90 : 0, action);
+                if (!open) put(world, 9, 104, 109, 0, 0);
                 break;
             case "denied":
             case "allowed":
@@ -133,6 +146,27 @@ public final class TestWorld
                 throw new AssertionError(action);
         }
         Blocks.reply(player, "verified " + action);
+    }
+
+    private static void stock(Inventory inventory)
+    {
+        inventory.setItem(0, new ItemStack(byId(57), 3));
+        inventory.setItem(1, new ItemStack(byId(57), 5));
+    }
+
+    private static void verifyWindow(ServerPlayerEntity player, Inventory inventory, int slots, String action)
+    {
+        boolean open = slots != 0;
+        ItemStack cursor = player.inventory.getCursorItem();
+        int count = 0;
+        for (ItemStack stack : player.inventory.items)
+            if (stack != null && stack.getItem() == new ItemStack(byId(57)).getItem()) count += stack.size;
+        check(open ? player.menu.slots.size() == slots : player.menu == player.playerMenu, "window " + action);
+        check(open ? cursor != null && cursor.size == 3 : cursor == null, "cursor " + action);
+        check(count == (open ? 0 : 3), "player inventory " + action);
+        check(inventory.getItem(0) == null && inventory.getItem(1) != null && inventory.getItem(1).size == 5,
+                "stored stack " + action);
+        if (!open) player.inventory.items[player.inventory.selectedSlot] = null;
     }
 
     private static void mine(ServerPlayerEntity player, int x, int y, int z, boolean allowed)

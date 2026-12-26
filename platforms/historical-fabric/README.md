@@ -14,7 +14,7 @@ Experimental dedicated-server adapters. Pick exactly one JAR matching both the M
 | 1.7.10 | [Ornithe Gen1](https://meta.ornithemc.net/v3/versions/gen1/quilt-loader/1.7.10/0.31.0-beta.9/server/json) | Quilt 0.31.0-beta.9 | `OrnitheGen1-1.7.10.jar` | Functional tests and restart |
 | 1.7.10 | [Legacy Fabric](https://meta.legacyfabric.net/v2/versions/loader/1.7.10/0.19.3) | Fabric 0.19.3 | `LegacyFabric-1.7.10.jar` | Functional tests and restart |
 
-**Known startup failure** — Quilt 0.31.0-beta.9 with the [Gen2 Beta profile](https://meta.ornithemc.net/v3/versions/gen2/quilt-loader/b1.7.3/0.31.0-beta.9/server/json) requests the `official` mapping namespace before loading the mod. Beta Gen2 supplies `clientOfficial` and `serverOfficial`. The Gen1 **server** profile supplies `official` and needs its own remap. All three working Quilt profiles load the Fabric metadata directly.
+**Gen2 Beta still fails on Quilt.** Fresh servers using the official profiles for [0.30.2](https://meta.ornithemc.net/v3/versions/gen2/quilt-loader/b1.7.3/0.30.2/server/json) and [0.31.0-beta.9](https://meta.ornithemc.net/v3/versions/gen2/quilt-loader/b1.7.3/0.31.0-beta.9/server/json) exited with code 1 before loading mods, with neither GP3D nor the fixture installed. Quilt requested the `official` mapping namespace. Beta Gen2 supplies `clientOfficial` and `serverOfficial`. The Gen1 **server** profile supplies `official` and needs its own remap. All three working Quilt profiles load the Fabric metadata directly.
 
 ## Reproduce the checks
 
@@ -31,7 +31,8 @@ Each row runs twice in the same disposable directory under `build/`, with a new 
 
 * The runner checks server-only metadata, Minecraft version, Java 8 bytecode and packaging exclusions. The shipped mod loads required Mixin targets during server startup.
 * Two offline protocol clients (14 or 5) join, issue commands, click chests and use a stick. They check claim creation, resize, container and build trust, trust persistence across restart, revocation, deletion, 3D claims and subdivisions, concave claims, and gold block marker packets. On Beta, clients ask the fixture to disconnect them and check the final disconnect packet. This avoids closing the socket while the server still writes chunk data. These are headless protocol clients. Rendering is unverified.
-* On the second boot the guest opens a double chest, picks up three diamond blocks and holds them on the cursor. The owner revokes trust. The guest clicks a second stack with the old window ID. The server must have closed the menu, returned exactly three blocks to the player, cleared the cursor and left all five blocks of the second stack in place. This passed on all nine baseline profiles and ten optional API combinations. The guard checks block and entity inventories exposed by menu slots after claim and trust edits. It does not follow a moving cart every tick or identify arbitrary modded inventory wrappers. Cursor overflow on these loaders is unverified.
+* On the second boot the guest opens a double chest, picks up three diamond blocks and holds them on the cursor. The owner revokes trust. The guest clicks a second stack with the old window ID. The server must have closed the menu, returned exactly three blocks to the player, cleared the cursor and left all five blocks of the second stack in place.
+* The guest then opens a storage cart at X 12.25 with its centre outside the claim. After the guest takes three blocks, the fixture moves the centre to X 11.75 inside the claim. The client clicks the second stack using the same window ID. Both Ornithe Gen2 Fabric games failed this case with `window movedCart` before the fix. The same checks for a closed menu, retained three blocks and untouched second stack run without a trust edit. Both inventory scenarios passed on all nine baselines and fourteen optional API combinations. The fixture positions the cart directly. Rail physics and cursor overflow remain unverified.
 * A separate test mod in `build/fixtures` stages the world and calls game methods. It checks placement, mining on both sides of 3D floors and ceilings, both arms and the notch of an L shape, boat attacks, explosion damage to boats and blocks, flowing water and fire. A non-network player copying the owner’s name or profile must fail to mine and place blocks. Never install the test mod on a shared server.
 * Real arrow ticks exercise ownerless, untrusted, container-trusted and build-trusted attacks on boats, plus player damage with PvP off and on. Release 1.7.10 also checks that blocked arrows cannot ignite boats. Both versions exercise powered dispensers, piston extension, sticky pulls and ordinary retraction. A sticky piston with only its pull target inside a claim must leave the stone, head and base state intact. The ordinary piston in the same arrangement must retract.
 * The 1.7.10 fixture checks hopper extraction below a 3D floor and insertion above its ceiling, access to a double chest spanning the boundary, dropper insertion, and minecarts overlapping the boundary. Each case has a permitted control. A chest cart within reach must respect the location of its centre. For loose items, both a hopper cart and a stationary hopper have a protected gold block and an accessible diamond block within reach at the same time. The game must take only the diamond block in either insertion order. A separate check exercises the pickup method directly.
@@ -61,6 +62,17 @@ python3 -B matrix.py /path/to/jdk8/bin/java --target fabric-LegacyFabric-1.7.10 
     --eula /path/to/eula.txt --mod /path/to/legacy-fabric-api-1.13.5.jar
 ```
 
+For Ornithe Gen2 1.7.10 the runner can download two optional profiles from the SHA-256 pins in [server-libraries.lock](server-libraries.lock). Run from this module after preparing the baseline matrix. Use `--offline` for a cached repeat.
+
+```sh
+python3 -B matrix.py /path/to/jdk8/bin/java --target quilt-Ornithe-1.7.10 \
+    --eula /path/to/eula.txt --profile osl-0.18.0
+python3 -B matrix.py /path/to/jdk8/bin/java --target quilt-Ornithe-1.7.10 \
+    --eula /path/to/eula.txt --profile osl-0.18.0-legacy-api
+```
+
+Use `--target fabric-Ornithe-1.7.10` for Fabric. Both profiles install the full [OSL 0.18.0 distribution](https://modrinth.com/mod/osl/version/1WhjGgUz) alongside Ornithe’s standalone [Lifecycle Events 0.6.1](https://maven.ornithemc.net/releases/net/ornithemc/osl-gen2/lifecycle-events/0.6.1%2Bmc13w36a-mc19w07a/). The second adds [Legacy Fabric API 1.17.1](https://modrinth.com/mod/legacy-fabric-api/version/a6iSVA39). All files run unmodified with the loader’s normal dependency resolution. On each boot the runner checks the loaded IDs and versions, including `osl-lifecycle-events 0.6.1+mc13w36a-mc19w07a`. This distinguishes the selected update from the older module nested in OSL.
+
 | Extra mod | Server profile | Observation |
 | --- | --- | --- |
 | [Legacy Fabric API 1.13.5](https://modrinth.com/mod/legacy-fabric-api/version/Znk9CSGQ) | Legacy Fabric 1.7.10 | Two-client suite and restart passed. The API’s permissions module warns about missing command and sign Mixin targets. Its permissions features remain unverified. |
@@ -69,7 +81,8 @@ python3 -B matrix.py /path/to/jdk8/bin/java --target fabric-LegacyFabric-1.7.10 
 | [Ornithe Standard Libraries 0.28.0](https://modrinth.com/mod/osl/version/k2srwhb5) | Ornithe Gen2 Fabric 1.7.10 | Two-client suite and restart passed. |
 | OSL 0.28.0 | Ornithe Gen2 Fabric Beta | Two-client suite and restart passed with a test client that reads OSL’s packet 250 envelope. The plain protocol 14 decoder rejects that packet during login. |
 | OSL 0.28.0 | Ornithe Gen2 Quilt 1.7.10 | Startup failed in OSL’s `ItemsMixinPlugin` while resolving Fabric Loader’s internal `McVersionLookup`. Reproduced without GP3D or its test mod. |
-| [OSL 0.18.0](https://modrinth.com/mod/osl/version/1WhjGgUz) | Ornithe Gen2 Quilt 1.7.10 | Both client sessions and restart completed. OSL threw an exception on each shutdown, also reproduced without GP3D. |
+| OSL 0.18.0 plus Lifecycle Events 0.6.1, with and without Legacy Fabric API 1.17.1 | Ornithe Gen2 Fabric and Quilt 1.7.10 | All four combinations passed gameplay, restart and shutdown. The optional permissions module warns about missing Mixin targets. Its behavior remains unverified. |
+| OSL 0.18.0 alone | Ornithe Gen2 Quilt 1.7.10 | Both client sessions and restart completed. OSL threw an exception on each shutdown, also reproduced without GP3D. |
 | OSL **0.28.0** or [0.19.3](https://modrinth.com/mod/osl/version/e3cSeHZr) plus [Legacy Fabric API **1.18.3**](https://modrinth.com/mod/legacy-fabric-api/version/xmZOQGa6) | Ornithe Gen2 Fabric 1.7.10 | Both pairs passed the two-client suite, restart and shutdown. The API’s permissions module warns about missing command and sign Mixin targets. Its permissions features remain unverified. |
 | OSL 0.28.0 plus [Legacy Fabric API 1.19.0](https://modrinth.com/mod/legacy-fabric-api/version/wPTx8NBq) | Ornithe Gen2 Fabric 1.7.10 | Block and item registry Mixins failed at startup, also without GP3D or its test mod. |
 | OSL 0.28.0 plus [Legacy Fabric API 1.25.0 for Ornithe](https://modrinth.com/mod/legacy-fabric-api/version/mawrqsGF) | Ornithe Gen2 Fabric 1.7.10 | Startup failed in the API’s `RegistryMappingStorageMixin`. The registry sync injection matched zero targets, also without GP3D or its test mod. |
@@ -80,7 +93,7 @@ For Gen1 choose `--target quilt-OrnitheGen1-b1.7.3` or `--target quilt-OrnitheGe
 
 To repeat the paired Fabric test, select `--target fabric-Ornithe-1.7.10`, pass the two Ornithe distributions separately with `--mod`, and add the classpath libraries below with `--library`. The 1.7.10 controls used fresh loopback servers with Java 8 and the same pinned loaders. Only unmodified API distributions went into `mods/` for each control. On Quilt, OSL 0.19.3 reached the startup banner but failed to load its core Mixin plugin because `McVersionLookup` was absent.
 
-With OSL 0.18.0, the process exited successfully but the shutdown thread threw `IllegalStateException` in OSL’s `ConfigManagerImpl.destroy` on Quilt and on Fabric with Legacy Fabric API 1.17.1. Both previously completed the client sessions. Treat these as partial results. The runner now rejects the logged uncaught exception after each stop, even for exit code zero. A rerun caught this on the first Quilt shutdown. The OSL 0.28.0 and Legacy Fabric API 1.18.3 pair on Fabric passed the stricter check.
+The bundled Lifecycle Events 0.6.0 invoked shutdown twice on 1.7.10. OSL’s `ConfigManagerImpl.destroy` threw `IllegalStateException` on Quilt and on Fabric with Legacy Fabric API 1.17.1. The process exited with code zero, so the runner checks the shutdown logs too. Lifecycle Events 0.6.1 checks that the server instance is still set before firing the stop event.
 
 StationAPI replaces the vanilla chunk implementation. The machine fixture initially changed protected metadata through its `FlattenedChunk` override even with the vanilla checks active. The Babric JAR alone includes an optional Mixin for that override, block entity replacement and the StationAPI block-state write paths. The metadata case is directly tested. Without StationAPI, Fabric Loader logs a warning about the absent optional `FlattenedChunk` class. The plain Babric suite passed again with the same artifact. Other versions of StationAPI and custom world heights are unverified.
 
@@ -90,6 +103,7 @@ StationAPI assigns packet types at runtime. For this probe only, two protocol cl
 
 ### Additional classpath for the probes
 
+* With the pinned OSL profiles on Fabric, loading Minecraft’s bundled Log4j API together with newer Log4j Core produced a `StatusLogger.debug` linkage error. The fixture places the server’s own `log4j2.xml` and matching Mojang Authlib 1.5.13 and Gson 2.2.4 on the early classpath so Fabric finds those logging resources separately. All 53 Authlib classes and 153 Gson classes were compared byte for byte with the vanilla 1.7.10 server. These libraries stay in the test cache.
 * All OSL and StationAPI runs included Log4j API and Core 2.25.3. For OSL on Fabric or Gen1 Quilt add FastUtil 8.5.19, Brigadier 1.3.10 and jopt-simple 5.0.4. These libraries were also included on Quilt in the isolated 1.7.10 controls. Add SLF4J API 2.0.17 for Gen1 OSL, the working Ornithe API pairs and the Quilt OSL 0.18.0 test.
 * All Beta API runs added Gson 2.13.2, Guava 33.5.0-jre and failureaccess 1.0.3. OSL Beta also used Netty Buffer and Common 4.1.138.Final. StationAPI used Commons Lang 3.12.0, Commons IO 2.11.0 and SLF4J API 2.0.17.
 * Use the bundled Legacy Fabric API 1.13.5 distribution for Legacy Fabric. The Maven parent JAR alone contains no implementation. The 1.18.3 and 1.25.0 distributions target Ornithe.
@@ -99,6 +113,8 @@ StationAPI assigns packet types at runtime. For this probe only, two protocol cl
 Data lives in `config/GriefPrevention3D`. Beta uses Y 0–127 and validated case-sensitive names. Release uses Y 0–255 and online-mode profile UUIDs, rejecting absent or non-v4 profiles. Offline-mode release uses names. The identity marker prevents silent changes between these schemes. A name alone provides no authentication. The loopback setup is unsuitable for public servers. A separate 1.7.10 Ornithe Fabric startup check, without the fixture, refused an existing name-mode marker after switching to online mode and left the marker unchanged. The two-client tests exclude online authentication and identity migrations.
 
 Use `/gp3d` commands or right-click a block with a stick. Preview packets expire after about ten seconds and only cover loaded chunks. Empty-hand interactions support separate container and access trust. Holding an item that can fall through to placement requires build trust. Unknown player objects receive no owner identity. Arrows check the connected shooter’s build trust at non-player targets and both players’ PvP settings at player targets. An ownerless arrow cannot damage a claimed target. Normal hostile mob attacks on players remain possible.
+
+Claim edits and incoming inventory slot clicks recheck the inventories exposed by the current menu. For entity-backed menus with a vehicle slot first, each network tick also checks the entity’s current world, removal state and centre block. A storage cart follows the same build-trust rule as direct interaction with that entity. Custom wrappers that hide their backing entity require separate coverage.
 
 ### Machine boundaries
 

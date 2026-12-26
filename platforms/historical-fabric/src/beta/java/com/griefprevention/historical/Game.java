@@ -14,6 +14,7 @@ import java.util.UUID;
 
 public final class Game
 {
+    public static final String CLICK_SLOT = "handleInventoryMenuClickSlot(Lnet/minecraft/network/packet/InventoryMenuClickSlotPacket;)V";
     public static final String PISTON_WRITE = "Lnet/minecraft/world/World;setBlockMetadataQuietly(IIII)Z";
     public static final String LOAD_WORLD = "loadWorld(Lnet/minecraft/world/storage/WorldStorageSource;Ljava/lang/String;J)V";
     public static final String RESPAWN = "respawn(Lnet/minecraft/server/entity/living/player/ServerPlayerEntity;I)Lnet/minecraft/server/entity/living/player/ServerPlayerEntity;";
