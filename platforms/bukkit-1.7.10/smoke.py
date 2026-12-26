@@ -72,6 +72,13 @@ def exercise(owner, guest, console, restart, machine):
         guest.send(0x0d, guest.opened[-1][:1])
         probe("cart-finished")
 
+    if machine and restart:
+        # Both callbacks must come from the saved tick queue. Read these lines
+        # before issuing other console commands, even if the clients joined late.
+        console(None, "GP3D queued callback ran")
+        console(None, "GP3D queued callback ran")
+        probe("completedSaved")
+        probe("completedLive")
     probe("hoppers-on" if isinstance(guest, FmlClient) else "hoppers-off")
     probe("setup")
     owner.wait(lambda: owner.loc[0] == 8.5, "owner teleport")
@@ -142,6 +149,15 @@ def exercise(owner, guest, console, restart, machine):
         probe("carts")
         probe("rails")
         console(None, "GP3D moving hopper rail pickups passed")
+        for phase in ("Live", "Saved"):
+            probe("queue" + phase)
+            console(None, "GP3D machine queued")
+            console(None, "GP3D machine queued")
+            probe("pending" + phase)
+            if phase == "Live":
+                console(None, "GP3D queued callback ran")
+                console(None, "GP3D queued callback ran")
+                probe("completedLive")
 
 
 def run(java, root, port, restart):

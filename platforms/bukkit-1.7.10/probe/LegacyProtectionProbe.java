@@ -229,6 +229,14 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
             case "hoppers":
                 hopperReadback();
                 break;
+            case "queueLive":
+            case "queueSaved":
+            case "pendingLive":
+            case "pendingSaved":
+            case "completedLive":
+            case "completedSaved":
+                queued(args[0]);
+                break;
             case "delayed":
                 try {
                     runFixture("delayed");
@@ -385,6 +393,34 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
         runFixture("install");
         check(hopperEvents.size() == 3 && hopperEvents.containsAll(Arrays.asList(2, 5, 15)), "missing hopper events");
         hopperReadback();
+    }
+
+    private void queued(String phase) {
+        if (phase.equals("queueLive")) {
+            check(gp.dataStore.createClaim(world, 26, 36, 0, 255, 29, 39, owner.getUniqueId(), null, null, owner)
+                    .succeeded, "create machine claim");
+        }
+        Claim claim = at(34, 50, 34);
+        check(claim != null && at(38, 50, 34) == null, "queued machine sources");
+        if (phase.startsWith("pending")) {
+            boolean expand = phase.equals("pendingSaved");
+            check(gp.dataStore.resizeClaim(claim, 26, expand ? 36 : 35, 0, 255, 29, 39, owner).succeeded,
+                    "resize machine claim");
+            claim = at(34, 50, 34);
+            if (expand) gp.dataStore.changeClaimOwner(claim, guest.getUniqueId());
+        }
+        // The live result is checked again after the claim has expanded and changed owner.
+        if (!phase.equals("completedLive")) {
+            boolean transferred = phase.equals("pendingSaved") || phase.equals("completedSaved");
+            check(at(36, 50, 34) == (phase.equals("queueLive") || transferred ? claim : null), "queued machine target");
+            Player expected = transferred ? guest : owner;
+            check(expected.getUniqueId().equals(claim.getOwnerID()), "queued machine ownership");
+        }
+        try {
+            runFixture(phase);
+        } catch (ReflectiveOperationException error) {
+            throw new AssertionError("Queued machine " + phase + " failed", error);
+        }
     }
 
     private void runFixture(String method) throws ReflectiveOperationException {

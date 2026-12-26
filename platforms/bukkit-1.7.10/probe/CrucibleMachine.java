@@ -38,6 +38,7 @@ public final class CrucibleMachine {
         GameRegistry.registerBlock(machine, "gp3d_machine");
         GameRegistry.registerTileEntity(Machine.class, "gp3d_machine_tile");
         MachineProbe.register();
+        QueuedProbe.register();
     }
 
     public static void install(World world) {
@@ -79,6 +80,18 @@ public final class CrucibleMachine {
     public static void delayed(World world) {
         MachineProbe.verifyDelayed(world, 1, 12);
     }
+
+    public static void queueLive(World world) { QueuedProbe.start(world, machine, false); }
+
+    public static void queueSaved(World world) { QueuedProbe.start(world, machine, true); }
+
+    public static void pendingLive(World world) { QueuedProbe.verify((WorldServer) world, false, true); }
+
+    public static void pendingSaved(World world) { QueuedProbe.verify((WorldServer) world, true, true); }
+
+    public static void completedLive(World world) { QueuedProbe.verify((WorldServer) world, false, false); }
+
+    public static void completedSaved(World world) { QueuedProbe.verify((WorldServer) world, true, false); }
 
     public static void rails(World world) { RailProbe.start(world, true); }
 
@@ -148,10 +161,11 @@ public final class CrucibleMachine {
             throw new AssertionError("Hybrid hopper drop pickup at " + x);
     }
 
-    public static final class Machine extends TileEntity {
+    public static final class Machine extends QueuedProbe.Source {
         private MachineProbe foreign, local;
 
         @Override public void func_145845_h() {
+            super.func_145845_h();
             if (foreign == null) return;
             World w = func_145831_w();
             // World.setBlock and World.getTileEntity, executed by the actual server tick.

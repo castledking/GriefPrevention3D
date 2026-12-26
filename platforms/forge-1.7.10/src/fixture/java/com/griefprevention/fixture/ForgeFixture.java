@@ -50,9 +50,10 @@ public final class ForgeFixture
         GameRegistry.registerBlock(machine, "gp3d_test_machine");
         GameRegistry.registerTileEntity(Machine.class, "gp3d_test_tile");
         MachineProbe.register();
+        QueuedProbe.register();
     }
 
-    public static final class Machine extends TileEntity
+    public static final class Machine extends QueuedProbe.Source
     {
         private MachineProbe foreign, localProbe;
         private HopperProbe.Retained retained;
@@ -60,6 +61,7 @@ public final class ForgeFixture
 
         @Override public void func_145845_h()
         {
+            super.func_145845_h();
             if (foreign == null) return;
             foreign.tick();
             localProbe.tick();
@@ -180,6 +182,13 @@ public final class ForgeFixture
         {
             switch (args[0])
             {
+                case "queue":
+                    QueuedProbe.start(w, machine, "saved".equals(args[1]));
+                    break;
+                case "pending":
+                case "completed":
+                    QueuedProbe.verify(w, "saved".equals(args[1]), "pending".equals(args[0]));
+                    break;
                 case "staff":
                     staff(server, w, args[1]);
                     break;

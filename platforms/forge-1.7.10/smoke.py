@@ -119,6 +119,14 @@ def exercise(owner, visitor, send, wait, restart):
             raise AssertionError(f"Unexpected preview markers: {actual}")
 
     if restart:
+        # Both updates were still in the chunk queue after the last resize. No
+        # machine is armed on this boot, so both callbacks must come from disk.
+        wait("GP3D queued callback ran")
+        wait("GP3D queued callback ran")
+        for queue in ("saved", "live"):
+            send("gp3dprobe completed " + queue)
+            wait("GP3D probe passed completed")
+        print("Verified restored callbacks and saved outcomes after both claim edits", flush=True)
         probe("persisted")
         probe("reloadRails")
         command("claim show", "Claim #0 (81)")
@@ -287,8 +295,13 @@ def staff_checks(clients, port, send, wait, restart):
 
     member = connect("ForgeMember")
     if restart:
+        command(member, "claimslist", "(28, 28) 81")
+        command(member, "claim blocks", "Remaining claim blocks: 56")
+        send("tp ForgeMember 32 4 32")
+        member.wait(lambda: member.loc[0] == 32.5, "transferred claim")
+        command(member, "abandonclaim", "Updated")
         command(member, "claim blocks", "Remaining claim blocks: 137")
-        print("Verified staff account changes persisted after restart", flush=True)
+        print("Verified transferred claim ownership, staff balance and full refund after restart", flush=True)
         return
     staff = connect("ForgeStaff")
     command(member, "claim 3", "Created claim")
@@ -350,9 +363,38 @@ def staff_checks(clients, port, send, wait, restart):
     command(staff, "adminclaimslist", "(62, 62) 25")
     command(staff, "aclaim adminlist", "(62, 62) 25")
     command(staff, "aclaim delete", "Deleted claim #")
-    send("deop ForgeStaff")
-    wait("De-opped ForgeStaff")
     print("Verified staff permissions, de-op with stale inventory, re-op, reconnect and respawn", flush=True)
+    queued_updates(staff, member, command, send, wait)
+
+
+def queued_updates(staff, member, command, send, wait):
+    # Keep both edits clear of the hopper fixtures whose blocked transfers must
+    # remain blocked until the original claim at (0, 0) is abandoned.
+    send("tp ForgeStaff 32 4 32")
+    staff.wait(lambda: staff.loc[0] == 32.5, "machine test area")
+    command(staff, "claim 4", "Created claim")
+    for queue, radius in (("live", 3), ("saved", 4)):
+        send("gp3dprobe queue " + queue)
+        wait("GP3D probe passed queue")
+        wait("GP3D machine queued")
+        wait("GP3D machine queued")
+        command(staff, f"claim resize {radius}", "Updated")
+        if queue == "saved":
+            command(staff, "transferclaim ForgeMember", "Repeat /transferclaim")
+            command(staff, "transferclaim ForgeMember confirm", "Updated")
+            send("deop ForgeStaff")
+            wait("De-opped ForgeStaff")
+            command(staff, "claim resize 3", "lack permission")
+            command(member, "claimslist", "(28, 28) 81")
+            command(member, "claim blocks", "Remaining claim blocks: 56")
+        send("gp3dprobe pending " + queue)
+        wait("GP3D probe passed pending")
+        if queue == "live":
+            wait("GP3D queued callback ran")
+            wait("GP3D queued callback ran")
+            send("gp3dprobe completed live")
+            wait("GP3D probe passed completed")
+            print("Verified live callbacks after shrinking claim with two pending ticks", flush=True)
 
 
 def run(root, java, port, restart):
