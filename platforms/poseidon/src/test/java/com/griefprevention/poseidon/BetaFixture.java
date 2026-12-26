@@ -465,6 +465,9 @@ public final class BetaFixture extends JavaPlugin implements Listener
             case "wildfire":
                 unattendedFire(player, world);
                 return true;
+            case "weather":
+                new BetaFixtureWeather(this, player).run();
+                return true;
             case "build":
                 Block block = world.getBlockAt(Integer.parseInt(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]));
                 player.sendMessage("allowed=" + !cancelled(new BlockBreakEvent(block, player)));

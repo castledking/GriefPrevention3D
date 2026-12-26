@@ -355,6 +355,7 @@ public final class BetaSmoke implements Closeable
         if (owner.received.stream().noneMatch(line -> line.replace(" ", "").contains("§e=19blockslefttospend")))
             throw new AssertionError("Missing yellow claim balance");
         staff(process, owner, guest);
+        guest.checkResult("weather", "weather=", "lightning, pigs, rain and roofed fire");
         owner.terrainPreview(guest);
         owner.investigation(guest);
         owner.build("100 100 100", true);

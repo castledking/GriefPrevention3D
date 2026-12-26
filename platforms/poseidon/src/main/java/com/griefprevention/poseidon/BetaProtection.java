@@ -35,6 +35,7 @@ import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.EntityInteractEvent;
 import org.bukkit.event.entity.ExplosionPrimeEvent;
+import org.bukkit.event.entity.PigZapEvent;
 import org.bukkit.event.painting.PaintingBreakByEntityEvent;
 import org.bukkit.event.painting.PaintingBreakEvent;
 import org.bukkit.event.painting.PaintingPlaceEvent;
@@ -104,6 +105,8 @@ final class BetaProtection implements Listener
                 e -> e.blockList().stream().allMatch(b -> claims.canExplode(world(b), b.getX(), b.getY(), b.getZ())));
         protect(Event.Type.ENTITY_INTERACT, EntityInteractEvent.class, e -> !claimed(e.getBlock()));
         protect(Event.Type.ENTITY_DAMAGE, EntityDamageEvent.class, this::damage);
+        // Beta replaces a struck pig directly, without firing an entity damage event.
+        protect(Event.Type.PIG_ZAP, PigZapEvent.class, e -> build(null, e.getEntity().getLocation()));
         protect(Event.Type.PLAYER_INTERACT_ENTITY, PlayerInteractEntityEvent.class, e -> {
             UUID id = plugin.actor(e.getPlayer());
             Entity entity = e.getRightClicked();
