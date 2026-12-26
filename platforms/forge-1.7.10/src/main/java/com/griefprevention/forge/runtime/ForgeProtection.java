@@ -28,21 +28,15 @@ import net.minecraft.network.PacketBuffer;
 import net.minecraft.network.play.server.S23PacketBlockChange;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ChatComponentText;
-import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.world.World;
 import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.common.util.BlockSnapshot;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.player.AttackEntityEvent;
-import net.minecraftforge.event.entity.player.BonemealEvent;
 import net.minecraftforge.event.entity.player.EntityInteractEvent;
-import net.minecraftforge.event.entity.player.FillBucketEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.entity.player.PlayerOpenContainerEvent;
-import net.minecraftforge.event.entity.player.UseHoeEvent;
-import net.minecraftforge.event.world.BlockEvent;
 import net.minecraftforge.event.world.ExplosionEvent;
 
 import java.io.IOException;
@@ -56,7 +50,7 @@ import java.util.UUID;
 /** Dedicated Forge 10.13.4.1614 server. Method and field names are production FML SRG names. */
 @Mod(modid = "griefprevention3d", name = "GriefPrevention3D", version = Version.MOD,
         acceptedMinecraftVersions = "[1.7.10]", acceptableRemoteVersions = "*")
-public final class ForgeProtection
+public final class ForgeProtection extends BlockGuards
 {
     static volatile LegacyClaims store;
     private Path folder;
@@ -213,31 +207,14 @@ public final class ForgeProtection
         }
     }
 
-    private boolean build(EntityPlayer player, World world, int x, int y, int z)
+    @Override protected boolean build(EntityPlayer player, World world, int x, int y, int z)
     {
         return store.canBuild(connected.get(player), key(world), x, y, z);
     }
 
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public void breaking(BlockEvent.BreakEvent e)
+    @Override protected boolean replace(EntityPlayer player, World world, int x, int y, int z)
     {
-        if (!build(e.getPlayer(), e.world, e.x, e.y, e.z) || !WorldHooks.safeChest(e.world, e.x, e.y, e.z))
-            e.setCanceled(true);
-    }
-
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public void placing(BlockEvent.PlaceEvent e)
-    {
-        if (!build(e.player, e.world, e.x, e.y, e.z) || !WorldHooks.safeChest(e.world, e.x, e.y, e.z))
-            e.setCanceled(true);
-        if (e instanceof BlockEvent.MultiPlaceEvent)
-        {
-            for (BlockSnapshot b : ((BlockEvent.MultiPlaceEvent) e).getReplacedBlockSnapshots())
-            {
-                if (!build(e.player, b.world, b.x, b.y, b.z) || !WorldHooks.safeChest(b.world, b.x, b.y, b.z))
-                    e.setCanceled(true);
-            }
-        }
+        return build(player, world, x, y, z) && WorldHooks.safeChest(world, x, y, z);
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -298,26 +275,6 @@ public final class ForgeProtection
                 return;
             }
         }
-    }
-
-    @SubscribeEvent public void hoe(UseHoeEvent e)
-    {
-        if (!build(e.entityPlayer, e.world, e.x, e.y, e.z)) e.setCanceled(true);
-    }
-
-    @SubscribeEvent public void meal(BonemealEvent e)
-    {
-        if (!build(e.entityPlayer, e.world, e.x, e.y, e.z)) e.setCanceled(true);
-    }
-
-    @SubscribeEvent public void bucket(FillBucketEvent e)
-    {
-        MovingObjectPosition p = e.target;
-        if (p == null) return;
-        ForgeDirection face = ForgeDirection.getOrientation(p.field_72310_e);
-        if (!build(e.entityPlayer, e.world, p.field_72311_b, p.field_72312_c, p.field_72309_d)
-                || !build(e.entityPlayer, e.world, p.field_72311_b + face.offsetX, p.field_72312_c + face.offsetY,
-                p.field_72309_d + face.offsetZ)) e.setCanceled(true);
     }
 
     @SubscribeEvent public void explosion(ExplosionEvent.Detonate e)

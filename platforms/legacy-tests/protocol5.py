@@ -38,6 +38,23 @@ def _read_varint(stream):
     raise ValueError("Malformed VarInt")
 
 
+def check_status(port):
+    """Require a real server-list response before asking an old hybrid to log players in."""
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as sock, sock.makefile("rb") as stream:
+        hello = b"\x00\x05" + _utf("localhost") + struct.pack(">HB", port, 1)
+        sock.sendall(_varint(len(hello)) + hello + b"\x01\x00")
+        size = _read_varint(stream)
+        if not 0 < size <= 0x1fffff:
+            raise ValueError(f"Unexpected status length {size}")
+        frame = io.BytesIO(stream.read(size))
+        if _read_varint(frame) != 0:
+            raise ValueError("Unexpected status packet")
+        status = json.loads(frame.read(_read_varint(frame)))
+        if status["version"]["protocol"] != 5 or status["players"]["online"] != 0:
+            raise AssertionError(f"Unexpected test server status: {status['version']}, {status['players']}")
+        print("Verified protocol 5 status", flush=True)
+
+
 def _text(component):
     if isinstance(component, dict):
         return (component.get("text", component.get("translate", ""))

@@ -15,6 +15,7 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
+import net.minecraft.inventory.IInventory;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntityDispenser;
@@ -50,17 +51,19 @@ public final class ForgeFixture
 
     public static final class Machine extends TileEntity
     {
-        private boolean ran;
+        private MachineProbe foreign, localProbe;
         @Override public void func_145845_h()
         {
-            if (ran || field_145851_c != 6) return;
-            ran = true;
+            if (foreign == null) return;
+            foreign.tick(false);
+            localProbe.tick(true);
+            foreign = null;
             World w = func_145831_w();
             boolean across = w.func_147449_b(4, 4, 2, Blocks.field_150340_R);
             boolean local = w.func_147449_b(7, 4, 2, Blocks.field_150340_R);
             boolean foreignInventory = w.func_147438_o(2, 4, 0) != null;
             boolean localInventory = w.func_147438_o(7, 4, 0) != null;
-            System.out.println("GP3D tile tick: " + across + " " + local + " " + foreignInventory + " " + localInventory);
+            System.out.println("GP3D chunk and cached inventory passed, tile tick: " + across + " " + local + " " + foreignInventory + " " + localInventory);
         }
     }
 
@@ -95,6 +98,18 @@ public final class ForgeFixture
         {
             switch (args[0])
             {
+                case "persisted":
+                    // Read back independently, outside the actor scope, on both sides of restart.
+                    check(w.func_147438_o(2, 4, 0) instanceof IInventory && w.func_147437_c(2, 5, 0), "chest unobstructed");
+                    for (int x : new int[]{-4, -6})
+                    {
+                        IInventory inventory = (IInventory) w.func_147438_o(x, 6, -3);
+                        check((inventory.func_70301_a(0) != null) == (x == -4), "cached extraction " + x);
+                        check(inventory.func_70301_a(1) == null, "cached insertion " + x);
+                        check(w.func_147439_a(x, 8, -3) == (x == -4 ? Blocks.field_150348_b : Blocks.field_150340_R),
+                                "chunk write " + x);
+                    }
+                    break;
                 case "pvp":
                     check(!MinecraftForge.EVENT_BUS.post(new AttackEntityEvent(guest, owner)), "enabled PvP");
                     break;
@@ -163,6 +178,15 @@ public final class ForgeFixture
             });
             check((w.func_147439_a(x - 1, 22, 0) == Blocks.field_150344_f) == (x == 5), "burn " + x);
         }
+        // Negative world coordinates ensure both local chunk offsets are converted correctly.
+        for (int x : new int[]{-4, -6})
+        {
+            w.func_147449_b(x, 6, -3, Blocks.field_150486_ae);
+            ((IInventory) w.func_147438_o(x, 6, -3)).func_70299_a(0, new ItemStack(Blocks.field_150348_b));
+        }
+        Machine source = (Machine) w.func_147438_o(6, 4, 2);
+        source.foreign = new MachineProbe(w, -4, 6, -3);
+        source.localProbe = new MachineProbe(w, -6, 6, -3);
         System.out.println("GP3D event and world probes passed");
     }
 }

@@ -44,10 +44,13 @@ def dependencies(root):
 
 
 def exercise(owner, visitor, send, wait, restart):
+    # At restart the saved spawn can equal the requested destination. Client.loc is replaced
+    # only after the position packet has been acknowledged. Wait for both fresh packets.
+    owner_spawn, visitor_spawn = owner.loc, visitor.loc
     send("tp ForgeOwner 0 4 0")
     send("tp ForgeVisitor 1 4 1")
-    owner.wait(lambda: abs(owner.loc[0]) < 1, "owner teleport")
-    visitor.wait(lambda: abs(visitor.loc[0] - 1) < 1, "visitor teleport")
+    owner.wait(lambda: owner.loc is not owner_spawn and abs(owner.loc[0]) < 1, "owner teleport")
+    visitor.wait(lambda: visitor.loc is not visitor_spawn and abs(visitor.loc[0] - 1) < 1, "visitor teleport")
 
     def command(args, reply):
         count = len(owner.chats)
@@ -69,6 +72,8 @@ def exercise(owner, visitor, send, wait, restart):
                 raise AssertionError("Untrusted player opened chest")
 
     if restart:
+        send("gp3dprobe persisted")
+        wait("GP3D probe passed persisted")
         command("show", "Claim #0 (81)")
         chest(True)
         command("untrust ForgeVisitor", "Updated")
@@ -93,7 +98,9 @@ def exercise(owner, visitor, send, wait, restart):
     command("pvp", "Updated")
     send("gp3dprobe")
     wait("GP3D event and world probes passed")
-    wait("GP3D tile tick: false true false true")
+    wait("GP3D chunk and cached inventory passed, tile tick: false true false true")
+    send("gp3dprobe persisted")
+    wait("GP3D probe passed persisted")
     chest(False)
     command("trust ForgeVisitor container", "Updated")
     chest(True)

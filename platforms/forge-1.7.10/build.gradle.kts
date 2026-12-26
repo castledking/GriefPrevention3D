@@ -101,6 +101,7 @@ tasks.jar {
 }
 
 val fixture = sourceSets.create("fixture") {
+    java.srcDir("src/machineProbe/java")
     compileClasspath += sourceSets.main.get().compileClasspath
 }
 val probeJar by tasks.registering(Jar::class) {
@@ -141,13 +142,14 @@ tasks.register<Jar>("crucibleJar") {
     archiveBaseName.set("GriefPrevention3D-Crucible-1.7.10")
     from(crucible.output)
     from(sourceSets.main.get().output) {
-        include("**/bootstrap/*.class", "**/runtime/MachineHooks*.class", "**/runtime/Version.class")
+        include("**/bootstrap/*.class", "**/runtime/MachineHooks*.class", "**/runtime/BlockGuards.class", "**/runtime/Version.class")
     }
     manifest.from(tasks.jar.get().manifest)
 }
 val hybridProbe = sourceSets.create("hybridProbe") {
     java.srcDir("../bukkit-1.7.10/probe")
-    java.include("CrucibleMachine.java")
+    java.srcDir("src/machineProbe/java")
+    java.include("CrucibleMachine.java", "**/MachineProbe.java")
     compileClasspath += sourceSets.main.get().compileClasspath
 }
 tasks.register<Jar>("hybridProbeJar") {

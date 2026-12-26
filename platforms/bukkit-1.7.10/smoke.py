@@ -12,7 +12,13 @@ import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "legacy-tests"))
-from protocol5 import Client, FmlClient
+from protocol5 import Client, FmlClient, check_status
+
+
+class HybridClient(FmlClient):
+    # A 1.7.10 hybrid changes Netty handlers between handshake and login. Give it
+    # several ticks to do that even when both local frames could fit in one read.
+    handshake_delay = 0.4
 
 
 def exercise(owner, guest, console, restart, machine):
@@ -107,10 +113,10 @@ def run(java, root, port, restart):
     clients = []
     try:
         console(None, "Done (")
-        client = FmlClient if (root / "libraries").exists() else Client
-        if client is FmlClient:
-            # Hybrids log Done before Forge has finished initializing its connection handler.
-            time.sleep(1)
+        client = HybridClient if (root / "libraries").exists() else Client
+        if client is HybridClient:
+            console("gp3dprobe ready", "GP3D_PROBE_OK ready")
+            check_status(port)
         for name in ("ClaimOwner", "GuestTester"):
             clients.append(client(name, port))
         exercise(*clients, console, restart, (root / "mods/machine.jar").is_file())

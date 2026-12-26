@@ -65,6 +65,14 @@ public final class LegacyProtectionProbe extends JavaPlugin {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!(sender instanceof ConsoleCommandSender) || args.length != 1) return false;
+        if ("ready".equals(args[0])) {
+            // The hybrid logs Done before FML finishes installing its network handlers.
+            Bukkit.getScheduler().scheduleSyncDelayedTask(this, () -> {
+                check(GriefPrevention.instance.isEnabled(), "plugin enabled after startup");
+                getLogger().info("GP3D_PROBE_OK ready");
+            }, 20L);
+            return true;
+        }
         gp = GriefPrevention.instance;
         owner = Bukkit.getPlayerExact("ClaimOwner");
         guest = Bukkit.getPlayerExact("GuestTester");
@@ -101,6 +109,14 @@ public final class LegacyProtectionProbe extends JavaPlugin {
                 break;
             case "readback":
                 check(world.getBlockAt(1, 4, 10).getType() == Material.GOLD_BLOCK, "wilderness control write");
+                check(world.getBlockAt(3, 4, 10).getType() == Material.STONE, "protected write");
+                for (int x : new int[]{1, 3}) {
+                    org.bukkit.inventory.Inventory inventory = ((Chest) world.getBlockAt(x, 4, 12).getState()).getBlockInventory();
+                    ItemStack diamonds = inventory.getItem(0);
+                    check(x == 1 ? diamonds == null : diamonds != null && diamonds.getType() == Material.DIAMOND
+                            && diamonds.getAmount() == 3, "cached extraction at " + x);
+                    check(inventory.getItem(1) == null, "cached insertion at " + x);
+                }
                 getLogger().info("GP3D_MACHINE_READBACK protected=" + world.getBlockAt(3, 4, 10).getType());
                 break;
             case "geometry":
