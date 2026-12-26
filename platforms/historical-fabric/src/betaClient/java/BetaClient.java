@@ -1,0 +1,199 @@
+import net.minecraft.network.packet.BlockUpdatePacket;
+import net.minecraft.network.packet.ChatMessagePacket;
+import net.minecraft.network.packet.CloseInventoryMenuPacket;
+import net.minecraft.network.packet.DisconnectPacket;
+import net.minecraft.network.packet.OpenInventoryMenuPacket;
+import net.minecraft.network.packet.PlayerUsePacket;
+import net.minecraft.network.packet.HandshakePacket;
+import net.minecraft.network.packet.LoginPacket;
+import net.minecraft.network.packet.Packet;
+import net.minecraft.network.packet.PlayerMovePacket__PositionAndAngles;
+
+import java.io.BufferedInputStream;
+import java.io.Closeable;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.net.Socket;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
+
+/** Protocol 14 loopback client. Optional OSL probes also understand the custom payload envelope. */
+public final class BetaClient implements Closeable
+{
+    private static final boolean OSL = Boolean.getBoolean("gp3d.oslClient");
+    private final Socket socket;
+    private final DataInputStream input;
+    private final DataOutputStream output;
+    private int x, z, markers, opens;
+
+    private BetaClient(int port, String name) throws IOException
+    {
+        socket = new Socket("127.0.0.1", port);
+        socket.setSoTimeout(10000);
+        input = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
+        output = new DataOutputStream(socket.getOutputStream());
+        send(new HandshakePacket(name));
+        await(p -> p instanceof HandshakePacket, "handshake");
+        send(new LoginPacket(name, 14, 0L, (byte) 0));
+        await(p -> p instanceof PlayerMovePacket__PositionAndAngles, "spawn");
+    }
+
+    private void send(Packet packet) throws IOException
+    {
+        Packet.serialize(packet, output);
+        output.flush();
+    }
+
+    private void await(Predicate<Packet> condition, String description) throws IOException
+    {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        String last = "";
+        while (System.nanoTime() < deadline)
+        {
+            if (OSL)
+            {
+                // OSL sends a length-prefixed plugin channel packet on login. Accept only
+                // this envelope in the opt-in probe. Keep baseline protocol 14 strict.
+                input.mark(1);
+                if (input.readUnsignedByte() == 250)
+                {
+                    int channelLength = input.readUnsignedShort();
+                    if (channelLength > 255) throw new IOException("Invalid OSL channel");
+                    input.readFully(new byte[channelLength * 2]);
+                    int length = input.readUnsignedShort();
+                    if (length >= 32767) throw new IOException("Invalid OSL payload");
+                    input.readFully(new byte[length]);
+                    continue;
+                }
+                input.reset();
+            }
+            Packet packet = Packet.deserialize(input, false);
+            if (packet == null) throw new IOException("EOF waiting for " + description);
+            if (packet instanceof DisconnectPacket) throw new IOException(((DisconnectPacket) packet).reason);
+            if (packet instanceof PlayerMovePacket__PositionAndAngles)
+            {
+                PlayerMovePacket__PositionAndAngles move = (PlayerMovePacket__PositionAndAngles) packet;
+                x = (int) Math.floor(move.x);
+                z = (int) Math.floor(move.z);
+                send(new PlayerMovePacket__PositionAndAngles(move.x, move.y, move.minY, move.z, move.yaw, move.pitch, true));
+            }
+            if (packet instanceof BlockUpdatePacket && ((BlockUpdatePacket) packet).block == 41) markers++;
+            if (packet instanceof OpenInventoryMenuPacket)
+            {
+                send(new CloseInventoryMenuPacket(((OpenInventoryMenuPacket) packet).menuId));
+                opens++;
+            }
+            if (packet instanceof ChatMessagePacket) last = ((ChatMessagePacket) packet).message;
+            if (condition.test(packet)) return;
+        }
+        throw new AssertionError("Missing " + description + ", last message " + last);
+    }
+
+    private void command(String action, String reply) throws IOException
+    {
+        send(new ChatMessagePacket("/gp3d " + action));
+        await(packet -> packet instanceof ChatMessagePacket && ((ChatMessagePacket) packet).message.contains(reply), action);
+    }
+
+    private void fixture(String action) throws IOException
+    {
+        send(new ChatMessagePacket("/fixture " + action));
+        await(packet -> packet instanceof ChatMessagePacket
+                && ((ChatMessagePacket) packet).message.contains("verified " + action), action);
+    }
+
+    private void click() throws IOException
+    {
+        PlayerUsePacket use = new PlayerUsePacket();
+        use.x = 8;
+        use.y = 104;
+        use.z = 109;
+        use.face = 1;
+        send(use);
+    }
+
+    private void chest(boolean permitted) throws IOException
+    {
+        int before = opens;
+        click();
+        command("blocks", "Remaining claim blocks");
+        if (opens != before + (permitted ? 1 : 0)) throw new AssertionError("Chest access " + permitted);
+    }
+
+    private void show(int expected) throws IOException
+    {
+        markers = 0;
+        command("show", "Claim #");
+        await(packet -> markers == expected, "gold block markers");
+    }
+
+    @Override
+    public void close() throws IOException
+    {
+        try
+        {
+            send(new DisconnectPacket("Done"));
+            byte[] pending = new byte[8192];
+            while (input.read(pending) >= 0) { /* Drain queued chunk data until disconnect. */ }
+        }
+        finally
+        {
+            socket.close();
+        }
+    }
+
+    public static void main(String[] args) throws IOException
+    {
+        int port = Integer.parseInt(args[0]);
+        try (BetaClient owner = new BetaClient(port, "ClaimOwner"); BetaClient guest = new BetaClient(port, "GuestTester"))
+        {
+            owner.fixture("prepare");
+            guest.fixture("prepare");
+            if ("0".equals(args[1]))
+            {
+                owner.command("claim 4", "Created claim #");
+                owner.command("resize 3", "Updated claim #");
+                guest.fixture("environment");
+                guest.fixture("denied");
+                guest.chest(false);
+                owner.command("trust GuestTester container", "Updated claim #");
+                guest.chest(true);
+                guest.fixture("denied");
+                owner.command("trust GuestTester build", "Updated claim #");
+                guest.fixture("allowed");
+                owner.command("pvp", "Updated claim #");
+                guest.fixture("safe");
+                owner.command("pvp", "Updated claim #");
+                guest.fixture("pvp");
+                owner.fixture("stick");
+                owner.markers = 0;
+                owner.click();
+                owner.await(packet -> owner.markers == 4, "stick visualization");
+            }
+            else
+            {
+                owner.show(4);
+                guest.fixture("allowed");
+                owner.command("untrust GuestTester", "Updated claim #");
+                guest.fixture("denied");
+                guest.chest(false);
+                owner.command("delete", "Updated claim #");
+                owner.command("3d 2 4", "Created claim #");
+                owner.show(8);
+                guest.fixture("volume");
+                owner.command("sub 1 2", "Created claim #");
+                owner.command("delete", "Updated claim #");
+                owner.command("delete", "Updated claim #");
+                int x = owner.x, z = owner.z;
+                owner.command(String.format("shape %d,%d %d,%d %d,%d %d,%d %d,%d %d,%d",
+                        x - 2, z - 2, x + 3, z - 2, x + 3, z + 1, x + 1, z + 1, x + 1, z + 3, x - 2, z + 3), "Created claim #");
+                owner.show(6);
+                guest.fixture("shape");
+                guest.chest(false);
+                owner.command("delete", "Updated claim #");
+                owner.command("show", "No claim here.");
+            }
+        }
+    }
+}

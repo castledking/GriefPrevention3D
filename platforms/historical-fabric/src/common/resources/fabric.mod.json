@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "griefprevention3d",
+  "version": "${version}",
+  "name": "GriefPrevention3D (${platform}, experimental)",
+  "environment": "server",
+  "mixins": ["gp3d.historical.mixins.json"],
+  "depends": {
+    "minecraft": "${minecraft}",
+    "fabricloader": ">=0.19.3",
+    "java": ">=8"
+  }
+}

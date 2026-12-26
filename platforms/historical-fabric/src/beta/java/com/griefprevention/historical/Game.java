@@ -1,0 +1,65 @@
+package com.griefprevention.historical;
+
+import com.griefprevention.protection.BlockPoint;
+import net.minecraft.block.Block;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.network.packet.BlockUpdatePacket;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.entity.living.player.ServerPlayerEntity;
+import net.minecraft.world.World;
+
+import java.util.UUID;
+
+public final class Game
+{
+    public static final String LOAD_WORLD = "loadWorld(Lnet/minecraft/world/storage/WorldStorageSource;Ljava/lang/String;J)V";
+    public static final String RESPAWN = "respawn(Lnet/minecraft/server/entity/living/player/ServerPlayerEntity;I)Lnet/minecraft/server/entity/living/player/ServerPlayerEntity;";
+    static boolean authenticated(MinecraftServer server) { return false; }
+
+    static final int MAX_Y = 127;
+    static final Class<?>[] TARGETS = {BlockUpdatePacket.class};
+
+    static String name(ServerPlayerEntity player) { return player.name; }
+    static UUID profile(ServerPlayerEntity player) { return null; }
+    static boolean admin(ServerPlayerEntity player) { return player.server.playerManager.isOp(player.name); }
+    static boolean stick(ItemStack stack) { return stack.getItem() == Item.STICK; }
+
+    static boolean chest(World world, int x, int y, int z)
+    {
+        return world.getBlock(x, y, z) == Block.CHEST.id;
+    }
+
+    static boolean container(World world, int x, int y, int z)
+    {
+        int block = world.getBlock(x, y, z);
+        return block == Block.CHEST.id || block == Block.DISPENSER.id || block == Block.FURNACE.id
+                || block == Block.LIT_FURNACE.id;
+    }
+
+    static boolean access(World world, int x, int y, int z)
+    {
+        int block = world.getBlock(x, y, z);
+        return block == Block.WOODEN_DOOR.id || block == Block.TRAPDOOR.id || block == Block.LEVER.id
+                || block == Block.STONE_BUTTON.id;
+    }
+
+    static void message(ServerPlayerEntity player, String text)
+    {
+        // The beta chat packet has a short string limit and sendMessage adds a colour code.
+        for (int start = 0; start < text.length(); start += 96)
+            player.networkHandler.sendMessage(text.substring(start, Math.min(start + 96, text.length())));
+    }
+
+    static void update(ServerPlayerEntity player, BlockPoint pos, boolean preview)
+    {
+        if (player.networkHandler == null) return;
+        BlockUpdatePacket packet = new BlockUpdatePacket(pos.x(), pos.y(), pos.z(), player.world);
+        if (preview)
+        {
+            packet.block = Block.GOLD_BLOCK.id;
+            packet.metadata = 0;
+        }
+        player.networkHandler.sendPacket(packet);
+    }
+}

@@ -1,0 +1,75 @@
+package com.griefprevention.historical;
+
+import com.griefprevention.historical.mixin.BlockUpdateAccessor;
+import com.griefprevention.protection.BlockPoint;
+import net.minecraft.block.Block;
+import net.minecraft.block.Blocks;
+import net.minecraft.block.DropperBlock;
+import net.minecraft.block.entity.HopperBlockEntity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.network.packet.s2c.play.BlockUpdateS2CPacket;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.entity.living.player.ServerPlayerEntity;
+import net.minecraft.text.LiteralText;
+import net.minecraft.world.World;
+
+import java.util.UUID;
+
+public final class Game
+{
+    public static final String LOAD_WORLD = "loadWorld(Ljava/lang/String;Ljava/lang/String;JLnet/minecraft/world/gen/WorldGeneratorType;Ljava/lang/String;)V";
+    public static final String RESPAWN = "respawn(Lnet/minecraft/server/entity/living/player/ServerPlayerEntity;IZ)Lnet/minecraft/server/entity/living/player/ServerPlayerEntity;";
+    static boolean authenticated(MinecraftServer server) { return server.isOnlineMode(); }
+
+    static final int MAX_Y = 255;
+    static final Class<?>[] TARGETS = {BlockUpdateS2CPacket.class, HopperBlockEntity.class, DropperBlock.class};
+
+    static String name(ServerPlayerEntity player) { return player.getName(); }
+
+    static UUID profile(ServerPlayerEntity player)
+    {
+        return player.getGameProfile() == null ? null : player.getGameProfile().getId();
+    }
+
+    static boolean admin(ServerPlayerEntity player) { return player.canUseCommand(3, "gp3d"); }
+    static boolean stick(ItemStack stack) { return stack.getItem() == Items.STICK; }
+
+    static boolean chest(World world, int x, int y, int z)
+    {
+        Block block = world.getBlock(x, y, z);
+        return block == Blocks.CHEST || block == Blocks.TRAPPED_CHEST;
+    }
+
+    static boolean container(World world, int x, int y, int z)
+    {
+        Block block = world.getBlock(x, y, z);
+        return block == Blocks.CHEST || block == Blocks.TRAPPED_CHEST || block == Blocks.DISPENSER
+                || block == Blocks.FURNACE || block == Blocks.LIT_FURNACE || block == Blocks.DROPPER
+                || block == Blocks.HOPPER || block == Blocks.BREWING_STAND || block == Blocks.ENDER_CHEST;
+    }
+
+    static boolean access(World world, int x, int y, int z)
+    {
+        Block block = world.getBlock(x, y, z);
+        return block == Blocks.WOODEN_DOOR || block == Blocks.TRAPDOOR || block == Blocks.LEVER
+                || block == Blocks.STONE_BUTTON || block == Blocks.WOODEN_BUTTON || block == Blocks.FENCE_GATE;
+    }
+
+    static void message(ServerPlayerEntity player, String text)
+    {
+        player.sendMessage(new LiteralText(text));
+    }
+
+    static void update(ServerPlayerEntity player, BlockPoint pos, boolean preview)
+    {
+        if (player.networkHandler == null) return;
+        BlockUpdateS2CPacket packet = new BlockUpdateS2CPacket(pos.x(), pos.y(), pos.z(), player.world);
+        if (preview)
+        {
+            ((BlockUpdateAccessor) packet).gp3d$block(Blocks.GOLD_BLOCK);
+            ((BlockUpdateAccessor) packet).gp3d$metadata(0);
+        }
+        player.networkHandler.sendPacket(packet);
+    }
+}

@@ -1,0 +1,236 @@
+"""Check dedicated historical servers with real vanilla clients. No client-side mods or APIs."""
+
+import argparse
+import contextlib
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.request import urlopen
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parent
+BUILD = ROOT / "build"
+sys.path.insert(0, str(ROOT.parent / "legacy-tests"))
+from protocol5 import Client
+from artifacts import verify
+
+MATRIX = [
+    ("fabric", "Ornithe", "b1.7.3"),
+    ("quilt", "OrnitheGen1", "b1.7.3"),
+    ("fabric", "Babric", "b1.7.3"),
+    ("fabric", "Ornithe", "1.7.10"),
+    ("quilt", "Ornithe", "1.7.10"),
+    ("fabric", "LegacyFabric", "1.7.10"),
+]
+
+
+def libraries(loader, target, offline):
+    folder = BUILD / "server-libraries"
+    folder.mkdir(exist_ok=True)
+    for line in (ROOT / "server-libraries.lock").read_text().splitlines():
+        scope, digest, url = line.split()
+        if scope not in ("common", loader, target):
+            continue
+        path = folder / url.rsplit("/", 1)[1]
+        if not path.exists() and not offline:
+            with urlopen(url, timeout=45) as response:
+                data = response.read()
+            if hashlib.sha256(data).hexdigest() != digest:
+                raise ValueError(f"Unexpected download from {url}")
+            path.write_bytes(data)
+        if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            raise ValueError(f"Unexpected digest for {path}")
+        yield str(path)
+
+
+def release_clients(port, restart):
+    with contextlib.closing(Client("ClaimOwner", port)) as owner, contextlib.closing(Client("GuestTester", port)) as guest:
+        def command(player, action, expected):
+            time.sleep(.4)  # Respect vanilla chat spam limits while exercising multiple edits.
+            before = len(player.chats)
+            player.chat("/gp3d " + action)
+            player.wait_chat(expected, since=before)
+
+        def fixture(player, action):
+            time.sleep(.35)
+            before = len(player.chats)
+            player.chat("/fixture " + action)
+            player.wait_chat("verified " + action, since=before)
+
+        def markers(count):
+            before = len(owner.blocks)
+            command(owner, "show", "Claim #")
+            owner.wait(lambda: sum(p[0] == 41 for _, p in owner.blocks[before:]) == count, "boundary markers")
+
+        def chest(allowed):
+            before = len(guest.opened)
+            guest.click(8, 104, 109)
+            # The reply establishes that the server finished processing the click.
+            command(guest, "blocks", "Remaining claim blocks")
+            if len(guest.opened) != before + int(allowed):
+                raise AssertionError(f"Unexpected chest access, expected {allowed}")
+            if allowed:
+                guest.send(0x0D, guest.opened[-1][:1])
+
+        fixture(owner, "prepare")
+        fixture(guest, "prepare")
+        if not restart:
+            command(owner, "claim 4", "Created claim #")
+            command(owner, "resize 3", "Updated claim #")
+            fixture(owner, "stick")
+            before = len(owner.blocks)
+            owner.click(8, 104, 109, item=280)
+            owner.wait(lambda: sum(p[0] == 41 for _, p in owner.blocks[before:]) == 4, "stick visualization")
+            fixture(guest, "environment")
+            fixture(guest, "denied")
+            chest(False)
+            command(owner, "trust GuestTester container", "Updated claim #")
+            chest(True)
+            fixture(guest, "denied")
+            command(owner, "trust GuestTester build", "Updated claim #")
+            fixture(guest, "allowed")
+            command(owner, "pvp", "Updated claim #")
+            fixture(guest, "safe")
+            command(owner, "pvp", "Updated claim #")
+            fixture(guest, "pvp")
+        else:
+            markers(4)
+            chest(True)
+            fixture(guest, "allowed")
+            command(owner, "untrust GuestTester", "Updated claim #")
+            fixture(guest, "denied")
+            chest(False)
+            command(owner, "delete", "Updated claim #")
+            chest(True)
+            command(owner, "3d 2 4", "Created claim #")
+            markers(8)
+            fixture(guest, "volume")
+            chest(False)
+            command(owner, "sub 1 2", "Created claim #")
+            command(owner, "delete", "Updated claim #")
+            command(owner, "delete", "Updated claim #")
+            command(owner, "shape 6,106 11,106 11,109 9,109 9,111 6,111", "Created claim #")
+            markers(6)
+            fixture(guest, "shape")
+            chest(False)
+            command(owner, "delete", "Updated claim #")
+            command(owner, "show", "No claim here.")
+
+
+def check(args, loader, platform, game):
+    target = f"{platform}-{game}"
+    beta = game == "b1.7.3"
+    folder = Path(tempfile.mkdtemp(dir=BUILD, prefix=f"{loader}-{target}-"))
+    print(f"Testing {loader} {target} in {folder}", flush=True)
+    (folder / "mods").mkdir()
+    artifact = BUILD / "libs" / f"GriefPrevention3D-{target}.jar"
+    verify(artifact, platform, game)
+    shutil.copy(artifact, folder / "mods")
+    shutil.copy(BUILD / "fixtures" / f"fixture-{target}.jar", folder / "mods")
+    mod_ids = set()
+    for mod in args.mod:
+        with ZipFile(mod) as archive:
+            mod_ids.add(json.loads(archive.read("fabric.mod.json"))["id"])
+        if (folder / "mods" / mod.name).exists():
+            raise ValueError(f"Duplicate mod filename {mod.name}")
+        shutil.copy(mod, folder / "mods")
+    paths = [str(path.resolve(strict=True)) for path in args.library]
+    paths.extend(libraries(loader, target, args.offline))
+    paths.append(str(BUILD / "minecraft" / ("BetaServer.jar" if beta else "ReleaseServer.jar")))
+    quilt = loader == "quilt"
+    main = ("org.quiltmc" if quilt else "net.fabricmc") + ".loader.impl.launch.knot.KnotServer"
+    flags = ["-Dgp3d.integrationTest=true"]
+    if beta and mod_ids:
+        # Beta lacks the default logging configuration shipped with later servers.
+        # Capture the loader's mod list when a library adds Log4j to the classpath.
+        config = folder / "log4j2-test.xml"
+        config.write_text('<Configuration><Appenders><Console name="stdout"><PatternLayout/></Console>'
+                          '</Appenders><Loggers><Root level="info"><AppenderRef ref="stdout"/></Root>'
+                          '</Loggers></Configuration>')
+        flags.append(f"-Dlog4j.configurationFile={config}")
+    if platform.startswith("Ornithe"):
+        prefix = "loader" if quilt else "fabric"
+        flags.append(f"-D{prefix}.gameVersion={game}")
+        if platform == "Ornithe":
+            flags.append(f"-D{prefix}.fixPackageAccess=true")
+    if not beta:
+        shutil.copyfile(args.eula, folder / "eula.txt")
+    for attempt in (0, 1):
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        (folder / "server.properties").write_text(
+            f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nallow-nether=false\n"
+            "level-type=flat\nlevel-seed=12345\nspawn-animals=false\nspawn-monsters=false\n"
+            "generate-structures=false\nspawn-protection=0\nview-distance=3\n")
+        log = folder / f"server-{attempt}.log"
+        with log.open("w") as output:
+            process = subprocess.Popen([args.java, "-Xmx640m", "-XX:ActiveProcessorCount=2", "-Djava.awt.headless=true",
+                                        *flags, "-cp", os.pathsep.join(paths), main, "nogui"],
+                                       cwd=folder, stdin=subprocess.PIPE, stdout=output, stderr=subprocess.STDOUT, text=True)
+
+        def console(line):
+            process.stdin.write(line + "\n")
+            process.stdin.flush()
+
+        try:
+            deadline = time.monotonic() + 100
+            while "Done (" not in log.read_text(errors="replace"):
+                if process.poll() is not None or time.monotonic() > deadline:
+                    raise AssertionError(f"Server failed to start, see {log}")
+                time.sleep(.15)
+            if "[GP3D] Historical server ready" not in log.read_text(errors="replace"):
+                raise AssertionError(f"GP3D did not initialize, see {log}")
+            for mod_id in mod_ids:
+                if mod_id not in log.read_text(errors="replace"):
+                    raise AssertionError(f"Missing optional mod {mod_id}, see {log}")
+            if beta:
+                client = os.pathsep.join(map(str, (BUILD / "classes/java/betaClient", BUILD / "minecraft/BetaNamed.jar")))
+                client_flags = ["-Dgp3d.oslClient=true"] if "osl" in mod_ids else []
+                subprocess.run([args.java, *client_flags, "-cp", client, "BetaClient", str(port), str(attempt)],
+                               cwd=folder, check=True, timeout=40)
+            else:
+                release_clients(port, attempt)
+        finally:
+            if process.poll() is None:
+                try:
+                    console("stop")
+                    process.wait(timeout=30)
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                        process.wait()
+            process.stdin.close()
+        contents = log.read_text(errors="replace")
+        if process.returncode or any(s in contents for s in ("NoClassDefFoundError", "NoSuchFieldError",
+                                                            "NoSuchMethodError", "MixinApplyError", "Exception in thread")):
+            raise AssertionError(f"Server error, see {log}")
+    print(f"PASS {loader} {target} including restart", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("java")
+    parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--target", help="Only run platforms whose name or Minecraft version contains this string")
+    parser.add_argument("--eula", type=Path, help="Path to an existing accepted eula.txt for 1.7.10")
+    parser.add_argument("--mod", type=Path, action="append", default=[], help="Extra local mod JAR for a single target")
+    parser.add_argument("--library", type=Path, action="append", default=[], help="Extra server classpath JAR for a single target")
+    options = parser.parse_args()
+    selected = [row for row in MATRIX if not options.target or options.target in "-".join(row)]
+    if not selected:
+        parser.error("No matching server")
+    if (options.mod or options.library) and len(selected) != 1:
+        parser.error("Choose a single --target for optional mods")
+    if any(game == "1.7.10" for _, _, game in selected):
+        if not options.eula or not options.eula.is_file() or "eula=true" not in options.eula.read_text().splitlines():
+            parser.error("1.7.10 requires --eula /path/to/accepted/eula.txt")
+    for case in selected:
+        check(options, *case)

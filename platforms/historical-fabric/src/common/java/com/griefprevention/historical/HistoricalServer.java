@@ -1,0 +1,282 @@
+package com.griefprevention.historical;
+
+import com.griefprevention.legacy.LegacyClaims;
+import com.griefprevention.protection.BlockPoint;
+import net.minecraft.block.DispenserBlock;
+import net.minecraft.block.FireBlock;
+import net.minecraft.block.FlowingLiquidBlock;
+import net.minecraft.block.PistonBaseBlock;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.living.player.PlayerEntity;
+import net.minecraft.item.BedItem;
+import net.minecraft.item.BucketItem;
+import net.minecraft.item.DoorItem;
+import net.minecraft.item.ItemStack;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.PlayerManager;
+import net.minecraft.server.ServerPlayerInteractionManager;
+import net.minecraft.server.entity.living.player.ServerPlayerEntity;
+import net.minecraft.server.network.handler.ServerPlayNetworkHandler;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
+import net.minecraft.world.explosion.Explosion;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/** Dedicated servers only. The server thread owns all sessions and all claim mutations. */
+public final class HistoricalServer
+{
+    private static LegacyClaims claims;
+    private static boolean authenticated;
+    private static final Map<PlayerEntity, UUID> connected = new IdentityHashMap<>();
+    private static final Map<UUID, BlockPoint> lastActive = new HashMap<>();
+    private static final Map<UUID, Preview> previews = new HashMap<>();
+    private static int ticks;
+
+    private HistoricalServer() {}
+
+    public static void start(MinecraftServer server) throws IOException
+    {
+        // Resolve every target before admitting players. Otherwise a wrong mapping variant
+        // can appear to work until the first packet, fire tick, or explosion loads its mixin.
+        Class<?>[] targets = {PlayerManager.class, ServerPlayerInteractionManager.class,
+                ServerPlayerEntity.class, ServerPlayNetworkHandler.class, PistonBaseBlock.class,
+                FireBlock.class, FlowingLiquidBlock.class, Explosion.class, BucketItem.class, DispenserBlock.class};
+        Path folder = Paths.get("config", "GriefPrevention3D");
+        authenticated = Game.authenticated(server);
+        LegacyClaims.checkIdentityMode(folder, authenticated);
+        claims = new LegacyClaims(folder, 0, Game.MAX_Y);
+        System.out.println("[GP3D] Historical server ready (" + (targets.length + Game.TARGETS.length) + " targets, max Y " + Game.MAX_Y + ")");
+    }
+
+    public static String world(World world)
+    {
+        return LegacyClaims.dimensionKey(world.dimension.id);
+    }
+
+    public static void join(ServerPlayerEntity player)
+    {
+        if (player == null || player.getClass() != ServerPlayerEntity.class || player.networkHandler == null) return;
+        UUID id;
+        try
+        {
+            id = authenticated ? Game.profile(player) : LegacyClaims.nameId(Game.name(player));
+        }
+        catch (IllegalArgumentException invalidName)
+        {
+            player.networkHandler.disconnect("GP3D requires a valid player name");
+            return;
+        }
+        if (id == null || (authenticated && (id.version() != 4 || id.variant() != 2)))
+        {
+            player.networkHandler.disconnect("GP3D requires a verified player profile");
+            return;
+        }
+        // A respawn replaces the player object without opening a new connection.
+        connected.values().removeIf(id::equals);
+        connected.put(player, id);
+        claims.join(id, Game.name(player));
+    }
+
+    public static void quit(ServerPlayerEntity player)
+    {
+        UUID id = connected.remove(player);
+        if (id == null) return;
+        lastActive.remove(id);
+        previews.remove(id);
+        claims.quit(id);
+    }
+
+    public static void tick(PlayerManager manager)
+    {
+        ++ticks;
+        if (ticks % 20 != 0) return;
+        for (Object entry : manager.players)
+        {
+            ServerPlayerEntity player = (ServerPlayerEntity) entry;
+            UUID id = connected.get(player);
+            if (id == null) continue;
+            if (ticks % 1200 == 0)
+            {
+                BlockPoint here = new BlockPoint(floor(player.x), floor(player.y), floor(player.z));
+                if (!here.equals(lastActive.put(id, here))) claims.accrue(id);
+            }
+            Preview preview = previews.get(id);
+            if (preview != null && (ticks - preview.start >= 200 || preview.world != player.world))
+            {
+                previews.remove(id).restore(player);
+            }
+        }
+    }
+
+    public static boolean command(ServerPlayerEntity player, String message)
+    {
+        String[] parts = message.trim().split("\\s+");
+        if (!"/gp3d".equalsIgnoreCase(parts[0])) return false;
+        execute(player, floor(player.x), floor(player.y), floor(player.z),
+                java.util.Arrays.copyOfRange(parts, 1, parts.length));
+        return true;
+    }
+
+    private static void execute(ServerPlayerEntity player, int x, int y, int z, String[] args)
+    {
+        UUID id = connected.get(player);
+        if (id == null) return;
+        Preview previous = previews.remove(id);
+        if (previous != null) previous.restore(player);
+        Preview preview = new Preview(player.world);
+        claims.command(id, Game.admin(player), world(player.world), x, y, z, args,
+                message -> Game.message(player, message), point -> preview.show(player, point));
+        if (!preview.points.isEmpty()) previews.put(id, preview);
+    }
+
+    private static int floor(double d)
+    {
+        return (int) Math.floor(d);
+    }
+
+    // A non-network player (including mod-created players) never inherits an owner's name.
+    private static UUID actor(PlayerEntity player)
+    {
+        return connected.get(player);
+    }
+
+    public static boolean claimed(World level, int x, int y, int z)
+    {
+        return claims.claimed(world(level), x, y, z);
+    }
+
+    public static boolean canFlow(World level, int x, int y, int z, int tx, int ty, int tz)
+    {
+        return claims.canFlow(world(level), x, y, z, tx, ty, tz);
+    }
+
+    public static boolean mayMine(PlayerEntity player, int x, int y, int z)
+    {
+        if (claims.canBuild(actor(player), world(player.world), x, y, z)) return true;
+        if (player instanceof ServerPlayerEntity && player.world.isChunkLoaded(x, y, z))
+            Game.update((ServerPlayerEntity) player, new BlockPoint(x, y, z), false);
+        return false;
+    }
+
+    private static final int[] BED_FACE = {3, 4, 2, 5};
+    private static final int[] DX = {0, 0, 0, 0, -1, 1};
+    private static final int[] DY = {-1, 1, 0, 0, 0, 0};
+    private static final int[] DZ = {0, 0, -1, 1, 0, 0};
+
+    public static boolean mayBuild(PlayerEntity player, World level, int x, int y, int z, int face)
+    {
+        if (face < 0 || face >= DX.length) return false;
+        String world = world(level);
+        UUID id = actor(player);
+        return claims.canBuild(id, world, x, y, z)
+                && claims.canBuild(id, world, x + DX[face], y + DY[face], z + DZ[face]);
+    }
+
+    public static boolean mayUse(PlayerEntity player, World level, ItemStack item, int x, int y, int z, int face)
+    {
+        UUID id = actor(player);
+        if (item != null && Game.stick(item) && id != null)
+        {
+            execute((ServerPlayerEntity) player, x, y, z, new String[]{"show"});
+            return false;
+        }
+        // Use the weaker trust levels only when no held item can fall through to placement.
+        if (!safeChest(level, x, y, z)) return false;
+        if (item == null && Game.container(level, x, y, z))
+            return claims.canUse(id, world(level), x, y, z);
+        if (item == null && Game.access(level, x, y, z))
+            return claims.canAccess(id, world(level), x, y, z);
+        if (!mayBuild(player, level, x, y, z, face)) return false;
+        if (item == null) return true;
+        if (item.getItem() instanceof DoorItem) return claims.canBuild(id, world(level), x, y + 2, z);
+        if (item.getItem() instanceof BedItem)
+        {
+            int direction = floor(player.yaw * 4.0 / 360.0 + 0.5) & 3;
+            int bedFace = BED_FACE[direction];
+            return claims.canBuild(id, world(level), x + DX[bedFace], y + 1, z + DZ[bedFace]);
+        }
+        return true;
+    }
+
+    // A double chest can be opened or drained from either half. Don't cross claim boundaries.
+    private static boolean safeChest(World level, int x, int y, int z)
+    {
+        return claims.safeChest(world(level), x, y, z, (tx, ty, tz) -> Game.chest(level, tx, ty, tz));
+    }
+
+    public static boolean transfer(World level, int x, int y, int z, int face)
+    {
+        if (face < 0 || face >= DX.length) return false;
+        int tx = x + DX[face], ty = y + DY[face], tz = z + DZ[face];
+        return claims.canCross(world(level), x, y, z, tx, ty, tz) && safeChest(level, tx, ty, tz);
+    }
+
+    public static boolean mayInteract(ServerPlayerEntity player, Entity target)
+    {
+        if (target == null) return true;
+        if (target instanceof PlayerEntity) return pvp(player) && pvp(target);
+        return claims.canBuild(actor(player), world(target.world), floor(target.x), floor(target.y), floor(target.z));
+    }
+
+    public static boolean pvp(Entity target)
+    {
+        return claims.canPvp(world(target.world), floor(target.x), floor(target.y), floor(target.z));
+    }
+
+    public static boolean piston(World level, int x, int y, int z, int action, int face)
+    {
+        return claims.piston(world(level), x, y, z, action == 0, face, level::isAir);
+    }
+
+    public static boolean exposedToExplosion(Entity entity)
+    {
+        return claims.canExplode(world(entity.world), floor(entity.x), floor(entity.y), floor(entity.z));
+    }
+
+    public static void filter(Explosion explosion, World world)
+    {
+        String key = world(world);
+        Iterator<?> positions = explosion.damagedBlocks.iterator();
+        while (positions.hasNext())
+        {
+            BlockPos pos = (BlockPos) positions.next();
+            if (!claims.canExplode(key, pos.x, pos.y, pos.z)) positions.remove();
+        }
+    }
+
+    private static final class Preview
+    {
+        final World world;
+        final int start = ticks;
+        final Set<BlockPoint> points = new HashSet<>();
+
+        Preview(World world)
+        {
+            this.world = world;
+        }
+
+        void show(ServerPlayerEntity player, BlockPoint point)
+        {
+            if (point.y() >= 0 && point.y() <= Game.MAX_Y && points.size() < 512
+                    && world.isChunkLoaded(point.x(), point.y(), point.z()) && points.add(point))
+                Game.update(player, point, true);
+        }
+
+        void restore(ServerPlayerEntity player)
+        {
+            if (world != player.world) return;
+            for (BlockPoint point : points)
+                if (world.isChunkLoaded(point.x(), point.y(), point.z())) Game.update(player, point, false);
+        }
+    }
+}

@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.griefprevention.historical.mixin",
+  "compatibilityLevel": "JAVA_8",
+  "server": [
+    "ServerMixin", "PlayersMixin", "CommandMixin", "MiningMixin", "UseMixin",
+    "EntityMixin", "DamageMixin", "PistonMixin", "FireMixin", "LiquidMixin",
+    "DispenserMixin", "ExplosionMixin", "BucketMixin"${extraMixin}
+  ],
+  "injectors": { "defaultRequire": 1 }
+}

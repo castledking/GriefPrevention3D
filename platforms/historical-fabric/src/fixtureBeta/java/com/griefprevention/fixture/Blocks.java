@@ -1,0 +1,54 @@
+package com.griefprevention.fixture;
+
+import net.minecraft.block.Block;
+import net.minecraft.entity.vehicle.BoatEntity;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.network.packet.PlayerInteractEntityPacket;
+import net.minecraft.server.ServerPlayerInteractionManager;
+import net.minecraft.server.entity.living.player.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.world.World;
+
+final class Blocks
+{
+    static void hopper(World world) { /* No hoppers in Beta. */ }
+
+    static ServerPlayerEntity syntheticOwner(World world)
+    {
+        ServerPlayerEntity owner = (ServerPlayerEntity) world.getPlayer("ClaimOwner");
+        ServerWorld level = (ServerWorld) world;
+        return new ServerPlayerEntity(owner.server, level, owner.name, new ServerPlayerInteractionManager(level));
+    }
+
+    static boolean attack(ServerPlayerEntity player, BoatEntity boat)
+    {
+        PlayerInteractEntityPacket packet = new PlayerInteractEntityPacket();
+        packet.playerId = player.networkId;
+        packet.targetId = boat.networkId;
+        packet.action = 1;
+        player.networkHandler.handleInteractEntity(packet);
+        return damaged(boat);
+    }
+
+    static boolean damaged(BoatEntity boat)
+    {
+        return boat.damage > 0;
+    }
+
+    static boolean hit(ServerPlayerEntity attacker, ServerPlayerEntity target)
+    {
+        return target.takeDamage(attacker, 1);
+    }
+
+    static void place(ServerPlayerEntity player)
+    {
+        player.interactionManager.useBlock(player, player.world, new ItemStack(byId(1)), 10, 103, 108, 1);
+    }
+
+    static ItemStack stick() { return new ItemStack(Item.STICK); }
+    static Block byId(int id) { return Block.BY_ID[id]; }
+    static int get(World w, int x, int y, int z) { return w.getBlock(x, y, z); }
+    static void put(World w, int x, int y, int z, int id, int data) { w.setBlockWithMetadata(x, y, z, id, data); }
+    static void reply(ServerPlayerEntity p, String message) { p.networkHandler.sendMessage(message); }
+}

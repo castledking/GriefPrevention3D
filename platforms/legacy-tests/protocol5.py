@@ -1,0 +1,178 @@
+"""Small, offline Minecraft 1.7.10 client for local dedicated-server integration tests.
+
+This client speaks vanilla protocol 5. It deliberately cannot authenticate, negotiate
+a modpack or connect anywhere except the loopback interface. Actions are asynchronous.
+"""
+
+import io
+import json
+import socket
+import struct
+import threading
+import time
+
+
+def _varint(n):
+    result = bytearray()
+    while n >= 128:
+        result.append(n & 127 | 128)
+        n >>= 7
+    result.append(n)
+    return bytes(result)
+
+
+def _utf(text):
+    encoded = text.encode()
+    return _varint(len(encoded)) + encoded
+
+
+def _read_varint(stream):
+    result = 0
+    for shift in range(0, 35, 7):
+        value = stream.read(1)
+        if not value:
+            raise EOFError("Server closed connection")
+        result |= (value[0] & 127) << shift
+        if value[0] < 128:
+            return result
+    raise ValueError("Malformed VarInt")
+
+
+def _text(component):
+    if isinstance(component, dict):
+        return (component.get("text", component.get("translate", ""))
+                + "".join(map(_text, component.get("with", [])))
+                + "".join(map(_text, component.get("extra", []))))
+    if isinstance(component, list):
+        return "".join(map(_text, component))
+    return str(component)
+
+
+class Client:
+    handshake_delay = 0
+
+    def __init__(self, name, port, timeout=15):
+        self.name = name
+        self.loc = None
+        self.chats = []
+        self.blocks = []
+        self.opened = []
+        self.error = None
+        self._lock = threading.Lock()
+        self._socket = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+        self._socket.settimeout(None)
+        self._reader = threading.Thread(target=self._read, daemon=True)
+        self._reader.start()
+        try:
+            self.send(0, b"\x05" + _utf("localhost") + struct.pack(">HB", port, 2))
+            if self.handshake_delay:
+                time.sleep(self.handshake_delay)
+            self.send(0, _utf(name))
+            self.wait(lambda: self.loc is not None, "initial position", timeout)
+        except BaseException:
+            self.close()
+            raise
+
+    def send(self, packet_id, body):
+        packet = _varint(packet_id) + body
+        with self._lock:
+            self._socket.sendall(_varint(len(packet)) + packet)
+
+    def _read(self):
+        try:
+            with self._socket.makefile("rb") as stream:
+                play = False
+                while True:
+                    size = _read_varint(stream)
+                    if not 0 < size <= 0x1fffff:
+                        raise ValueError(f"Invalid frame length {size}")
+                    packet = stream.read(size)
+                    if len(packet) != size:
+                        raise EOFError("Incomplete frame")
+                    kind, body = packet[0], packet[1:]
+                    if not play:
+                        if kind != 2:
+                            raise RuntimeError(f"Login failed, packet {kind}: {body!r}")
+                        play = True
+                    elif kind == 0:
+                        self.send(0, body)  # KeepAlive
+                    elif kind == 2:
+                        data = io.BytesIO(body)
+                        self.chats.append(_text(json.loads(data.read(_read_varint(data)))))
+                    elif kind == 8:
+                        x, stance, z, yaw, pitch, _ = struct.unpack(">dddff?", body)
+                        feet = stance - 1.62
+                        self.send(6, struct.pack(">ddddff?", x, feet, stance, z, yaw, pitch, True))
+                        self.loc = (x, feet, z)
+                    elif kind == 0x23:
+                        self.blocks.append((struct.unpack(">iBi", body[:9]), body[9:]))
+                    elif kind == 0x2d:
+                        self.opened.append(body)
+                    elif kind == 0x3f:
+                        self._plugin_message(body)
+                    elif kind == 0x40:
+                        raise EOFError(f"Disconnected: {body!r}")
+        except Exception as error:
+            self.error = error
+
+    def _plugin_message(self, body):
+        pass
+
+    def wait(self, predicate, description, timeout=5):
+        deadline = time.monotonic() + timeout
+        while not predicate():
+            if self.error:
+                raise self.error
+            if time.monotonic() > deadline:
+                raise AssertionError(f"{self.name} expected {description}, last messages: {self.chats[-6:]}")
+            time.sleep(0.025)
+
+    def wait_chat(self, snippet, since=0, timeout=5):
+        self.wait(lambda: any(snippet in line for line in self.chats[since:]), repr(snippet), timeout)
+
+    def chat(self, text):
+        self.send(1, _utf(text))
+
+    def click(self, x, y, z, item=-1):
+        stack = struct.pack(">h", item)
+        if item >= 0:
+            stack += struct.pack(">Bhh", 1, 0, -1)
+        self.send(8, struct.pack(">iBiB", x, y, z, 1) + stack + b"\x08\x0f\x08")
+
+    def dig(self, x, y, z, status=0):
+        self.send(7, struct.pack(">BiBiB", status, x, y, z, 1))
+
+    def close(self):
+        try:
+            self._socket.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        self._socket.close()
+        self._reader.join(timeout=2)
+
+
+class FmlClient(Client):
+    """Forge 10.13 handshake, no extra client mods. Does not install a modpack or render content."""
+
+    # Let historical FML pipelines switch to the login handler before the next packet arrives.
+    handshake_delay = 0.1
+
+    def _custom_payload(self, channel, data):
+        self.send(0x17, _utf(channel) + struct.pack(">H", len(data)) + data)
+
+    def _plugin_message(self, body):
+        packet = io.BytesIO(body)
+        if packet.read(_read_varint(packet)) != b"FML|HS":
+            return
+        length = int.from_bytes(packet.read(2), "big")
+        if length & 0x8000:
+            length = (length & 0x7fff) | (packet.read(1)[0] << 15)
+        data = packet.read(length)
+        if data[0] == 0:  # ServerHello
+            self._custom_payload("REGISTER", b"FML|HS\0FML")
+            self._custom_payload("FML|HS", b"\x01\x02")
+            self._custom_payload("FML|HS", b"\x02\x00")
+        elif data[0] in (2, 3):  # Server mod list, then registry IDs
+            self._custom_payload("FML|HS", bytes([255, data[0]]))
+        elif data[0] == 255 and data[1] in (2, 3):
+            self._custom_payload("FML|HS", bytes([255, data[1] + 2]))
