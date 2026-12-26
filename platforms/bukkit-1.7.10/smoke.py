@@ -1,0 +1,175 @@
+"""Disposable 1.7.10 CraftBukkit/Spigot server test. See README.md for inputs and scope."""
+
+from pathlib import Path
+import queue
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "legacy-tests"))
+from protocol5 import Client, FmlClient
+
+
+def exercise(owner, guest, console, restart, machine):
+    def probe(phase):
+        console("gp3dprobe " + phase, "GP3D_PROBE_OK " + phase)
+
+    def command(text, response):
+        start = len(owner.chats)
+        owner.chat(text)
+        owner.wait_chat(response, since=start)
+
+    def chest():
+        windows = len(guest.opened)
+        guest.click(8, 4, 9)
+        guest.wait(lambda: len(guest.opened) > windows, "trusted chest open")
+        guest.send(0x0d, guest.opened[-1][:1])  # Close Window
+
+    probe("setup")
+    owner.wait(lambda: owner.loc[0] == 8.5, "owner teleport")
+    guest.wait(lambda: guest.loc[0] == 9.5, "guest teleport")
+    if restart:
+        probe("restart")
+        chest()
+        command("/untrust GuestTester", "Revoked")
+        guest.click(8, 4, 9)
+        guest.wait_chat("permission to use")
+        command("/abandonclaim", "Claim abandoned")
+        probe("deleted")
+        return
+
+    command("/claim create 5", "Claim created")
+    owner.wait(lambda: ((3, 3, 3), b"\x59\x00") in owner.blocks, "glowstone corner packet")
+    owner.wait(lambda: ((4, 3, 3), b"\x29\x00") in owner.blocks, "gold border packet")
+    if ((3, 3, 3), b"\x59\x00") in guest.blocks:
+        raise AssertionError("Visualization leaked to another player")
+    guest.click(8, 4, 9)
+    guest.wait_chat("permission to use")
+    if guest.opened:
+        raise AssertionError("Untrusted player opened a container")
+    probe("untrusted")
+    if isinstance(guest, FmlClient):
+        probe("hybrid")
+        if machine:
+            probe("machine")
+            result = console(None, "GP3D_MACHINE_RESULT")
+            probe("readback")
+            expected = "protectedWrite=false controlWrite=true protectedRead=-1 controlRead=1"
+            if expected not in result:
+                raise AssertionError("Hybrid machine isolation failed: " + result)
+    command("/trust GuestTester", "Granted")
+    chest()
+    probe("trusted")
+    command("/extendclaim 2", "Claim resized")
+    probe("geometry")
+
+
+def run(java, root, port, restart):
+    lines = queue.Queue()
+    errors = []
+
+    def read():
+        for line in process.stdout:
+            print(line.rstrip(), flush=True)
+            if any(marker in line for marker in (" ERROR]", "SEVERE]", "NoSuchMethodError", "AssertionError",
+                                                  "NoClassDefFoundError", "NMS packet failed", "generated an exception")):
+                errors.append(line)
+            lines.put(line)
+        lines.put(None)
+
+    def console(command, marker=None):
+        if command:
+            process.stdin.write(command + "\n")
+            process.stdin.flush()
+        if marker:
+            deadline = time.monotonic() + 90
+            while True:
+                try:
+                    line = lines.get(timeout=max(0, deadline - time.monotonic()))
+                except queue.Empty as error:
+                    raise AssertionError(f"Timed out waiting for {marker}") from error
+                if line is None or errors:
+                    raise AssertionError(f"Server failed waiting for {marker}: {errors}")
+                if marker in line:
+                    return line
+
+    process = subprocess.Popen([java, "-Xmx768m", "-Dlog4j2.formatMsgNoLookups=true",
+                                "-jar", "server.jar", "--nojline", "nogui"], cwd=root,
+                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               text=True, errors="replace", bufsize=1)
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    clients = []
+    try:
+        console(None, "Done (")
+        client = FmlClient if (root / "libraries").exists() else Client
+        if client is FmlClient:
+            # Hybrids log Done before Forge has finished initializing its connection handler.
+            time.sleep(1)
+        for name in ("ClaimOwner", "GuestTester"):
+            clients.append(client(name, port))
+        exercise(*clients, console, restart, (root / "mods/machine.jar").is_file())
+    finally:
+        for client in clients:
+            client.close()
+        if process.poll() is None:
+            console("stop")
+        try:
+            process.wait(timeout=25)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+            raise
+        reader.join(timeout=2)
+    if process.returncode or errors:
+        raise AssertionError(f"Server exited {process.returncode} with errors: {errors}")
+
+
+def main(java, server, plugin, probe, eula, libraries=None, machine=None, bridge=None):
+    if "eula=true" not in Path(eula).read_text().splitlines():
+        raise ValueError("Pass an existing, accepted Minecraft server eula.txt")
+    with tempfile.TemporaryDirectory(prefix="gp3d-bukkit-1710-") as work:
+        root = Path(work)
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        (root / "server.properties").write_text(
+            f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\n"
+            "level-type=FLAT\nlevel-seed=1234567\ngenerate-structures=false\n"
+            "view-distance=3\nspawn-protection=0\nallow-nether=false\nspawn-monsters=false\n")
+        for name in ("ops.json", "banned-ips.json", "banned-players.json", "whitelist.json"):
+            (root / name).write_text("[]")
+        (root / "bukkit.yml").write_text("settings:\n  allow-end: false\n  connection-throttle: 0\n")
+        data = root / "plugins/GriefPreventionData"
+        data.mkdir(parents=True)
+        (data / "config.yml").write_text("GriefPrevention:\n  Claims:\n    InitialBlocks: 5000\n"
+                                         "    AllowShapedClaims: true\n    AllowShapedSubClaims: true\n"
+                                         "    AllowNestedSubClaims: true\n"
+                                         "  PvP:\n    ProtectFreshSpawns: false\n"
+                                         "    RulesEnabledInWorld:\n      world: true\n"
+                                         "    ProtectPlayersInLandClaims:\n      PlayerOwnedClaims: true\n")
+        (root / "plugins/bStats").mkdir()
+        (root / "plugins/bStats/config.yml").write_text("enabled: false\n")
+        if libraries:
+            shutil.copytree(libraries, root / "libraries")
+        if machine:
+            (root / "mods").mkdir()
+            shutil.copyfile(machine, root / "mods/machine.jar")
+        if bridge:
+            shutil.copyfile(bridge, root / "mods/bridge.jar")
+        shutil.copyfile(server, root / "server.jar")
+        shutil.copyfile(eula, root / "eula.txt")
+        shutil.copyfile(plugin, root / "plugins/GriefPrevention3D.jar")
+        shutil.copyfile(probe, root / "plugins/LegacyProtectionProbe.jar")
+        run(java, root, port, False)
+        run(java, root, port, True)
+        print("GP3D 1.7.10 client, event and restart checks passed")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

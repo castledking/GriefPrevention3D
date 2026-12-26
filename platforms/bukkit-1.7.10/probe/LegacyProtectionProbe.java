@@ -1,0 +1,281 @@
+package com.griefprevention.tests;
+
+import com.griefprevention.geometry.OrthogonalPoint2i;
+import com.griefprevention.geometry.OrthogonalPolygon;
+import me.ryanhamshire.GriefPrevention.Claim;
+import me.ryanhamshire.GriefPrevention.DataStore;
+import me.ryanhamshire.GriefPrevention.GriefPrevention;
+import me.ryanhamshire.GriefPrevention.PistonMode;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.Chest;
+import org.bukkit.block.Hopper;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.ConsoleCommandSender;
+import org.bukkit.entity.Cow;
+import org.bukkit.entity.Player;
+import org.bukkit.event.Cancellable;
+import org.bukkit.event.Event;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockFromToEvent;
+import org.bukkit.event.block.BlockPistonExtendEvent;
+import org.bukkit.event.block.BlockPistonRetractEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.BlockSpreadEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.inventory.InventoryMoveItemEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+
+/** Test-only plugin, never part of a distributable. Commands assume a fresh disposable world. */
+public final class LegacyProtectionProbe extends JavaPlugin {
+    private GriefPrevention gp;
+    private Player owner;
+    private Player guest;
+    private World world;
+
+    private static void check(boolean ok, String operation) {
+        if (!ok) throw new AssertionError(operation);
+    }
+
+    private static <T extends Event & Cancellable> void expect(T event, boolean cancelled) {
+        Bukkit.getPluginManager().callEvent(event);
+        check(event.isCancelled() == cancelled, event.getEventName() + " expected cancelled=" + cancelled);
+    }
+
+    private Claim at(int x, int y, int z) {
+        return gp.dataStore.getClaimAt(new Location(world, x, y, z), false, null);
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (!(sender instanceof ConsoleCommandSender) || args.length != 1) return false;
+        gp = GriefPrevention.instance;
+        owner = Bukkit.getPlayerExact("ClaimOwner");
+        guest = Bukkit.getPlayerExact("GuestTester");
+        world = owner.getWorld();
+        check(!owner.isOp() && !guest.isOp(), "non-operator players required");
+        switch (args[0]) {
+            case "setup":
+                owner.teleport(new Location(world, 8.5, 4, 8.5, 0, 0));
+                guest.teleport(new Location(world, 9.5, 4, 8.5));
+                owner.setItemInHand(new ItemStack(Material.GOLD_SPADE));
+                world.getBlockAt(8, 4, 9).setType(Material.CHEST);
+                break;
+            case "untrusted":
+                check(at(8, 4, 8).getArea() == 121, "11 by 11 claim");
+                interactions(true);
+                mechanics();
+                break;
+            case "trusted":
+                interactions(false);
+                break;
+            case "hybrid":
+                try {
+                    hybrid();
+                } catch (ReflectiveOperationException error) {
+                    throw new AssertionError("Forge probe failed", error);
+                }
+                break;
+            case "machine":
+                try {
+                    machine();
+                } catch (ReflectiveOperationException error) {
+                    throw new AssertionError("Machine setup failed", error);
+                }
+                break;
+            case "readback":
+                check(world.getBlockAt(1, 4, 10).getType() == Material.GOLD_BLOCK, "wilderness control write");
+                getLogger().info("GP3D_MACHINE_READBACK protected=" + world.getBlockAt(3, 4, 10).getType());
+                break;
+            case "geometry":
+                check(at(8, 4, 8).getArea() == 143, "extended claim");
+                createGeometry();
+                geometry();
+                break;
+            case "restart":
+                check(at(8, 4, 8).getArea() == 143, "persisted resize");
+                interactions(false);
+                geometry();
+                break;
+            case "deleted":
+                check(at(8, 4, 8) == null, "claim deletion");
+                break;
+            default:
+                throw new IllegalArgumentException(args[0]);
+        }
+        getLogger().info("GP3D_PROBE_OK " + args[0]);
+        return true;
+    }
+
+    private void machine() throws ReflectiveOperationException {
+        check(at(2, 4, 10) == null, "machine must be outside claim");
+        Claim claim = at(8, 4, 8);
+        for (int x : new int[]{1, 3}) {
+            Claim expected = x == 3 ? claim : null;
+            check(at(x, 4, 10) == expected && at(x, 4, 12) == expected, "machine target claim");
+            world.getBlockAt(x, 4, 10).setType(Material.STONE);
+            Block chest = world.getBlockAt(x, 4, 12);
+            chest.setType(Material.CHEST);
+            ((Chest) chest.getState()).getBlockInventory().setItem(0, new ItemStack(Material.DIAMOND, x));
+        }
+        Object handle = world.getClass().getMethod("getHandle").invoke(world);
+        ClassLoader loader = handle.getClass().getClassLoader();
+        loader.loadClass("com.griefprevention.fixture.CrucibleMachine")
+                .getMethod("install", loader.loadClass("net.minecraft.world.World")).invoke(null, handle);
+    }
+
+    // Exercise the actual Forge -> Bukkit bridge on hybrids without linking a Forge jar into
+    // this plugin. An event posted by a FakePlayer does not simulate a machine writing directly.
+    private void hybrid() throws ReflectiveOperationException {
+        Object handle = world.getClass().getMethod("getHandle").invoke(world);
+        ClassLoader loader = handle.getClass().getClassLoader();
+        Class<?> snapshots = loader.loadClass("net.minecraftforge.common.util.BlockSnapshot");
+        Class<?> breaks = loader.loadClass("net.minecraftforge.event.world.BlockEvent$BreakEvent");
+        Class<?> places = loader.loadClass("net.minecraftforge.event.world.BlockEvent$PlaceEvent");
+        Class<?> worlds = snapshots.getMethod("getWorld").getReturnType();
+        Class<?> blocks = snapshots.getMethod("getCurrentBlock").getReturnType();
+        Class<?> players = breaks.getMethod("getPlayer").getReturnType();
+        Class<?> worldServer = loader.loadClass("net.minecraft.world.WorldServer");
+        Object fake = loader.loadClass("net.minecraftforge.common.util.FakePlayerFactory")
+                .getMethod("getMinecraft", worldServer).invoke(null, handle);
+        Object bus = loader.loadClass("net.minecraftforge.common.MinecraftForge").getField("EVENT_BUS").get(null);
+        java.lang.reflect.Method post = bus.getClass().getMethod("post", loader.loadClass("cpw.mods.fml.common.eventhandler.Event"));
+        for (int x : new int[]{1, 6}) {
+            boolean claimed = x == 6;
+            Block block = world.getBlockAt(x, 4, 6);
+            block.setType(Material.STONE);
+            Object snapshot = snapshots.getMethod("getBlockSnapshot", worlds, int.class, int.class, int.class)
+                    .invoke(null, handle, x, 4, 6);
+            Object stone = snapshots.getMethod("getCurrentBlock").invoke(snapshot);
+            Object destroy = breaks.getConstructor(int.class, int.class, int.class, worlds, blocks, int.class, players)
+                    .newInstance(x, 4, 6, handle, stone, 0, fake);
+            check(post.invoke(bus, destroy).equals(claimed), "Forge FakePlayer break cancelled=" + claimed);
+            Object place = places.getConstructor(snapshots, blocks, players).newInstance(snapshot, stone, fake);
+            check(post.invoke(bus, place).equals(claimed), "Forge FakePlayer place cancelled=" + claimed);
+            block.setType(Material.AIR);
+        }
+    }
+
+    private void interactions(boolean denied) {
+        Block block = world.getBlockAt(6, 4, 6);
+        BlockState before = block.getState();
+        block.setType(Material.STONE);
+        expect(new BlockPlaceEvent(block, before, block.getRelative(BlockFace.DOWN),
+                new ItemStack(Material.STONE), guest, true), denied);
+        expect(new BlockBreakEvent(block, guest), denied);
+        block.setType(Material.AIR);
+        Cow cow = world.spawn(new Location(world, 7, 4, 7), Cow.class);
+        try {
+            expect(new EntityDamageByEntityEvent(guest, cow, EntityDamageEvent.DamageCause.ENTITY_ATTACK, 1.0), denied);
+        } finally {
+            cow.remove();
+        }
+    }
+
+    private void mechanics() {
+        expect(new EntityDamageByEntityEvent(guest, owner, EntityDamageEvent.DamageCause.ENTITY_ATTACK, 1.0), true);
+        Block outside = world.getBlockAt(2, 4, 7);
+        Block inside = world.getBlockAt(3, 4, 7);
+        Block piston = world.getBlockAt(1, 4, 7);
+        outside.setType(Material.STONE);
+        inside.setType(Material.STONE);
+        EntityExplodeEvent explosion = new EntityExplodeEvent(null, outside.getLocation(),
+                new ArrayList<>(Arrays.asList(outside, inside)), 1.0f);
+        Bukkit.getPluginManager().callEvent(explosion);
+        check(explosion.blockList().equals(Arrays.asList(outside)), "explosion filtering");
+
+        // Use EVERYWHERE_SIMPLE so a wilderness piston isn't denied just for being in wilderness.
+        gp.config_pistonMovement = PistonMode.EVERYWHERE_SIMPLE;
+        piston.setType(Material.PISTON_STICKY_BASE);
+        expect(new BlockPistonExtendEvent(piston, 1, BlockFace.EAST), true);
+        outside.setType(Material.AIR);
+        expect(new BlockPistonRetractEvent(piston, BlockFace.EAST), true);
+        expect(new BlockPistonRetractEvent(piston, BlockFace.WEST), false);
+        expect(new BlockFromToEvent(outside, BlockFace.EAST), true);
+        expect(new BlockFromToEvent(outside, BlockFace.WEST), false);
+
+        gp.config_fireSpreads = true;
+        gp.config_fireDestroys = true;
+        BlockState fire = inside.getState();
+        fire.setType(Material.FIRE);
+        expect(new BlockSpreadEvent(inside, outside, fire), true);
+        expect(new BlockBurnEvent(inside), true);
+        expect(new BlockBurnEvent(piston), false);
+
+        // Legacy chests automatically join. An old half cannot be switched to SINGLE.
+        inside.setType(Material.CHEST);
+        BlockState replaced = outside.getState();
+        outside.setType(Material.CHEST);
+        expect(new BlockPlaceEvent(outside, replaced, outside.getRelative(BlockFace.DOWN),
+                new ItemStack(Material.CHEST), guest, true), true);
+        // Simulate a resize leaving a pre-existing double chest across the new boundary.
+        expect(new PlayerInteractEvent(guest, Action.RIGHT_CLICK_BLOCK, null, outside, BlockFace.UP), true);
+        gp.config_claims_hoppersRequireBuildTrust = true;
+        Block below = outside.getRelative(BlockFace.DOWN);
+        below.setType(Material.HOPPER);
+        Inventory hopper = ((Hopper) below.getState()).getInventory();
+        Inventory doubleChest = ((Chest) outside.getState()).getInventory();
+        check(doubleChest.getSize() == 54, "double chest setup");
+        expect(new InventoryMoveItemEvent(doubleChest, new ItemStack(Material.STONE), hopper, false), true);
+        expect(new InventoryMoveItemEvent(hopper, new ItemStack(Material.STONE), doubleChest, true), true);
+        inside.setType(Material.AIR);
+        Inventory singleChest = ((Chest) outside.getState()).getInventory();
+        expect(new InventoryMoveItemEvent(singleChest, new ItemStack(Material.STONE), hopper, false), false);
+        below.setType(Material.GRASS);
+        outside.setType(Material.AIR);
+    }
+
+    private void createGeometry() {
+        DataStore store = gp.dataStore;
+        Claim parent = store.createClaim(world, 20, 34, 0, 255, 4, 18,
+                owner.getUniqueId(), null, null, owner).claim;
+        check(parent != null, "parent claim");
+        check(store.createClaim(world, 21, 26, 6, 10, 5, 10, owner.getUniqueId(),
+                parent, null, owner, true).succeeded, "3D subdivision");
+        OrthogonalPolygon subShape = OrthogonalPolygon.fromClosedPath(Arrays.asList(
+                new OrthogonalPoint2i(27, 11), new OrthogonalPoint2i(33, 11),
+                new OrthogonalPoint2i(33, 13), new OrthogonalPoint2i(29, 13),
+                new OrthogonalPoint2i(29, 16), new OrthogonalPoint2i(27, 16),
+                new OrthogonalPoint2i(27, 11)));
+        Claim sub = store.createShapedSubdivision(world, subShape, parent, owner).claim;
+        check(sub != null && sub.parent == parent && sub.isShaped(), "shaped subdivision");
+        check(store.createClaim(world, 30, 32, 0, 255, 11, 12, owner.getUniqueId(),
+                sub, null, owner).succeeded, "nested subdivision");
+        OrthogonalPolygon shape = OrthogonalPolygon.fromClosedPath(Arrays.asList(
+                new OrthogonalPoint2i(40, 4), new OrthogonalPoint2i(52, 4),
+                new OrthogonalPoint2i(52, 9), new OrthogonalPoint2i(45, 9),
+                new OrthogonalPoint2i(45, 16), new OrthogonalPoint2i(40, 16),
+                new OrthogonalPoint2i(40, 4)));
+        check(store.createShapedClaim(world, shape, 0, owner.getUniqueId(), owner).succeeded, "shaped claim");
+    }
+
+    private void geometry() {
+        Claim parent = at(20, 4, 4);
+        Claim child = at(21, 6, 5);
+        check(parent != null && child != null && child.is3D() && child.parent == parent, "3D floor");
+        check(at(26, 10, 10) == child && at(26, 11, 10) == parent && at(21, 5, 5) == parent,
+                "3D ceiling and neighboring Y levels");
+        Claim sub = at(28, 4, 15);
+        check(sub.isShaped() && sub.parent == parent && at(31, 4, 15) == parent, "shaped subdivision notch");
+        check(at(31, 4, 11).parent == sub && at(31, 4, 13) == sub, "nested subdivision boundary");
+        Claim shape = at(42, 4, 14);
+        check(shape != null && shape.isShaped() && at(50, 4, 6) == shape && at(50, 4, 14) == null,
+                "L shape arms and notch");
+    }
+}

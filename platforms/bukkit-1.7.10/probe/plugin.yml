@@ -1,0 +1,7 @@
+name: LegacyProtectionProbe
+main: com.griefprevention.tests.LegacyProtectionProbe
+version: "1"
+depend: [GriefPrevention3D]
+commands:
+  gp3dprobe:
+    description: Console-only integration test in a disposable world

@@ -442,6 +442,23 @@ configurations.named("compatModernCompileClasspath") {
     }
 }
 
+apply(from = "platforms/bukkit-1.7.10/verification.gradle.kts")
+if (findProject(":legacy-common") != null) {
+    tasks.register<Exec>("checkLegacyPlatforms") {
+        group = "verification"
+        description = "Test shared legacy behavior and verify isolated server artifacts and candidate metadata."
+        dependsOn(":legacy-common:check", ":poseidon:check", ":poseidon:jar", ":historical-fabric:assemble",
+            ":forge-1.7.10:jar", ":forge-1.7.10:crucibleJar")
+        commandLine("python3", "-B", "platforms/legacy-tests/artifacts.py", project.version.toString())
+    }
+    tasks.register("checkLegacyServers") {
+        group = "verification"
+        description = "Run the loopback Poseidon, historical loader and Forge suites with -PlegacyEula=..."
+        dependsOn("checkLegacyPlatforms", ":poseidon:smokePoseidon", ":historical-fabric:checkHistoricalServers",
+            ":forge-1.7.10:checkForgeServer")
+    }
+}
+
 // The Fabric modules are left out of JitPack builds; everything universal-jar related lives with them.
 if (findProject(":fabric-1.21.11") != null) {
     apply(from = "platforms/fabric-universal.gradle.kts")

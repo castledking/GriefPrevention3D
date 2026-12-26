@@ -1,0 +1,183 @@
+"""Forge 1614 integration test. Isolated, local-only and never installs into an existing server."""
+import hashlib
+import queue
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "legacy-tests"))
+from protocol5 import FmlClient
+
+
+def dependencies(root):
+    for line in Path("libraries.sha256").read_text().splitlines():
+        digest, relative = line.split()
+        target = Path("build/runtime") / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+            if "--offline" in sys.argv:
+                raise RuntimeError("No verified local copy of " + relative)
+            artifact = relative[len("libraries/"):]
+            if artifact.startswith(("org/scala-lang/scala-xml_", "org/scala-lang/scala-swing_",
+                                    "org/scala-lang/scala-parser-combinators_")):
+                artifact = artifact.replace("org/scala-lang/", "org/scala-lang/modules/")
+            for repo in ("https://repo.maven.apache.org/maven2/", "https://libraries.minecraft.net/",
+                         "https://maven.minecraftforge.net/"):
+                try:
+                    with urllib.request.urlopen(repo + artifact, timeout=30) as response:
+                        contents = response.read()
+                    if hashlib.sha256(contents).hexdigest() == digest:
+                        target.write_bytes(contents)
+                        break
+                except OSError:
+                    continue
+            else:
+                raise RuntimeError("No verified download of " + relative)
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(target, root / relative)
+
+
+def exercise(owner, visitor, send, wait, restart):
+    send("tp ForgeOwner 0 4 0")
+    send("tp ForgeVisitor 1 4 1")
+    owner.wait(lambda: abs(owner.loc[0]) < 1, "owner teleport")
+    visitor.wait(lambda: abs(visitor.loc[0] - 1) < 1, "visitor teleport")
+
+    def command(args, reply):
+        count = len(owner.chats)
+        owner.chat("/gp3d " + args)
+        owner.wait_chat(reply, since=count)
+
+    def chest(allowed):
+        count = len(visitor.opened)
+        visitor.click(2, 4, 0)
+        if allowed:
+            visitor.wait(lambda: len(visitor.opened) > count, "container access")
+            visitor.send(0x0d, visitor.opened[-1][:1])
+        else:
+            # The reply to a later packet is a processing barrier for the interaction.
+            before = len(visitor.chats)
+            visitor.chat("/gp3d blocks")
+            visitor.wait_chat("Remaining", since=before)
+            if len(visitor.opened) != count:
+                raise AssertionError("Untrusted player opened chest")
+
+    if restart:
+        command("show", "Claim #0 (81)")
+        chest(True)
+        command("untrust ForgeVisitor", "Updated")
+        chest(False)
+        command("delete", "Updated")
+        command("show", "No claim")
+        for kind, args in (("3d", "3d 2 3"), ("shape", "shape 0,0 6,0 6,2 2,2 2,6 0,6")):
+            command(args, "Created claim")
+            send("gp3dprobe " + kind)
+            wait("GP3D probe passed " + kind)
+            command("delete", "Updated")
+        return
+
+    command("claim 3", "Created claim #0")
+    command("resize 4", "Updated")
+    command("show", "Claim #0 (81)")
+    owner.wait(lambda: ((4, 3, 4), b"\x59\x00") in owner.blocks, "client marker")
+    if ((4, 3, 4), b"\x59\x00") in visitor.blocks:
+        raise AssertionError("Other player saw a private marker")
+    send("gp3dprobe pvp")
+    wait("GP3D probe passed pvp")
+    command("pvp", "Updated")
+    send("gp3dprobe")
+    wait("GP3D event and world probes passed")
+    wait("GP3D tile tick: false true false true")
+    chest(False)
+    command("trust ForgeVisitor container", "Updated")
+    chest(True)
+
+
+def run(root, java, port, restart):
+    process = subprocess.Popen([java, "-Xmx896m", "-XX:ActiveProcessorCount=2",
+                                "-Dlog4j2.formatMsgNoLookups=true", "-jar", "forge.jar", "nogui"],
+                               cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True)
+    output = queue.Queue()
+    errors = []
+
+    def read():
+        for line in process.stdout:
+            print(line.rstrip(), flush=True)
+            if any(s in line for s in ("NoSuchFieldError", "NoSuchMethodError", "VerifyError", "AssertionError",
+                                       "NoClassDefFoundError", "Exception caught during firing", "Encountered an unexpected")):
+                errors.append(line)
+            output.put(line)
+        output.put(None)
+
+    def send(command):
+        process.stdin.write(command + "\n")
+        process.stdin.flush()
+
+    def wait(marker):
+        deadline = time.monotonic() + 100
+        while True:
+            line = output.get(timeout=max(0, deadline - time.monotonic()))
+            if line is None or errors:
+                raise AssertionError(f"Server failed before {marker}: {errors}")
+            if marker in line:
+                return
+
+    thread = threading.Thread(target=read, daemon=True)
+    thread.start()
+    clients = []
+    try:
+        wait("Done (")
+        send("list")
+        wait("players online")
+        for name in ("ForgeOwner", "ForgeVisitor"):
+            clients.append(FmlClient(name, port))
+        exercise(*clients, send, wait, restart)
+    finally:
+        for client in clients:
+            client.close()
+        if process.poll() is None:
+            try:
+                send("stop")
+                process.wait(timeout=40)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+        thread.join(5)
+    if process.returncode or errors:
+        raise AssertionError(f"Forge exit {process.returncode}: {errors}")
+
+
+def main():
+    java, plugin, fixture, eula = sys.argv[1:5]
+    if "eula=true" not in Path(eula).read_text().splitlines():
+        raise RuntimeError("Supply the EULA file from your existing server")
+    with tempfile.TemporaryDirectory(prefix="forge-", dir="build") as tmp:
+        root = Path(tmp)
+        dependencies(root)
+        shutil.copyfile("build/toolchain/forge.jar", root / "forge.jar")
+        shutil.copyfile("build/toolchain/minecraft.jar", root / "minecraft_server.1.7.10.jar")
+        (root / "mods").mkdir()
+        for jar in (plugin, fixture):
+            shutil.copy(jar, root / "mods")
+        shutil.copyfile(eula, root / "eula.txt")
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        (root / "server.properties").write_text(
+            f"server-ip=127.0.0.1\nserver-port={port}\nlevel-type=FLAT\nallow-flight=true\n"
+            "view-distance=3\nspawn-protection=0\nonline-mode=false\ngenerate-structures=false\ngamemode=1\n")
+        run(root, java, port, False)
+        run(root, java, port, True)
+        print("Forge 1614 two-player, modded automation and restart checks passed.")
+
+
+if __name__ == "__main__":
+    main()

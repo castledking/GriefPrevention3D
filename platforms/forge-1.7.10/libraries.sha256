@@ -1,0 +1,17 @@
+8c36a80ea613d0b6b8040a17cf837c5bbe3677bc1b06a058a6c174fdb787ebbc  libraries/com/google/guava/guava/17.0/guava-17.0.jar
+4ccbc821a417f0174c9734fc721f078177cacef94ded09c3775ebf40c6a7bdfd  libraries/com/typesafe/akka/akka-actor_2.11/2.3.3/akka-actor_2.11-2.3.3.jar
+c160fbd78f51a0c2375a794e435ce2112524a6871f64d0331895e9e26ee8b9ee  libraries/com/typesafe/config/1.2.1/config-1.2.1.jar
+0c3085cb93c3ef95d731c274b6f2dd195aa0405fe9328d69cab7f5e899d5e124  libraries/lzma/lzma/0.0.1/lzma-0.0.1.jar
+57f402b626d16cc2705bf2a37add7adbb074f0ca3b3102fa6e23aa303dae682f  libraries/net/minecraft/launchwrapper/1.12/launchwrapper-1.12.jar
+64335a48be6b142a7d0c13ec5c82a707857aa58c0234e6eda3eaca0e96eea51b  libraries/net/sf/jopt-simple/jopt-simple/4.5/jopt-simple-4.5.jar
+6b81d10754dadf184d386011486e6509c2cc0c3d33565ced4fb4402b9413d47d  libraries/org/apache/commons/commons-lang3/3.3.2/commons-lang3-3.3.2.jar
+09d44e6adddaab9fd89ea3164c439f71c755769fa8d3a940352ab3d2003b98ff  libraries/org/ow2/asm/asm-all/5.0.3/asm-all-5.0.3.jar
+8dd0a4941f4564117cc991734ca36aa53dff6bb0be329f39eab46d8819f60d1a  libraries/org/scala-lang/plugins/scala-continuations-library_2.11/1.0.2/scala-continuations-library_2.11-1.0.2.jar
+79329971a31ede7b6823f21a6ab765506b4093d9276debdc9dbe17b996884f2b  libraries/org/scala-lang/plugins/scala-continuations-plugin_2.11.1/1.0.2/scala-continuations-plugin_2.11.1-1.0.2.jar
+b89d0beb76df20c7b2c2bee59ba53b802cc48566bc3e89ac96ce6361c5c2ee38  libraries/org/scala-lang/scala-actors-migration_2.11/1.1.0/scala-actors-migration_2.11-1.1.0.jar
+3aa616f5c56d2052fc5e3231f3e8cf1736f876caff0142a66096fc5b4dc87ae5  libraries/org/scala-lang/scala-compiler/2.11.1/scala-compiler-2.11.1.jar
+088bcb80f71b6e6a2a31d2fe7288c1fd64f19663ce281b924cdfab3fb105f4f3  libraries/org/scala-lang/scala-library/2.11.1/scala-library-2.11.1.jar
+19495ce701fd9ba3c499c137e3ad5364acee8f87a01ef99e912f995a23fd4cb1  libraries/org/scala-lang/scala-parser-combinators_2.11/1.0.1/scala-parser-combinators_2.11-1.0.1.jar
+41938d1e89670979dd783102777a8b879999f4fb00a5b811b51c105b02a9d4f8  libraries/org/scala-lang/scala-reflect/2.11.1/scala-reflect-2.11.1.jar
+4a7c757d4d87dd37382bd777ad611b5875748aef148277cf25bb39eebb496d07  libraries/org/scala-lang/scala-swing_2.11/1.0.1/scala-swing_2.11-1.0.1.jar
+13c0d8d442bde14b73af3ed60e8d53452f9e1ad62ffbe3d944cb918df652db6f  libraries/org/scala-lang/scala-xml_2.11/1.0.2/scala-xml_2.11-1.0.2.jar

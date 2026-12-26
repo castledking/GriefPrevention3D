@@ -1,0 +1,168 @@
+package com.griefprevention.fixture;
+
+import cpw.mods.fml.common.Mod;
+import cpw.mods.fml.common.event.FMLPreInitializationEvent;
+import cpw.mods.fml.common.event.FMLServerStartingEvent;
+import cpw.mods.fml.common.registry.GameRegistry;
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockContainer;
+import net.minecraft.block.material.Material;
+import net.minecraft.command.CommandBase;
+import net.minecraft.command.ICommand;
+import net.minecraft.command.ICommandSender;
+import net.minecraft.entity.item.EntityBoat;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
+import net.minecraft.item.ItemStack;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.tileentity.TileEntityDispenser;
+import net.minecraft.world.World;
+import net.minecraft.world.WorldServer;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.util.BlockSnapshot;
+import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.common.util.FakePlayerFactory;
+import net.minecraftforge.event.entity.player.AttackEntityEvent;
+import net.minecraftforge.event.entity.player.EntityInteractEvent;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.event.world.BlockEvent;
+
+import java.util.Arrays;
+import java.util.Random;
+
+/** Test-only mod. Never added to the GP3D artifact. Uses the real event bus and vanilla world tick. */
+@Mod(modid = "gp3dtest", name = "GP3D test fixture", version = "1", acceptableRemoteVersions = "*")
+public final class ForgeFixture
+{
+    private static Block machine;
+
+    @Mod.EventHandler public void init(FMLPreInitializationEvent event)
+    {
+        machine = new BlockContainer(Material.field_151576_e)
+        {
+            @Override public TileEntity func_149915_a(World world, int meta) { return new Machine(); }
+        }.func_149663_c("gp3d_test_machine");
+        GameRegistry.registerBlock(machine, "gp3d_test_machine");
+        GameRegistry.registerTileEntity(Machine.class, "gp3d_test_tile");
+    }
+
+    public static final class Machine extends TileEntity
+    {
+        private boolean ran;
+        @Override public void func_145845_h()
+        {
+            if (ran || field_145851_c != 6) return;
+            ran = true;
+            World w = func_145831_w();
+            boolean across = w.func_147449_b(4, 4, 2, Blocks.field_150340_R);
+            boolean local = w.func_147449_b(7, 4, 2, Blocks.field_150340_R);
+            boolean foreignInventory = w.func_147438_o(2, 4, 0) != null;
+            boolean localInventory = w.func_147438_o(7, 4, 0) != null;
+            System.out.println("GP3D tile tick: " + across + " " + local + " " + foreignInventory + " " + localInventory);
+        }
+    }
+
+    @Mod.EventHandler public void register(FMLServerStartingEvent e)
+    {
+        e.registerServerCommand(new CommandBase()
+        {
+            @Override public int compareTo(Object other) { return super.compareTo((ICommand) other); }
+            @Override public String func_71517_b() { return "gp3dprobe"; }
+            @Override public String func_71518_a(ICommandSender sender) { return "/gp3dprobe"; }
+            @Override public boolean func_71519_b(ICommandSender sender) { return sender instanceof MinecraftServer; }
+            @Override public void func_71515_b(ICommandSender sender, String[] args) { probe((MinecraftServer) sender, args); }
+        });
+    }
+
+    private static void check(boolean result, String action)
+    {
+        if (!result) throw new AssertionError("GP3D failed " + action);
+    }
+
+    private static boolean blocked(World w, EntityPlayerMP visitor, int x, int y, int z)
+    {
+        return MinecraftForge.EVENT_BUS.post(new BlockEvent.BreakEvent(x, y, z, w, Blocks.field_150348_b, 0, visitor));
+    }
+
+    private static void probe(MinecraftServer server, String[] args)
+    {
+        WorldServer w = server.func_71218_a(0);
+        EntityPlayerMP owner = server.func_71203_ab().func_152612_a("ForgeOwner");
+        EntityPlayerMP guest = server.func_71203_ab().func_152612_a("ForgeVisitor");
+        if (args.length > 0)
+        {
+            switch (args[0])
+            {
+                case "pvp":
+                    check(!MinecraftForge.EVENT_BUS.post(new AttackEntityEvent(guest, owner)), "enabled PvP");
+                    break;
+                case "3d":
+                    check(blocked(w, guest, 2, 4, 2) && blocked(w, guest, 2, 6, 2)
+                            && !blocked(w, guest, 2, 3, 2) && !blocked(w, guest, 2, 7, 2), "3D limits");
+                    break;
+                case "shape":
+                    check(blocked(w, guest, 1, 4, 5) && blocked(w, guest, 5, 4, 1)
+                            && !blocked(w, guest, 5, 4, 5), "concave notch");
+                    break;
+                default: throw new AssertionError("Unknown probe");
+            }
+            System.out.println("GP3D probe passed " + args[0]);
+            return;
+        }
+        check(MinecraftForge.EVENT_BUS.post(new AttackEntityEvent(guest, owner)), "disabled PvP");
+        check(MinecraftForge.EVENT_BUS.post(new EntityInteractEvent(guest, new EntityBoat(w, 2, 4, 1))), "boat");
+        check(!MinecraftForge.EVENT_BUS.post(new EntityInteractEvent(guest, new EntityBoat(w, 6, 4, 1))), "wild boat");
+        FakePlayer fake = FakePlayerFactory.get(w, owner.func_146103_bH());
+        w.func_147449_b(2, 4, 0, Blocks.field_150486_ae);
+        w.func_147449_b(7, 4, 0, Blocks.field_150486_ae);
+        w.func_147449_b(2, 4, 2, machine);
+        w.func_147449_b(6, 4, 2, machine);
+        check(MinecraftForge.EVENT_BUS.post(new BlockEvent.BreakEvent(2, 4, 2, w, machine, 0, fake)), "fake break");
+        check(!MinecraftForge.EVENT_BUS.post(new BlockEvent.BreakEvent(2, 4, 2, w, machine, 0, owner)), "owner break");
+        check(MinecraftForge.EVENT_BUS.post(new PlayerInteractEvent(fake, PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK,
+                2, 4, 2, 1, w)), "fake machine use");
+        check(MinecraftForge.EVENT_BUS.post(new PlayerInteractEvent(guest, PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK,
+                2, 4, 2, 1, w)), "guest machine use");
+        check(MinecraftForge.EVENT_BUS.post(new BlockEvent.MultiPlaceEvent(Arrays.asList(
+                BlockSnapshot.getBlockSnapshot(w, 6, 4, 2), BlockSnapshot.getBlockSnapshot(w, 4, 4, 2)), machine, guest)),
+                "multi-place across claim");
+        check(!MinecraftForge.EVENT_BUS.post(new PlayerInteractEvent(guest, PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK,
+                6, 4, 2, 1, w)), "wilderness machine use");
+        // Trigger the actual liquid update at the boundary and a wilderness control.
+        for (int x : new int[]{5, 11})
+        {
+            w.func_147465_d(x, 4, -2, Blocks.field_150358_i, 0, 2);
+            Blocks.field_150358_i.func_149674_a(w, x, 4, -2, new Random(1));
+        }
+        check(w.func_147437_c(4, 4, -2) && !w.func_147437_c(10, 4, -2), "water");
+        w.func_147449_b(4, 9, 0, Blocks.field_150344_f);
+        w.func_147449_b(5, 9, 0, Blocks.field_150344_f);
+        w.func_72876_a(null, 5.0, 9.5, 0.5, 4.0f, true);
+        check(w.func_147439_a(4, 9, 0) == Blocks.field_150344_f && w.func_147437_c(5, 9, 0), "explosion");
+        for (int x : new int[]{5, 12})
+        {
+            w.func_147449_b(x, 34, 0, Blocks.field_150367_z);
+            w.func_72921_c(x, 34, 0, 4, 2);
+            TileEntityDispenser dispenser = (TileEntityDispenser) w.func_147438_o(x, 34, 0);
+            dispenser.func_70299_a(0, new ItemStack(Items.field_151131_as));
+            Blocks.field_150367_z.func_149674_a(w, x, 34, 0, new Random(1));
+            check(w.func_147437_c(x - 1, 34, 0) == (x == 5), "water bucket dispenser " + x);
+            w.func_147465_d(x - 1, 15, 0, Blocks.field_150348_b, 0, 2);
+            w.func_147465_d(x + 1, 15, 0, Blocks.field_150451_bX, 0, 2);
+            w.func_147465_d(x, 15, 0, Blocks.field_150331_J, 4, 2);
+            boolean pushed = Blocks.field_150331_J.func_149696_a(w, x, 15, 0, 0, 4);
+            check(pushed == (x == 12), "powered piston " + x);
+            w.func_147449_b(x, 21, 0, Blocks.field_150424_aL);
+            w.func_147449_b(x - 1, 22, 0, Blocks.field_150344_f);
+            w.func_147449_b(x, 22, 0, Blocks.field_150480_ab);
+            // Force a successful random ignition roll in both cases.
+            Blocks.field_150480_ab.func_149674_a(w, x, 22, 0, new Random() {
+                @Override public int nextInt(int bound) { return 0; }
+            });
+            check((w.func_147439_a(x - 1, 22, 0) == Blocks.field_150344_f) == (x == 5), "burn " + x);
+        }
+        System.out.println("GP3D event and world probes passed");
+    }
+}
