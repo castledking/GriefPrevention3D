@@ -182,6 +182,9 @@ public final class ForgeFixture
         {
             switch (args[0])
             {
+                case "lightning":
+                    LightningProbe.start(w);
+                    break;
                 case "queue":
                     QueuedProbe.start(w, machine, "saved".equals(args[1]));
                     break;

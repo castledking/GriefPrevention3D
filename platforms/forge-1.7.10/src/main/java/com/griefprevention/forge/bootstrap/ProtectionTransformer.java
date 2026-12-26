@@ -59,9 +59,10 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
         final boolean fluid = type.equals("net.minecraft.block.BlockDynamicLiquid");
         final boolean dispenser = type.equals("net.minecraft.block.BlockDispenser");
         final boolean fire = type.equals("net.minecraft.block.BlockFire");
+        final boolean lightning = type.equals("net.minecraft.entity.effect.EntityLightningBolt");
         final boolean lava = type.equals("net.minecraft.block.BlockStaticLiquid");
         final boolean custom = !type.startsWith("net.minecraft.");
-        if (!custom && !machine && (machinesOnly || !(players || cart || piston || fluid || fire || lava || dispenser))) return bytes;
+        if (!custom && !machine && (machinesOnly || !(players || cart || piston || fluid || fire || lightning || lava || dispenser))) return bytes;
 
         ClassReader reader = new ClassReader(bytes);
         int declaredSlots = 0;
@@ -106,6 +107,24 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                     || key.equals("func_149845_m(" + WORLD + "III)I")))
             {
                 guard(method, "burn", 1, 3, key.endsWith("V") ? RETURN : IRETURN);
+                changes++;
+            }
+            if (lightning && (key.equals("<init>(" + WORLD + "DDD)V") || key.equals("func_70071_h_()V")))
+            {
+                // Bolts place fire directly at impact, at nearby random offsets and on later flashes.
+                int sites = 0;
+                for (AbstractInsnNode insn : method.instructions.toArray())
+                {
+                    if (!(insn instanceof MethodInsnNode)) continue;
+                    MethodInsnNode call = (MethodInsnNode) insn;
+                    if (!call.owner.equals("net/minecraft/world/World") || !call.name.equals("func_147449_b")
+                            || !call.desc.equals("(III" + BLOCK + ")Z")) continue;
+                    method.instructions.set(call, new MethodInsnNode(INVOKESTATIC, HOOKS, "lightningFire",
+                            "(" + WORLD + "III" + BLOCK + ")Z", false));
+                    sites++;
+                }
+                if (sites != (method.name.equals("<init>") ? 2 : 1))
+                    throw new IllegalStateException("GP3D unexpected lightning ignition count in " + method.name + ": " + sites);
                 changes++;
             }
             if (!machinesOnly && (hopper || cart) && hookHopper(method, key, cart)) changes++;
@@ -190,7 +209,7 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                     break;
             }
         }
-        int expected = world ? 6 : server ? 3 : chunk ? 5 : inventory ? 4 : fire ? 2 : custom ? declaredSlots : 1;
+        int expected = world ? 6 : server ? 3 : chunk ? 5 : inventory ? 4 : fire || lightning ? 2 : custom ? declaredSlots : 1;
         if (hopper) expected += machinesOnly ? 1 : 5; // shared insertion, native lookups, drop scan and pickup
         if (changes != expected)
             throw new IllegalStateException("GP3D did not find all required protection hooks in " + type + " (" + changes + ")");

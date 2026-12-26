@@ -184,6 +184,8 @@ def exercise(owner, visitor, send, wait, restart):
     outline(owner, before, rectangle(-3, 4, -3, 3))
     command("claim resize 4", "Updated")
     print("Verified obsolete command rejection and east-facing extension", flush=True)
+    probe("lightning")
+    wait("GP3D lightning checks passed")
     probe("terrain")
     # A raised stone, a source block and tall grass exercise three surface rules.
     expected = rectangle(-4, 4, -4, 4)

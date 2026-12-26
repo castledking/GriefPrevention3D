@@ -22,6 +22,7 @@ import net.minecraft.block.material.Material;
 import net.minecraft.command.CommandBase;
 import net.minecraft.command.ICommandSender;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.passive.EntityPig;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
@@ -38,6 +39,7 @@ import net.minecraft.world.World;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.common.util.ForgeDirection;
+import net.minecraftforge.event.entity.EntityStruckByLightningEvent;
 import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.player.AttackEntityEvent;
 import net.minecraftforge.event.entity.player.EntityInteractEvent;
@@ -384,6 +386,14 @@ public final class ForgeProtection extends BlockGuards
         String world = key(e.world);
         e.getAffectedBlocks().removeIf(p -> !store.canExplode(world, p.field_151329_a, p.field_151327_b, p.field_151328_c));
         e.getAffectedEntities().removeIf(t -> !(t instanceof EntityPlayer) && store.claimed(world, x(t), y(t), z(t)));
+    }
+
+    @SubscribeEvent public void lightning(EntityStruckByLightningEvent e)
+    {
+        // Vanilla replaces the pig directly, before any damage check can protect it.
+        Entity pig = e.entity;
+        if (pig instanceof EntityPig && store.claimed(key(pig.field_70170_p), x(pig), y(pig), z(pig)))
+            e.setCanceled(true);
     }
 
     @SubscribeEvent public void entity(EntityInteractEvent e)
