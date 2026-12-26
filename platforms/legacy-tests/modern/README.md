@@ -32,6 +32,19 @@ python3 -B "$test" 1.14.4 "$jar" --platform quilt --loader 0.30.2 \
   --server-dir "$cache/fabric-servers/1.14.4-loader0.19.3"
 ```
 
+## Pre-1.17 chest transactions
+
+The older adapter reads the menu's slots as a Java list. Its descriptor changed in 1.17. A dedicated test uses two vanilla clients with the older click protocol. It creates a claim, grants container trust, restarts, shift-clicks three diamonds and revokes trust while the menu remains open. The next click must close that window. The owner independently checks the remaining five diamonds. After abandonment the guest verifies exactly three in their inventory.
+
+The split Fabric JAR passed on Fabric 0.19.3 with Minecraft 1.14, 1.14.4, 1.15.2 and 1.16.5 and on Quilt 0.30.2 with 1.14.4 and 1.16.5. Use Java 8 and the [Node dependencies](../../LEGACY-PLATFORMS.md#build-and-verification) from the same checkout.
+
+```sh
+fabric=build/experimental/split/GriefPrevention3D-Fabric-19.3.9.jar
+python3 -B "$test" 1.14 "$fabric" --platform fabric --java /path/to/jdk8/bin/java --menu
+python3 -B "$test" 1.16.5 "$fabric" --platform quilt --loader 0.30.2 --menu \
+  --java /path/to/jdk8/bin/java --installer-java /path/to/jdk21/bin/java
+```
+
 ## Two-player protection
 
 Add `--protection` to a client command above to run the following checks with two non-operator clients on 26.2–26.4.1.
@@ -116,6 +129,17 @@ The second pass used the following SHA-256 hashes. The [verification task](../sp
 | Fabric | `af87c18edcfaf3aafeac743232e9fe297cd7db5bcebe86ad610d0e4852491c8d` |
 | NeoForge | `98970e8c6d894181addf532c972bf81eeab248730165d27d5bb1c07750a69e3c` |
 | Standalone Quilt | `8bc529fd2e21930c3f6862fe6d7e0d7e28c4143de0bfea2ba1ee8d2061171106` |
+
+### Open-window reruns
+
+The 2026-12-26 run verified both access changes in all 13 configurations. Fabric and Quilt each passed 26.2, 26.3, 26.4 and 26.4.1. NeoForge passed 26.2 and 26.3 and three 26.4.x betas with the [login companion](../../neoforge-26.4-compat/README.md). This includes the piston, water and TNT checks and, where available, the entity checks. The split Fabric and NeoForge JARs were used except for the two 26.4.x Quilt runs, which used the standalone adapter.
+
+| JAR | SHA-256 |
+| --- | --- |
+| Fabric split | `93f9736b718e3e15483797c6b109edcfd2c296a05de64bd615a22179067a79f4` |
+| NeoForge split | `d34269029e68c8c563c280c685ae672e853438ac459fb6a03cfe5ed2f55f5bcb` |
+| Quilt standalone | `0f5a8832eaa3b3dbb8b58f2d318dd1a9b0f80e5cad2626a3f7fa53fe3d6a0144` |
+| Universal for separate boot and linkage tests | `cfa084e40bb60e86bfd23ea88a1b684b426485172332709514087e4b0ed6ab19` |
 
 ### NeoForge login control
 

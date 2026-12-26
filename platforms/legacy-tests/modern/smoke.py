@@ -111,6 +111,17 @@ def run(args, directory, port, phase, launch):
                 print(f"Verified paired login {attempt}", flush=True)
         elif args.protection:
             protection(VERSIONS[args.minecraft], port, phase, console)
+        elif args.menu:
+            # Pre-1.17 uses the older inventory transaction protocol and a
+            # different field descriptor for the menu's slot list.
+            if phase == "create":
+                console("gamerule spawnRadius 0")
+                console("setworldspawn 100 4 100")
+                console("forceload add 100 100")
+                console('setblock 102 4 100 chest{Items:[{Slot:0b,id:"minecraft:diamond",Count:3b},'
+                        '{Slot:1b,id:"minecraft:diamond",Count:5b}]}')
+            console("execute if block 102 4 100 chest", "Test passed")
+            player_session(args, port, phase)
         elif not args.boot_only:
             player_session(args, port, phase)
     finally:
@@ -132,6 +143,8 @@ def run(args, directory, port, phase, launch):
 
 def player_session(args, port, phase):
     client = [sys.executable, CLIENT.with_name("client26.py")] if args.minecraft in VERSIONS else ["node", CLIENT]
+    if args.menu:
+        client = ["node", CLIENT.with_name("menu.cjs")]
     session = subprocess.run([*client, args.minecraft, str(port), phase], text=True,
                              stdout=subprocess.PIPE, timeout=45)
     print(session.stdout)
@@ -158,9 +171,12 @@ def main():
     mode.add_argument("--boot-only", action="store_true")
     mode.add_argument("--login-control", action="store_true", help="Check repeated vanilla logins without installing GP3D")
     mode.add_argument("--login-pairs", type=int, help="Check N pairs of vanilla logins with the supplied NeoForge mods")
+    mode.add_argument("--menu", action="store_true", help="Test pre-1.17 open chest transfers after revocation")
     mode.add_argument("--protection", action="store_true",
                       help="Check players, blocks, chests, pistons, water, TNT and (on 26.4+) entities")
     args = parser.parse_args()
+    if args.menu and (args.platform == "neoforge" or args.minecraft not in ("1.14", "1.14.4", "1.15.2", "1.16.5")):
+        parser.error("--menu requires a Fabric or Quilt 1.14, 1.14.4, 1.15.2 or 1.16.5 test server")
     if args.neo_compat and (args.platform != "neoforge" or args.minecraft not in ("26.4", "26.4.1") or args.boot_only):
         parser.error("--neo-compat requires a NeoForge 26.4 or 26.4.1 client test")
     if args.login_control or args.login_pairs is not None:
@@ -257,7 +273,8 @@ def main():
             return
         if not args.boot_only:
             run(args, server, port, "restart", launch)
-        check = "boot" if args.boot_only else "protection and restart" if args.protection else "client and restart"
+        check = ("boot" if args.boot_only else "protection and restart" if args.protection
+                 else "menu and restart" if args.menu else "client and restart")
         print(f"PASS {check} {args.platform}, Minecraft {args.minecraft}, cache {base.name}")
 
 
