@@ -222,9 +222,15 @@ def check(args, loader, platform, game):
                         process.wait()
             process.stdin.close()
         contents = log.read_text(errors="replace")
-        if process.returncode or any(s in contents for s in ("NoClassDefFoundError", "NoSuchFieldError",
-                                                            "NoSuchMethodError", "MixinApplyError", "Exception in thread")):
-            raise AssertionError(f"Server error, see {log}")
+        # Log4j prefixes uncaught exceptions with "Uncaught exception in thread".
+        # A throwing shutdown hook can leave the process exit code at zero.
+        for line in contents.splitlines():
+            if ("exception in thread" in line.lower() or "Exception stopping the server" in line
+                    or any(s in line for s in ("NoClassDefFoundError", "NoSuchFieldError",
+                                               "NoSuchMethodError", "MixinApplyError"))):
+                raise AssertionError(f"Server error: {line.strip()}, see {log}")
+        if process.returncode:
+            raise AssertionError(f"Server exited with {process.returncode}, see {log}")
     print(f"PASS {loader} {target} including restart", flush=True)
 
 

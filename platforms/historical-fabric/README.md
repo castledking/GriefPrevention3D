@@ -58,9 +58,17 @@ python3 -B matrix.py /path/to/jdk8/bin/java --target fabric-LegacyFabric-1.7.10 
 | [Legacy Fabric API 1.13.5](https://modrinth.com/mod/legacy-fabric-api/version/Znk9CSGQ) | Legacy Fabric 1.7.10 | Two-client suite and restart passed. The API’s permissions module warns about missing command and sign Mixin targets. Its permissions features remain unverified. |
 | [Ornithe Standard Libraries 0.28.0](https://modrinth.com/mod/osl/version/k2srwhb5) | Ornithe Gen2 Fabric 1.7.10 | Two-client suite and restart passed. |
 | OSL 0.28.0 | Ornithe Gen2 Fabric Beta | Two-client suite and restart passed with a test client that reads OSL’s packet 250 envelope. The plain protocol 14 decoder rejects that packet during login. |
-| OSL 0.28.0 | Ornithe Gen2 Quilt 1.7.10 | Startup stopped in OSL when resolving Fabric Loader’s internal `McVersionLookup`. |
-| OSL 0.28.0 plus [Legacy Fabric API 1.25.0 for Ornithe](https://modrinth.com/mod/legacy-fabric-api/version/mawrqsGF) | Ornithe Gen2 Fabric 1.7.10 | Startup stopped in the API’s registry mapping injection. |
+| OSL 0.28.0 | Ornithe Gen2 Quilt 1.7.10 | Startup failed in OSL’s `ItemsMixinPlugin` while resolving Fabric Loader’s internal `McVersionLookup`. Reproduced without GP3D or its test mod. |
+| [OSL 0.18.0](https://modrinth.com/mod/osl/version/1WhjGgUz) | Ornithe Gen2 Quilt 1.7.10 | Both client sessions and restart completed. OSL threw an exception on each shutdown, also reproduced without GP3D. |
+| OSL **0.28.0** or [0.19.3](https://modrinth.com/mod/osl/version/e3cSeHZr) plus [Legacy Fabric API **1.18.3**](https://modrinth.com/mod/legacy-fabric-api/version/xmZOQGa6) | Ornithe Gen2 Fabric 1.7.10 | Both pairs passed the two-client suite, restart and shutdown. The API’s permissions module warns about missing command and sign Mixin targets. Its permissions features remain unverified. |
+| OSL 0.28.0 plus [Legacy Fabric API 1.19.0](https://modrinth.com/mod/legacy-fabric-api/version/wPTx8NBq) | Ornithe Gen2 Fabric 1.7.10 | Block and item registry Mixins failed at startup, also without GP3D or its test mod. |
+| OSL 0.28.0 plus [Legacy Fabric API 1.25.0 for Ornithe](https://modrinth.com/mod/legacy-fabric-api/version/mawrqsGF) | Ornithe Gen2 Fabric 1.7.10 | Startup failed in the API’s `RegistryMappingStorageMixin`. The registry sync injection matched zero targets, also without GP3D or its test mod. |
+| [OSL 0.27.0](https://modrinth.com/mod/osl/version/ZiTNH2da) plus Legacy Fabric API 1.25.0 | Ornithe Gen2 Fabric 1.7.10 | Passed the registry injection, then failed in OSL’s `loadDataPacks` with a null pointer. Reproduced without GP3D or its test mod. |
 | [StationAPI 2.0.0-alpha.6.5](https://maven.glass-launcher.net/releases/net/modificationstation/StationAPI/2.0.0-alpha.6.5/) | Babric Beta, Java 17 | Two-client suite and restart passed using StationAPI packet codecs. A standalone vanilla protocol 14 decoder rejects packet 254 during login. |
+
+To repeat the paired Fabric test, select `--target fabric-Ornithe-1.7.10`, pass the two Ornithe distributions separately with `--mod`, and add the classpath libraries below with `--library`. The 1.7.10 controls used fresh loopback servers with Java 8 and the same pinned loaders. Only unmodified API distributions went into `mods/` for each control. On Quilt, OSL 0.19.3 reached the startup banner but failed to load its core Mixin plugin because `McVersionLookup` was absent.
+
+With OSL 0.18.0, the process exited successfully but the shutdown thread threw `IllegalStateException` in OSL’s `ConfigManagerImpl.destroy` on Quilt and on Fabric with Legacy Fabric API 1.17.1. Both previously completed the client sessions. Treat these as partial results. The runner now rejects the logged uncaught exception after each stop, even for exit code zero. A rerun caught this on the first Quilt shutdown. The OSL 0.28.0 and Legacy Fabric API 1.18.3 pair on Fabric passed the stricter check.
 
 StationAPI replaces the vanilla chunk implementation. The machine fixture initially changed protected metadata through its `FlattenedChunk` override even with the vanilla checks active. The Babric JAR alone includes an optional Mixin for that override, block entity replacement and the StationAPI block-state write paths. The metadata case is directly tested. Without StationAPI, Fabric Loader logs a warning about the absent optional `FlattenedChunk` class. The plain Babric suite passed again with the same artifact. Other versions of StationAPI and custom world heights are unverified.
 
@@ -68,9 +76,9 @@ StationAPI assigns packet types at runtime. For this probe only, two protocol cl
 
 ### Additional classpath for the probes
 
-* All OSL and StationAPI runs included Log4j API and Core 2.25.3. For OSL on Fabric add FastUtil 8.5.19, Brigadier 1.3.10 and jopt-simple 5.0.4.
+* All OSL and StationAPI runs included Log4j API and Core 2.25.3. For OSL on Fabric add FastUtil 8.5.19, Brigadier 1.3.10 and jopt-simple 5.0.4. These libraries were also included on Quilt in the isolated 1.7.10 controls. Add SLF4J API 2.0.17 for the working Ornithe API pairs and the Quilt OSL 0.18.0 test.
 * Both Beta API runs added Gson 2.13.2, Guava 33.5.0-jre and failureaccess 1.0.3. OSL Beta also used Netty Buffer and Common 4.1.138.Final. StationAPI used Commons Lang 3.12.0, Commons IO 2.11.0 and SLF4J API 2.0.17.
-* Use the bundled Legacy Fabric API 1.13.5 distribution for Legacy Fabric. The Maven parent JAR alone contains no implementation. The 1.25.0 distribution targets Ornithe.
+* Use the bundled Legacy Fabric API 1.13.5 distribution for Legacy Fabric. The Maven parent JAR alone contains no implementation. The 1.18.3 and 1.25.0 distributions target Ornithe.
 
 ## Operational limits
 
