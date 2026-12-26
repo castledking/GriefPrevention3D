@@ -7,6 +7,7 @@ import com.griefprevention.claims.editor.ClaimExtension;
 import com.griefprevention.geometry.CellRegion;
 import com.griefprevention.geometry.OrthogonalPoint2i;
 import com.griefprevention.geometry.OrthogonalPolygon;
+import com.griefprevention.protection.BlockPoint;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -50,7 +51,14 @@ final class LegacyGeometry
         return shape(corners, floor, top);
     }
 
-    static ClaimBounds shape(List<OrthogonalPoint2i> corners, int floor, int top)
+    static ClaimBounds outline(List<BlockPoint> corners, int floor, int top)
+    {
+        List<OrthogonalPoint2i> path = new ArrayList<>();
+        for (BlockPoint point : corners) path.add(new OrthogonalPoint2i(point.x(), point.z()));
+        return shape(path, floor, top);
+    }
+
+    private static ClaimBounds shape(List<OrthogonalPoint2i> corners, int floor, int top)
     {
         require(corners.size() >= 4 && corners.size() <= 64, "shape");
         int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
@@ -97,10 +105,11 @@ final class LegacyGeometry
     {
         require(amount != 0 && Math.abs((long) amount) < MAX_SIDE, "size");
         ClaimBounds bounds = claim.bounds();
-        if (!bounds.isShaped())
+        if (!bounds.isShaped() || (claim.threeDimensional() && Math.abs(dy) > 0.75))
         {
             ClaimBounds result = ClaimExtension.extendRectangle(bounds, claim.threeDimensional(), dx, dy, dz, amount).bounds();
             require(result != null, "size");
+            if (bounds.isShaped()) return ClaimBounds.shaped(bounds.polygon(), result.minY(), result.maxY());
             return result;
         }
         OrthogonalPolygon polygon = bounds.polygon();

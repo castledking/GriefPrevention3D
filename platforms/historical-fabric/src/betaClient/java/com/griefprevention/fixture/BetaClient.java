@@ -412,6 +412,29 @@ public final class BetaClient implements Closeable
                 owner.chat("overlap GuestTester's claim.");
                 owner.fixture("prepare");
                 guest.command("/abandonclaim", "§aClaim abandoned.");
+                guest.command("/claim 4", CREATED);
+                guest.fixture("subdivisionLane");
+                guest.command("/3dssc", "§e3D shaped subdivision mode.");
+                for (int[] corner : new int[][]{{6, 106}, {10, 106}, {10, 108}, {8, 108}, {8, 110}, {6, 110}})
+                {
+                    guest.use(corner[0], 103, corner[1], 1);
+                    guest.chat("§eCorner set.");
+                }
+                guest.use(6, 103, 106, 1);
+                guest.chat("§eOutline closed at Y=103.");
+                guest.use(10, 105, 110, 1);
+                guest.chat("§aShaped subdivision created.");
+                guest.command("/bc", "§aReturned to basic claim creation mode.");
+                guest.command("/ct ClaimOwner", "§aGranted ClaimOwner");
+                owner.chest(true);
+                int opened = owner.opens;
+                owner.use(8, 107, 109, 1);
+                owner.command("/claim blocks", REMAINING);
+                if (owner.opens != opened) throw new AssertionError("Opened chest above shaped 3D subdivision");
+                guest.command("/abandonclaim", "§aClaim abandoned.");
+                owner.chest(false);
+                guest.command("/abandonclaim", "§aClaim abandoned.");
+                owner.fixture("prepare");
                 guest.fixture("kit");
                 guest.command("/claim help", "§e/claim create [radius]");
                 guest.command("/aclaim create 2", NO_PERMISSION);

@@ -1,5 +1,6 @@
 package com.griefprevention.legacy;
 
+import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.protection.BlockPoint;
 import org.junit.jupiter.api.Test;
@@ -111,6 +112,15 @@ class LegacyToolModeTest
             assertTrue(command(label), label);
             assertEquals(LegacyShovelMode.SUBDIVIDE_3D, claims.shovelMode(owner));
         }
+        for (String label : Arrays.asList("3dssc", "3dshapedsubdivideclaims", "3dshapedsubdivideclaim",
+                "shapedsubdivide3d", "claim mode 3dshaped"))
+        {
+            assertTrue(command(label), label);
+            assertEquals(LegacyShovelMode.SHAPED_SUBDIVIDE_3D, claims.shovelMode(owner));
+        }
+        assertTrue(command("ssc"));
+        assertEquals(LegacyShovelMode.SHAPED_SUBDIVIDE, claims.shovelMode(owner));
+        assertTrue(claims.suggestions(owner, "claim", new String[]{"mode", "3ds"}, false).contains("3dshaped"));
         assertEquals(LegacyShovelMode.BASIC, claims.shovelMode(guest));
         assertFalse(command("3dac"));
         assertFalse(command("claim mode admin3d"));
@@ -213,6 +223,72 @@ class LegacyToolModeTest
         assertFalse(claims.canBuild(guest, "world", 4, 64, 1));
         assertTrue(command("claimslist"));
         assertTrue(replies.toString().contains("75 blocks left"), replies::toString);
+    }
+
+    @Test void shapedVolumeRequiresBothSettingsIndependently() throws IOException
+    {
+        open();
+        configure("    AllowShapedSubClaims: false\n");
+        open();
+        assertTrue(command("3dsc"));
+        assertFalse(command("3dssc"));
+        assertEquals(LegacyShovelMode.SUBDIVIDE_3D, claims.shovelMode(owner));
+        configure("    Allow3DSubdivisions: false\n");
+        open();
+        assertTrue(command("ssc"));
+        assertFalse(command("claim mode 3dshaped"));
+        assertEquals(LegacyShovelMode.SHAPED_SUBDIVIDE, claims.shovelMode(owner));
+    }
+
+    @Test void shapedVolumeMustStayInParentEvenWhenItsCornersAreInside() throws IOException
+    {
+        open();
+        assertTrue(command("claim shape 0,0 6,0 6,6 4,6 4,2 2,2 2,6 0,6"), replies::toString);
+        ClaimSnapshot parent = claims.at("world", 0, 64, 0);
+        assertTrue(command("3dssc"));
+        List<BlockPoint> corners = Arrays.asList(new BlockPoint(1, 64, 1), new BlockPoint(5, 64, 1),
+                new BlockPoint(5, 64, 5), new BlockPoint(1, 64, 5));
+        for (BlockPoint p : corners) assertEquals(parent, claims.at("world", p.x(), p.y(), p.z()));
+        assertFalse(claims.closeOutline(owner, false, "world", parent, corners, replies::add));
+        assertNull(claims.drawSelection(owner, false, "world", claims.shovelMode(owner), parent, corners, 67, replies::add));
+        assertNull(claims.at("world", 3, 64, 5));
+    }
+
+    @Test void shapedPreviewCommitChecksLiveSelectionAndPreservesTrustAndHeight() throws IOException
+    {
+        open();
+        assertTrue(command("claim"));
+        ClaimSnapshot parent = claims.at("world", 0, 64, 0);
+        assertTrue(command("3dssc"));
+        List<BlockPoint> corners = Arrays.asList(new BlockPoint(-2, 64, -2), new BlockPoint(2, 68, -2),
+                new BlockPoint(2, 66, 0), new BlockPoint(0, 70, 0), new BlockPoint(0, 68, 2), new BlockPoint(-2, 67, 2));
+        assertTrue(claims.closeOutline(owner, false, "world", parent, corners, replies::add));
+        assertNull(claims.drawSelection(owner, false, "world", claims.shovelMode(owner), parent, corners, replies::add));
+        ClaimSnapshot child = claims.drawSelection(owner, false, "world", claims.shovelMode(owner),
+                parent, corners, 61, replies::add);
+        assertNotNull(child, replies::toString);
+        assertTrue(child.subdivision() && child.threeDimensional() && child.bounds().isShaped());
+        ClaimBounds proposed = LegacyGeometry.shape(new String[]{"shape", "-2,-2", "3,-2", "3,0", "0,0", "0,2", "-2,2"}, 61, 64);
+        assertTrue(command("ct Guest"));
+        assertNull(claims.resizeShapedSubdivision(guest, false, "world", child, proposed, replies::add));
+        assertNull(claims.resizeShapedSubdivision(owner, false, "world_nether", child, proposed, replies::add));
+        assertNull(claims.resizeShapedSubdivision(owner, false, "world", child,
+                LegacyGeometry.shape(new String[]{"shape", "-2,-2", "6,-2", "6,0", "-2,0"}, 61, 64), replies::add));
+        ClaimSnapshot updated = claims.resizeShapedSubdivision(owner, false, "world", child, proposed, replies::add);
+        assertNotNull(updated, replies::toString);
+        assertEquals(child.id(), updated.id());
+        assertEquals(parent.id(), updated.parentId());
+        assertFalse(claims.canEdit(owner, child, false));
+        assertNull(claims.resizeShapedSubdivision(owner, false, "world", child, child.bounds(), replies::add));
+        open();
+        assertEquals(updated, claims.at("world", 3, 61, 0));
+        assertTrue(claims.canUse(guest, "world", 3, 64, 0));
+        assertFalse(claims.canBuild(guest, "world", 3, 64, 0));
+        assertFalse(claims.canUse(guest, "world", 3, 65, 0));
+        assertFalse(claims.canUse(guest, "world", 3, 60, 0));
+        assertFalse(claims.canUse(guest, "world", 3, 62, 1));
+        assertTrue(command("abandonclaim"));
+        assertFalse(claims.canEdit(owner, updated, false));
     }
 
     @Test void configurationAppliesToModesAndCommandsAndDoesNotGetRewritten() throws IOException

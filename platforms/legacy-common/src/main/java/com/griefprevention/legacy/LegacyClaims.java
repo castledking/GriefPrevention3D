@@ -10,7 +10,6 @@ import com.griefprevention.claims.ClaimSnapshotIndex;
 import com.griefprevention.claims.ClaimTrustLevel;
 import com.griefprevention.claims.ShapedClaimSettings.Shortfall;
 import com.griefprevention.claims.ClaimTrustSnapshot;
-import com.griefprevention.geometry.OrthogonalPoint2i;
 import com.griefprevention.persistence.ClaimDocument;
 import com.griefprevention.persistence.ClaimFileStore;
 import com.griefprevention.persistence.PlayerDataDocument;
@@ -245,6 +244,7 @@ public final class LegacyClaims
             case "3d": mode = LegacyShovelMode.SUBDIVIDE_3D; break;
             case "shaped": mode = LegacyShovelMode.SHAPED; break;
             case "shapedsubdivide": mode = LegacyShovelMode.SHAPED_SUBDIVIDE; break;
+            case "3dshaped": mode = LegacyShovelMode.SHAPED_SUBDIVIDE_3D; break;
             case "admin3d": mode = LegacyShovelMode.ADMIN_3D; break;
             default: throw new IllegalArgumentException("usage");
         }
@@ -265,7 +265,9 @@ public final class LegacyClaims
 
     public synchronized boolean canEdit(UUID player, ClaimSnapshot claim, boolean admin)
     {
-        return online.containsKey(player) && owns(claim, player, admin);
+        // A selection may outlive its document if another player deletes or edits it.
+        return online.containsKey(player) && claim != null && claim.id() != null && claim.equals(index.get(claim.id()))
+                && owns(claim, player, admin);
     }
 
     /** Two inclusive shovel corners. A resize keeps the original document, height and trust. */
@@ -306,6 +308,37 @@ public final class LegacyClaims
         catch (IOException ex)
         {
             LOG.log(Level.SEVERE, "Could not save shovel edit", ex);
+            reply.accept(message("io"));
+        }
+        return null;
+    }
+
+    /** Commit a shaped subdivision preview only if the original selection is still editable.
+     * Keep the current document's trust and flags, including changes made during the preview. */
+    public synchronized ClaimSnapshot resizeShapedSubdivision(UUID id, boolean admin, String world,
+            ClaimSnapshot selected, ClaimBounds proposed, Consumer<String> reply)
+    {
+        try
+        {
+            require(canEdit(id, selected, admin) && selected.worldKey().equals(world), "owner");
+            require(selected.subdivision() && selected.bounds().isShaped()
+                    && proposed != null && proposed.isShaped(), "shape");
+            checkMode(true, selected.threeDimensional(), true);
+            if (!selected.threeDimensional())
+                require(proposed.minY() == selected.bounds().minY() && proposed.maxY() == selected.bounds().maxY(), "height");
+            ClaimSnapshot updated = new ClaimSnapshot(selected.id(), world, selected.ownerId(), selected.parentId(),
+                    proposed, selected.threeDimensional(), true);
+            replace(documents.get(selected.id()).withSnapshot(updated, System.currentTimeMillis()), null);
+            reply.accept(saved(id, new String[]{"resize"}, updated));
+            return updated;
+        }
+        catch (IllegalArgumentException | ArithmeticException ex)
+        {
+            reply.accept(rejection(ex));
+        }
+        catch (IOException ex)
+        {
+            LOG.log(Level.SEVERE, "Could not save shaped subdivision resize", ex);
             reply.accept(message("io"));
         }
         return null;
@@ -818,31 +851,63 @@ public final class LegacyClaims
         return created;
     }
 
-    /** Revalidate the original parent, mode and live authority when committing the last click. */
-    public synchronized ClaimSnapshot drawSelection(UUID id, boolean admin, String world, LegacyShovelMode mode,
-            ClaimSnapshot parent, List<BlockPoint> corners, Consumer<String> reply)
+    private void checkDrawing(UUID id, boolean admin, String world, LegacyShovelMode mode, ClaimSnapshot parent)
+    {
+        require(online.containsKey(id) && mode == shovelMode(id) && !world.trim().isEmpty()
+                && world.indexOf(';') < 0, "identity");
+        require(mode != LegacyShovelMode.BASIC && mode != LegacyShovelMode.ADMIN, "usage");
+        require(mode.subdivision == (parent != null), "owner");
+        require(mode != LegacyShovelMode.ADMIN_3D || admin, "owner");
+        checkMode(mode.subdivision, mode.volume, mode.shaped);
+        if (parent != null)
+        {
+            require(parent.worldKey().equals(world) && canEdit(id, parent, admin), "owner");
+            require(mode.volume || !parent.threeDimensional(), "height");
+            require(!parent.subdivision() || tools.allowNestedSubClaims, "nesteddisabled");
+        }
+    }
+
+    /** Validate the entire anchor plane before switching from corner selection to height selection. */
+    synchronized boolean closeOutline(UUID id, boolean admin, String world, ClaimSnapshot parent,
+                                      List<BlockPoint> corners, Consumer<String> reply)
     {
         try
         {
-            require(online.containsKey(id) && mode == shovelMode(id) && !world.trim().isEmpty()
-                    && world.indexOf(';') < 0, "identity");
-            require(mode != LegacyShovelMode.BASIC && mode != LegacyShovelMode.ADMIN, "usage");
-            require(mode.subdivision == (parent != null), "owner");
-            require(mode != LegacyShovelMode.ADMIN_3D || admin, "owner");
-            checkMode(mode.subdivision, mode.volume, mode.shaped);
-            if (parent != null)
-            {
-                require(parent.equals(index.get(parent.id())) && parent.worldKey().equals(world)
-                        && owns(parent, id, admin), "owner");
-                require(mode.volume || !parent.threeDimensional(), "height");
-            }
+            checkDrawing(id, admin, world, LegacyShovelMode.SHAPED_SUBDIVIDE_3D, parent);
+            require(!corners.isEmpty(), "shape");
+            int y = corners.get(0).y();
+            ClaimBounds plane = LegacyGeometry.outline(corners, y, y);
+            checkPlacement(new ClaimSnapshot(nextId, world, null, parent.id(), plane, true, true), null);
+            return true;
+        }
+        catch (IllegalArgumentException | ArithmeticException ex)
+        {
+            reply.accept(rejection(ex));
+            return false;
+        }
+    }
+
+    public synchronized ClaimSnapshot drawSelection(UUID id, boolean admin, String world, LegacyShovelMode mode,
+            ClaimSnapshot parent, List<BlockPoint> corners, Consumer<String> reply)
+    {
+        return drawSelection(id, admin, world, mode, parent, corners, null, reply);
+    }
+
+    /** Revalidate the original parent, mode and live authority when committing the last click. */
+    synchronized ClaimSnapshot drawSelection(UUID id, boolean admin, String world, LegacyShovelMode mode,
+            ClaimSnapshot parent, List<BlockPoint> corners, Integer height, Consumer<String> reply)
+    {
+        try
+        {
+            checkDrawing(id, admin, world, mode, parent);
+            require((height != null) == (mode.shaped && mode.volume), "height");
             ClaimBounds bounds;
             int bottom = parent == null ? minY : parent.bounds().minY();
             if (mode.shaped)
             {
-                List<OrthogonalPoint2i> path = new ArrayList<>();
-                for (BlockPoint p : corners) path.add(new OrthogonalPoint2i(p.x(), p.z()));
-                bounds = LegacyGeometry.shape(path, bottom, maxY);
+                require(!corners.isEmpty(), "shape");
+                bounds = height == null ? LegacyGeometry.outline(corners, bottom, maxY)
+                        : LegacyGeometry.outline(corners, corners.get(0).y(), height);
             }
             else
             {
@@ -988,9 +1053,8 @@ public final class LegacyClaims
         return result;
     }
 
-    private void replace(ClaimDocument replacement, Long removed) throws IOException
+    private void checkPlacement(ClaimSnapshot claim, Long removed)
     {
-        ClaimSnapshot claim = replacement.snapshot();
         ClaimBounds bounds = claim.bounds();
         LegacyGeometry.checkSize(bounds.minX(), bounds.minZ(), bounds.maxX(), bounds.maxZ());
         require(bounds.minY() >= minY && bounds.maxY() <= maxY, "height");
@@ -1010,6 +1074,13 @@ public final class LegacyClaims
                 throw new IllegalArgumentException("overlap");
             }
         }
+    }
+
+    private void replace(ClaimDocument replacement, Long removed) throws IOException
+    {
+        ClaimSnapshot claim = replacement.snapshot();
+        checkPlacement(claim, removed);
+        ClaimBounds bounds = claim.bounds();
         boolean creating = !documents.containsKey(claim.id());
         if (!claim.subdivision() && claim.ownerId() != null)
         {

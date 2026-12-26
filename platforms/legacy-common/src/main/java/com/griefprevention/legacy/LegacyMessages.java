@@ -236,7 +236,8 @@ public final class LegacyMessages implements LegacyClaims.MessageRenderer
             case "subvideo": return INSTRUCTION + text(MessageKey.SUBDIVISION_VIDEO_2, text(MessageKey.SUBDIVISION_VIDEO_URL));
             case "admin3d": return SUCCESS + message("_3DAdminClaimsMode", fallback);
             case "shaped": return INSTRUCTION + text(MessageKey.SHAPED_CLAIMS_MODE);
-            case "shapedsubdivide": return INSTRUCTION + message("ShapedSubdivisionMode", fallback);
+            case "shapedsubdivide": return INSTRUCTION + text(MessageKey.SHAPED_SUBDIVISION_MODE);
+            case "3dshaped": return INSTRUCTION + text(MessageKey.SHAPED_SUBDIVISION_MODE_3D);
             case "disabled3d": return ERROR + text(MessageKey.SUBDIVISIONS_3D_DISABLED);
             case "disabledshape": return ERROR + text(MessageKey.SHAPED_CLAIMS_DISABLED);
             case "disabledsubshape": return ERROR + text(MessageKey.SHAPED_SUB_CLAIMS_DISABLED);

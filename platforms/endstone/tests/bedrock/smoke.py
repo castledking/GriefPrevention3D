@@ -85,7 +85,7 @@ def chest(player, allowed, expected=None, pos='1 200 2', feedback=False):
 
 def account_actions(server, staff, owner, guest):
     denied = "§cYou don't have permission"
-    guest.send('/claim help', '§e/bc .* /subdivideclaim .* /3dsc ')
+    guest.send('/claim help', '§e/bc .* /subdivideclaim .* /3dsc .* /3dssc')
     guest.send('/acb TestOwner 10000', denied)
     guest.send('/scb TestOwner 700', denied)
     owner.send('/claimslist', r'100 blocks from play \+ 0 bonus = 100 total\.')
@@ -149,9 +149,62 @@ def subdivision_actions(server, owner, guest, move, reload):
             owner.send('/ut TestGuest', 'Revoked TestGuest')
             owner.send('/ct TestGuest', 'Granted TestGuest')
         log('PASS', mode, 'child geometry and container access', 'after restart' if reload else 'from shovel clicks')
+    move(owner, -.5, 200, -3.5)
+    move(guest, .5, 200, -1.5)
+    if not reload:
+        owner.send('/3dssc', '3D shaped subdivision mode')
+        for x, z in ((-3, -4), (1, -4), (1, -3), (-1, -3), (-1, -1), (-3, -1)):
+            pos = f'{x} 199 {z}'
+            server.send(f'setblock {pos} dirt', 'Block placed')
+            owner.wait(r'BLOCK \[' + pos + r'\]')
+            owner.send('click ' + pos, 'Corner set')
+        owner.send('click -3 199 -4', 'Outline closed at Y=199')
+        # This height reference is in the notch. It must not change the footprint.
+        server.send('setblock 0 201 -1 dirt', 'Block placed')
+        owner.wait(r'BLOCK \[0 201 -1\]')
+        owner.send('click 0 201 -1', 'Shaped subdivision created')
+        owner.send('/bc', 'basic claim creation mode')
+        owner.send('/ct TestGuest', 'Granted TestGuest')
+    for pos in ('-1 200 -2', '-1 202 -2', '1 200 -1'):
+        if reload:
+            server.send(f'setblock {pos} air', 'Block placed')
+        server.send(f'setblock {pos} chest', 'Block placed')
+    time.sleep(.2)
+    chest(guest, True, pos='-1 200 -2')
+    guest.send('close', 'CLOSE')
+    chest(guest, False, pos='-1 202 -2')
+    chest(guest, False, pos='1 200 -1')
+    log('PASS /3dssc chest access inside only, denied above and in notch', 'after restart' if reload else 'from shovel clicks')
+    move(owner, -1.5, 200, -2.5)
+    move(guest, -2.5, 200, -1.5)
+    low, high = '-4 200 -2', '-4 202 -2'
+    for pos in (low, high):
+        if reload:
+            server.send(f'setblock {pos} air', 'Block placed')
+        server.send(f'setblock {pos} chest', 'Block placed')
+    time.sleep(.2)
+    if not reload:
+        chest(guest, False, pos=low)
+        owner.send('west', 'LOOK west')
+        time.sleep(.2)
+        owner.send('/sr', 'Scroll resize')
+        owner.send('scroll-up', r'TEXT .*20 blocks .*199.*201')
+        chest(guest, False, pos=low)
+        owner.send('click -3 199 -4', 'Claim resized')
+        server.send('setblock -3 200 -3 torch', 'Block placed')
+        check_block(server, '-3 200 -3', 'torch')
+        owner.send('/claim scrollresize', 'Scroll resize')
+        owner.send('scroll-down', r'TEXT .*16 blocks .*199.*201')
+        owner.send('dig -3 200 -3', 'Scroll resize cancelled')
+        check_block(server, '-3 200 -3', 'torch')
+        log('PASS left-click cancelled the preview and left the clicked torch intact')
+    chest(guest, True, pos=low)
+    guest.send('close', 'CLOSE')
+    chest(guest, False, pos=high)
+    log('PASS /sr expanded the western edge and preserved the ceiling', 'after restart' if reload else 'on confirmation')
     owner.send('/claimslist', r'700 blocks from play \+ 10000 bonus = 10700 total\.')
     owner.wait('= 10600 blocks left')
-    log('PASS both subdivisions cost zero extra blocks')
+    log('PASS all three subdivisions cost zero extra blocks')
 
 
 def exercise(folder, boot):
@@ -165,7 +218,8 @@ def exercise(folder, boot):
             cleanup.callback(player.stop, 'quit')
             player.runtime_id = player.wait('SPAWN ' + name, 45).split()[2]
             aliases = set(player.wait('^ALIASES ').split()[1:])
-            missing = {'acb', 'scb', '3dsc', 'subdivideclaim', 'at', 'ct', 'tr', 'ut', 'mt', 'bc'} - aliases
+            missing = {'acb', 'scb', '3dsc', '3dssc', '3dshapedsubdivideclaims', 'subdivideclaim', 'sr',
+                       'at', 'ct', 'tr', 'ut', 'mt', 'bc'} - aliases
             if missing:
                 raise AssertionError(f'Missing Bedrock command aliases: {sorted(missing)}')
             server.wait(name + ' joined the game')

@@ -68,6 +68,7 @@ func main() {
 		}
 	}()
 	var held protocol.ItemInstance
+	var hotbar [9]protocol.ItemInstance
 	var chest []protocol.ItemInstance
 	var request int32 = 1
 	var win *packet.ContainerOpen
@@ -150,6 +151,9 @@ func main() {
 					}
 				}
 			case *packet.InventorySlot:
+				if m.WindowID == 0 && m.Slot < uint32(len(hotbar)) {
+					hotbar[m.Slot] = m.NewItem
+				}
 				if m.WindowID == 0 && m.Slot == 0 {
 					held = m.NewItem
 					fmt.Println("SLOT", held.Stack.NetworkID, held.Stack.Count)
@@ -165,6 +169,7 @@ func main() {
 				}
 
 				if m.WindowID == 0 && len(m.Content) > 0 {
+					copy(hotbar[:], m.Content)
 					held = m.Content[0]
 					fmt.Println("SLOT", held.Stack.NetworkID, held.Stack.Count)
 				}
@@ -189,6 +194,20 @@ func main() {
 			}
 			if strings.HasPrefix(line, "/") {
 				must(c.WritePacket(&packet.CommandRequest{CommandLine: line, CommandOrigin: protocol.CommandOrigin{UUID: uuid.New(), Origin: protocol.CommandOriginPlayer}, Version: "latest"}))
+			} else if line == "west" {
+				input.Yaw, input.HeadYaw, input.InteractYaw = 90, 90, 90
+				input.Pitch, input.InteractPitch = 0, 0
+				input.CameraOrientation = mgl32.Vec3{-1, 0, 0}
+				fmt.Println("LOOK west")
+			} else if line == "scroll-up" || line == "scroll-down" {
+				// The server should cancel this slot change during /sr and keep the shovel in slot 0.
+				slot := byte(8)
+				if line == "scroll-down" {
+					slot = 1
+				}
+				must(c.WritePacket(&packet.MobEquipment{EntityRuntimeID: gd.EntityRuntimeID,
+					NewItem: hotbar[slot], InventorySlot: slot, HotBarSlot: slot}))
+				fmt.Println("SCROLL 0 ->", slot)
 			} else if strings.HasPrefix(line, "take ") {
 				var slot int
 				_, err := fmt.Sscanf(line, "take %d", &slot)

@@ -91,6 +91,7 @@ public final class LegacyCommands
         mode("3d", "3dsubdivideclaims", "3dsubdivideclaim", "3dsc", "sc3d", "subdivide3d", "3dsubdivide");
         mode("shaped", "shapedclaims", "shapedclaim");
         mode("shapedsubdivide", "shapedsubdivideclaims", "shapedsubdivideclaim", "ssc", "shapedsubdivide");
+        mode("3dshaped", "shapedsubdivide3d", "3dshapedsubdivideclaims", "3dshapedsubdivideclaim", "3dssc");
         mode("admin3d", "3dadminclaims", "adminclaim3d", "adminclaims3d", "3dadminclaim", "3dac");
     }
 
@@ -159,7 +160,7 @@ public final class LegacyCommands
         }
         if (!shovelModes.isEmpty() && "claim".equalsIgnoreCase(label)
                 && args.length == 2 && "mode".equalsIgnoreCase(args[0]))
-            return matching(Arrays.asList("basic", "2d", "3d", "shaped", "shapedsubdivide"), prefix);
+            return matching(Arrays.asList("basic", "2d", "3d", "shaped", "shapedsubdivide", "3dshaped"), prefix);
         if ("aclaim".equalsIgnoreCase(label))
         {
             if (!operator) return Collections.emptyList();

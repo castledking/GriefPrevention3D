@@ -2,6 +2,7 @@ package com.griefprevention.historical;
 
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.legacy.LegacyClaims;
+import com.griefprevention.legacy.LegacyDrawing;
 import com.griefprevention.legacy.LegacyMarker;
 import com.griefprevention.legacy.LegacyMessages;
 import com.griefprevention.legacy.LegacyOutline;
@@ -13,7 +14,6 @@ import com.griefprevention.protection.BlockPoint;
 import net.minecraft.server.entity.living.player.ServerPlayerEntity;
 import net.minecraft.world.World;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -32,9 +32,7 @@ final class HistoricalTools
     private boolean suppressAir;
     private LegacyShovel selection;
     private Preview preview;
-    private final List<BlockPoint> corners = new ArrayList<>();
-    private ClaimSnapshot parent;
-    private LegacyShovelMode drawing;
+    private LegacyDrawing drawing;
 
     HistoricalTools(ServerPlayerEntity player, boolean shovel)
     {
@@ -52,7 +50,7 @@ final class HistoricalTools
 
     void cancel(UUID id)
     {
-        if (selection != null || !corners.isEmpty()) HistoricalServer.clearPreview(player, id, preview);
+        if (selection != null || drawing != null) HistoricalServer.clearPreview(player, id, preview);
     }
 
     void tick(LegacyClaims claims, LegacyMessages messages, UUID id)
@@ -138,16 +136,14 @@ final class HistoricalTools
         }
         boolean admin = Game.admin(player);
         LegacyShovelMode mode = claims.shovelMode(id);
-        if (drawing != null && drawing != mode)
+        if (drawing != null && drawing.mode != mode)
         {
             cancel(id);
-            corners.clear();
             drawing = null;
-            parent = null;
             return false;
         }
         if (mode != LegacyShovelMode.BASIC && mode != LegacyShovelMode.ADMIN)
-            return draw(claims, messages, id, admin, mode, point, at);
+            return draw(claims, messages, id, admin, mode, point);
         boolean administrative = mode == LegacyShovelMode.ADMIN;
         if (selection != null && selection.administrative != administrative)
         {
@@ -187,77 +183,17 @@ final class HistoricalTools
     }
 
     private boolean draw(LegacyClaims claims, LegacyMessages messages, UUID id, boolean admin,
-                         LegacyShovelMode mode, BlockPoint point, ClaimSnapshot at)
+                         LegacyShovelMode mode, BlockPoint point)
     {
-        if (corners.isEmpty())
-        {
-            if (mode.subdivision)
-            {
-                if (at == null || !claims.canEdit(id, at, admin))
-                {
-                    Game.message(player, "§c" + messages.text(MessageKey.NO_PERMISSION_FOR_COMMAND));
-                    return false;
-                }
-                if ((!mode.volume && at.threeDimensional())
-                        || (at.subdivision() && !claims.tools.allowNestedSubClaims))
-                {
-                    Game.message(player, "§c" + messages.text(MessageKey.RESIZE_FAIL_OVERLAP_SUBDIVISION));
-                    return false;
-                }
-                parent = at;
-            }
-            else if (at != null)
-            {
-                Game.message(player, "§c" + messages.text(MessageKey.CREATE_CLAIM_FAIL_OVERLAP_SHORT));
-                return false;
-            }
-            drawing = mode;
-        }
-        else if (parent != null && !parent.bounds().contains(point.x(), point.y(), point.z(), !parent.threeDimensional()))
-        {
-            Game.message(player, "§c" + messages.text(MessageKey.RESIZE_FAIL_SUBDIVISION_EXCEEDS_PARENT));
-            return false;
-        }
-        if (corners.isEmpty() || (mode.shaped && !sameColumn(corners.get(0), point)))
-        {
-            if (!corners.isEmpty())
-            {
-                BlockPoint previous = corners.get(corners.size() - 1);
-                if (sameColumn(previous, point)) return false;
-                if (corners.size() >= 64 || (previous.x() != point.x() && previous.z() != point.z()))
-                {
-                    Game.message(player, "§c" + messages.message("ShapedAxis",
-                            "Choose a corner on the same X or Z as your previous corner."));
-                    return false;
-                }
-            }
-            corners.add(point);
-            preview = HistoricalServer.preview(player, id);
-            for (BlockPoint corner : corners) preview.show(player, corner, LegacyMarker.CORNER);
-            if (mode.shaped) Game.message(player, "§e" + messages.message("ShapedCornerPlaced",
-                    "Corner set. Click the first corner again to close the outline."));
-            else Game.message(player, "§e" + messages.text(mode.subdivision ?
-                    MessageKey.SUBDIVISION_START : MessageKey.CLAIM_START));
-            return false;
-        }
-        List<BlockPoint> path = new ArrayList<>(corners);
-        if (!mode.shaped)
-        {
-            if (point.equals(corners.get(0))) return false;
-            path.add(point);
-        }
-        ClaimSnapshot result = claims.drawSelection(id, admin, world(level), mode, parent, path,
-                line -> Game.message(player, line));
+        if (drawing == null) drawing = new LegacyDrawing(mode);
+        ClaimSnapshot result = drawing.click(claims, messages, id, admin, world(level), point,
+                line -> Game.message(player, line), corners -> {
+                    preview = HistoricalServer.preview(player, id);
+                    for (BlockPoint corner : corners) preview.show(player, corner, LegacyMarker.CORNER);
+                });
         if (result == null) return false;
-        corners.clear();
-        parent = null;
         drawing = null;
         show(id, result, point.y());
         return true;
-    }
-
-    private static boolean sameColumn(BlockPoint a, BlockPoint b)
-    {
-        return a.x() == b.x() && a.z() == b.z();
     }
 }

@@ -6,7 +6,8 @@ from endstone import Player
 from endstone.event import (
     ActorDamageEvent, ActorExplodeEvent, BlockBreakEvent, BlockExplodeEvent, BlockFromToEvent,
     BlockPistonExtendEvent, BlockPistonRetractEvent, BlockPlaceEvent, EventPriority,
-    PacketSendEvent, PlayerInteractActorEvent, PlayerInteractEvent, PlayerItemHeldEvent, event_handler,
+    PacketSendEvent, PlayerDeathEvent, PlayerDimensionChangeEvent, PlayerDropItemEvent, PlayerInteractActorEvent,
+    PlayerInteractEvent, PlayerItemHeldEvent, event_handler,
 )
 from endstone.level import Dimension
 
@@ -137,6 +138,10 @@ class Protection:
         if not event.has_block:
             return True
         player, block = event.player, event.block
+        if str(player.runtime_id) in self.plugin.scrolling:
+            action = "apply" if event.action == PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK else "cancel"
+            self.plugin.scroll(player, action)
+            return False
         if event.action != PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK:
             return self.allowed("build", block.location, player)
         item = item_name(event.item) if event.has_item and event.item else None
@@ -171,11 +176,37 @@ class Protection:
         # Buckets, flint and other items can change the adjoining block before a place event.
         return not item or self.allowed("build", block.get_relative(event.block_face).location, player)
 
+    def _reset_tool(self, player):
+        try:
+            self.plugin.request("reset", player)
+        except EngineError as error:
+            self.plugin.fail(error)
+
+    @event_handler
+    def death(self, event: PlayerDeathEvent):
+        self._reset_tool(event.player)
+
+    @event_handler
+    def dimension_change(self, event: PlayerDimensionChangeEvent):
+        self._reset_tool(event.player)
+
+    @guard
+    def drop(self, event: PlayerDropItemEvent):
+        if str(event.player.runtime_id) not in self.plugin.scrolling:
+            return True
+        self.plugin.scroll(event.player, "cancel")
+        return False
+
     @event_handler(ignore_cancelled=True)
     def held(self, event: PlayerItemHeldEvent):
         try:
-            self.plugin.request("reset", event.player)
+            if str(event.player.runtime_id) in self.plugin.scrolling:
+                if self.plugin.scroll(event.player, "step", event):
+                    event.cancel()
+            else:
+                self.plugin.request("reset", event.player)
         except EngineError as error:
+            event.cancel()
             self.plugin.fail(error)
 
     @guard

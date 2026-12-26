@@ -14,6 +14,7 @@ COMMANDS = {
     "claim": "Claim land, inspect it, resize it or manage trust",
     "create": "Create a claim here",
     "claimkit": "Receive the configured claim tools",
+    "scrollresize": "Aim and scroll to resize a shaped subdivision",
     "claimslist": "List your claims and available blocks",
     "trust": "Allow building in this claim",
     "accesstrust": "Allow access in this claim",
@@ -31,6 +32,7 @@ COMMANDS = {
     "subdivide3d": "Select opposite corners of a 3D subdivision",
     "shapedclaims": "Outline a shaped claim with the golden shovel",
     "shapedsubdivideclaims": "Outline a shaped subdivision with the golden shovel",
+    "shapedsubdivide3d": "Outline a shaped subdivision and select its other height",
     "aclaim": "Manage administrative claims",
     "adminclaims": "Create administrative claims",
     "adminclaims3d": "Select opposite corners of a 3D administrative claim",
@@ -46,11 +48,13 @@ COMMANDS = {
 
 ALIASES = {
     "basicclaims": ["bc"],
+    "scrollresize": ["sr", "src", "scrollresizeclaim"],
     "subdivideclaims": ["sc", "subdivideclaim"],
     # Endstone's usage parser requires an alphabetic command name. Aliases may start with a digit.
     "subdivide3d": ["3dsubdivideclaims", "3dsubdivideclaim", "3dsc", "sc3d", "3dsubdivide"],
     "shapedclaims": ["shapedclaim"],
     "shapedsubdivideclaims": ["shapedsubdivideclaim", "ssc", "shapedsubdivide"],
+    "shapedsubdivide3d": ["3dshapedsubdivideclaims", "3dshapedsubdivideclaim", "3dssc"],
     "adminclaims": ["ac", "aclaims"],
     "adminclaims3d": ["3dadminclaims", "adminclaim3d", "3dadminclaim", "3dac"],
     "adjustbonusclaimblocks": ["acb"],
@@ -86,6 +90,7 @@ class GriefPrevention3D(Plugin):
     def on_enable(self):
         self.engine = None
         self.sessions = {}
+        self.scrolling = set()
         self.last_active = {}
         self.failed = False
         try:
@@ -131,6 +136,7 @@ class GriefPrevention3D(Plugin):
     def quit(self, event: PlayerQuitEvent):
         token = str(event.player.runtime_id)
         self.protection.forget(token)
+        self.scrolling.discard(token)
         if self.sessions.pop(token, None) is not None:
             self.last_active.pop(token, None)
             try:
@@ -165,7 +171,29 @@ class GriefPrevention3D(Plugin):
             fields.update(session=token, staff=player.is_op)
         if location is not None:
             fields.update(world=world(location.dimension), point=point(location))
-        return self.engine.call(op, **fields)
+        reply = self.engine.call(op, **fields)
+        if player is not None and op in ("command", "scroll", "shovel", "reset"):
+            if reply.get("scrolling"):
+                self.scrolling.add(token)
+            else:
+                self.scrolling.discard(token)
+        return reply
+
+    def scroll(self, player, action, event=None):
+        loc = player.location
+        look = loc.direction
+        inventory = player.inventory
+        slot = event.previous_slot if event else inventory.held_item_slot
+        item = inventory.get_item(slot)
+        reply = self.request("scroll", player, loc, label=action, previousSlot=slot,
+                             newSlot=event.new_slot if event else slot,
+                             shovel=bool(item and item_name(item) == "minecraft:golden_shovel"),
+                             ray=[loc.x, loc.y + (1.27 if player.is_sneaking else 1.62), loc.z,
+                                  look.x, look.y, look.z])
+        self.show(player, reply)
+        if action == "apply":
+            self.protection.recheck()
+        return reply["allowed"]
 
     def show(self, player, result):
         for line in result["messages"]:
@@ -212,6 +240,13 @@ class GriefPrevention3D(Plugin):
         try:
             if command.name == "claimkit" or (command.name == "claim" and words and words[0].lower() == "kit"):
                 self._kit(sender, words if command.name == "claimkit" else words[1:])
+                return True
+            if command.name == "scrollresize" or (command.name == "claim" and words and words[0].lower() in ("scrollresize", "sr")):
+                options = words if command.name == "scrollresize" else words[1:]
+                if options and (len(options) != 1 or options[0].lower() not in ("apply", "cancel")):
+                    sender.send_message("§e/sr [apply|cancel]")
+                    return True
+                self.scroll(sender, options[0].lower() if options else "start")
                 return True
             loc = sender.location
             result = self.request("command", sender, loc, label=command.name, args=words, yaw=loc.yaw, pitch=loc.pitch)

@@ -65,6 +65,7 @@ class ClaimTests(unittest.TestCase):
             names.extend([name, *metadata["aliases"]])
         self.assertCountEqual(self.engine.commands, names)
         self.assertIn("/3dsc", str(self.command("claim", "help")["messages"]))
+        self.assertIn("/3dssc", str(self.command("claim", "help")["messages"]))
         self.assertNotIn("/acb", str(self.command("aclaim", "help", okay=False)["messages"]))
         self.assertIn("/acb", str(self.command("aclaim", "help", staff=True)["messages"]))
 
@@ -173,7 +174,7 @@ class ClaimTests(unittest.TestCase):
             settings = settings.replace(option + ": true", option + ": false")
         config.write_text(settings)
         self.start()
-        for label in ("3dsc", "shapedclaims", "ssc"):
+        for label in ("3dsc", "shapedclaims", "ssc", "3dssc"):
             self.command(label, okay=False)
         self.command("claim", "mode", "3d", okay=False)
         self.assertFalse(self.allowed("build"))
@@ -193,6 +194,143 @@ class ClaimTests(unittest.TestCase):
         self.command("tr", "Other Player")
         self.assertTrue(self.allowed("build", point=(5, 90, 5)))
         self.assertFalse(self.allowed("build", point=(6, 90, 5)))
+
+    def close_volume(self, anchor=-12, staff=False):
+        # The remaining terrain heights must not tilt the plane or set a ceiling.
+        path = ((-2, -2), (2, -2), (2, 0), (0, 0), (0, 2), (-2, 2))
+        for i, (x, z) in enumerate(path):
+            marks = self.click(x, anchor + i, z, staff=staff)
+            self.assertEqual({anchor}, {p[1] for p in marks})
+        result = self.engine.call("shovel", session="a", point=(-2, anchor + 1, -2), world=WORLD, staff=staff)
+        self.assertTrue(result["allowed"], result)
+        self.assertIn(f"Outline closed at Y={anchor}", str(result["messages"]))
+        self.assertEqual(6, len(result["markers"]))
+
+    def test_shaped_volume_uses_explicit_height_preserves_cutout_and_stacks(self):
+        self.command("claim")
+        self.command("3dssc", actor="b")
+        self.click(-2, -12, -2, actor="b", okay=False)
+        self.command("claim", "mode", "3dshaped")
+        self.close_volume()
+        self.click(0, -65, 0, okay=False)
+        frame = self.click(12, -14, 12)  # Only the height matters on this click.
+        self.assertEqual({-14, -13, -12}, {p[1] for p in frame})
+        self.assertEqual({"FRAME"}, {p[3] for p in frame})
+        self.command("ct", "Other Player")
+        self.command("3dshapedsubdivideclaims")
+        self.close_volume(-16)
+        self.click(0, -14, 0, okay=False)  # Inclusive face shared with the older sibling.
+        self.click(0, -15, 0)
+        self.command("tr", "Other Player", point=(0, -16, 0))
+        self.engine.close()
+        self.start()
+        for y in (-16, -15):
+            self.assertTrue(self.allowed("build", point=(2, y, 0)))
+        for y in (-14, -13, -12):
+            self.assertTrue(self.allowed("use", point=(-2, y, 2)))
+            self.assertFalse(self.allowed("build", point=(-2, y, 2)))
+        for point in ((0, -17, 0), (0, -11, 0), (2, -13, 2), (2, -15, 2)):
+            self.assertFalse(self.allowed("use", point=point))
+        self.command("claim", "extend", "down", "1", okay=False)
+        self.command("claim", "extend", "up", "2")
+        self.assertTrue(self.allowed("use", point=(0, -10, 0)))
+        self.assertFalse(self.allowed("use", point=(2, -10, 2)))
+        self.assertFalse(self.allowed("use", point=(0, -9, 0)))
+
+    def test_shaped_scroll_target_preview_cancel_resize_and_restart(self):
+        self.command("claim")
+        self.command("3dssc")
+        self.close_volume()
+        self.click(0, -14, 0)
+        self.command("ct", "Other Player")
+
+        def scroll(action, actor="a", slot=8, tool=True, okay=True, ray=(-3.5, -13, -1.5, 1, 0, 0)):
+            # From west of the outline, point at the northwest corner block.
+            result = self.engine.call("scroll", session=actor, point=(-4, -14, -2), world=WORLD, label=action,
+                                      ray=ray, previousSlot=0, newSlot=slot, shovel=tool)
+            self.assertEqual(okay, result["allowed"], result)
+            return result
+
+        scroll("start", actor="b", okay=False)
+        scroll("start", tool=False, okay=False)
+        scroll("start")
+        self.assertTrue(scroll("step", slot=1)["markers"])
+        self.assertFalse(self.allowed("use", point=(-3, -13, -2)))
+        self.assertFalse(scroll("cancel")["scrolling"])
+        self.assertFalse(self.allowed("use", point=(-3, -13, -2)))
+        scroll("start")
+        self.assertFalse(scroll("step", slot=4, okay=False)["scrolling"])
+        scroll("start")
+        scroll("step", slot=1)
+        self.assertFalse(scroll("apply")["scrolling"])
+        self.assertTrue(self.allowed("use", point=(-3, -13, -2)))
+        self.assertFalse(self.allowed("use", point=(-3, -11, -2)))
+        scroll("start")
+        scroll("step", ray=(0.5, -13, -1.5, 0, 1, 0))
+        scroll("apply")
+        self.engine.close()
+        self.start()
+        self.assertTrue(self.allowed("use", point=(-3, -11, -2)))
+        self.assertFalse(self.allowed("use", point=(-3, -10, -2)))
+        self.assertFalse(self.allowed("use", point=(1, -12, 1)))
+        self.assertFalse(self.allowed("build", point=(-3, -13, -2)))
+
+    def test_shaped_scroll_parent_boundary_and_mode_switch(self):
+        self.command("claim")
+        self.command("3dssc")
+        self.close_volume()
+        self.click(0, -14, 0)
+
+        def scroll(label):
+            return self.engine.call("scroll", session="a", point=(0, -12, 0), world=WORLD, label=label,
+                                    ray=(.5, -12, .5, -1, 0, 0), previousSlot=0, newSlot=8, shovel=True)
+
+        self.assertTrue(scroll("start")["scrolling"])
+        for _ in range(3):
+            self.assertTrue(scroll("step")["allowed"])
+        self.assertFalse(scroll("apply")["allowed"])
+        self.command("bc")
+        self.assertFalse(scroll("apply")["allowed"])
+        self.command("ct", "Other Player")
+        self.assertFalse(self.allowed("use", point=(-3, -13, 0)))
+
+    def test_shaped_height_stage_rechecks_parent_limits_and_live_authority(self):
+        self.command("claim")
+        self.command("3dsc")
+        self.click(-3, -16, -3)
+        self.click(3, -10, 3)
+        self.command("3dssc")
+        self.close_volume()
+        self.click(1, -17, 0, okay=False)
+        self.click(1, -9, 0, okay=False)
+        self.click(1, -10, 0)
+        self.command("tr", "Other Player")
+        self.assertTrue(self.allowed("build", point=(0, -10, 0)))
+        self.assertFalse(self.allowed("build", point=(0, -13, 0)))
+        self.command("claim", "extend", "up", "1", okay=False)
+        self.command("claim", "extend", "down", "4")
+        self.assertTrue(self.allowed("build", point=(0, -16, 0)))
+        self.assertFalse(self.allowed("build", point=(1, -16, 1)))
+        self.command("claim", "extend", "down", "1", okay=False)
+
+    def test_shaped_height_stage_cancels_and_rejects_lost_admin_privileges(self):
+        self.command("adminclaims", staff=True)
+        self.command("claim", staff=True)
+        self.command("3dssc", staff=True)
+        self.close_volume(staff=True)
+        self.click(0, -13, 0, okay=False)
+        self.engine.call("reset", session="a")
+        self.close_volume(staff=True)
+        self.click(0, -13, 0, staff=True, world=NETHER, okay=False)
+        self.close_volume(staff=True)
+        self.command("ssc", staff=True)
+        self.assertEqual(1, len(self.click(0, -13, 0, staff=True)))
+        self.command("bc", staff=True)
+        self.command("3dssc", staff=True)
+        self.close_volume(staff=True)
+        frame = self.click(0, -12, 0, staff=True)
+        self.assertEqual({-12}, {p[1] for p in frame})
+        self.assertEqual({"FRAME"}, {p[3] for p in frame})
 
     def test_xuid_is_the_online_identity(self):
         for xuid in ("", "0", "00101", "-1", "18446744073709551616", "101", None):

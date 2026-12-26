@@ -9,7 +9,8 @@ public enum LegacyShovelMode
     SUBDIVIDE(true, false, false),
     SUBDIVIDE_3D(true, true, false),
     SHAPED(false, false, true),
-    SHAPED_SUBDIVIDE(true, false, true);
+    SHAPED_SUBDIVIDE(true, false, true),
+    SHAPED_SUBDIVIDE_3D(true, true, true);
 
     public final boolean subdivision, volume, shaped;
 
