@@ -109,6 +109,18 @@ checkers may log failed outbound lookups. Never install the probe on a live serv
 * The test plugin creates a 3D subdivision, a shaped subdivision with a nested child
   and an L-shaped top-level claim. It checks their edges, floors, ceilings and cutouts
   before and after restart.
+* On 1.7.10, lightning can replace a pig without a creature damage event. In
+  CraftBukkit and Crucible control runs, both a direct hit and a bolt two blocks
+  outside the claim converted a claimed pig. A dedicated 1.7.10 listener now
+  checks the pig's location in `PigZapEvent` when `Claims.ProtectCreatures` is on.
+  The [lightning probe](probe/LegacyLightningProbe.java) puts one pig on each
+  side of the boundary. It strikes the claimed pen on one platform and the
+  wilderness pen on another. For both strikes the claimed pig survives and
+  only the wilderness pig becomes a pig zombie. With protection off, a third
+  strike converts both pigs. The probe checks the event, pig survival and
+  live replacements after 40 ticks. All six outcomes passed on CraftBukkit,
+  Spigot, PaperSpigot, Crucible and both Thermos builds. The probe disables
+  fire ticks for these strikes, so lightning ignition still needs separate coverage.
 * The probe dispatches Bukkit events through the server plugin manager for placement,
   breaking, cow damage, player combat, explosions, fire, fluids, sticky piston movement,
   double chests and hoppers. These checks verify listener decisions. A complete in-world

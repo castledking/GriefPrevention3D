@@ -201,6 +201,9 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
                 interactions(true);
                 mechanics();
                 break;
+            case "lightning":
+                new LegacyLightningProbe(this, gp, world).start();
+                return true;
             case "trusted":
                 interactions(false);
                 break;

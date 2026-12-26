@@ -167,6 +167,7 @@ def exercise(owner, guest, console, restart, machine):
     if guest.opened:
         raise AssertionError("Untrusted player opened a container")
     probe("untrusted")
+    probe("lightning")
     if isinstance(guest, FmlClient):
         probe("hybrid")
         if machine:

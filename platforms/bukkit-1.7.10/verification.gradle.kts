@@ -4,6 +4,7 @@ val pluginJar = tasks.named<Jar>("jar").flatMap { it.archiveFile }
 val probeRoot = file("platforms/bukkit-1.7.10")
 val compileBukkit1710Probe = tasks.register<JavaCompile>("compileBukkit1710Probe") {
     source(probeRoot.resolve("probe/LegacyProtectionProbe.java"))
+    source(probeRoot.resolve("probe/LegacyLightningProbe.java"))
     classpath = files(pluginJar, bukkit1710)
     options.release.set(8)
     options.encoding = "UTF-8"
@@ -30,6 +31,7 @@ tasks.register<JavaExec>("checkBukkit1710") {
     mainClass.set("com.griefprevention.compat.legacy.LegacyClassLoadingCheck")
     args(tasks.named<JavaExec>("checkLegacyClassLoading").get().args.orEmpty())
     args("me.ryanhamshire.GriefPrevention.compat.CompatUtil",
+         "me.ryanhamshire.GriefPrevention.LegacyPigZapHandler",
          "me.ryanhamshire.GriefPrevention.PlayerEventHandler#listeners-1.7")
 }
 
