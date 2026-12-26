@@ -10,9 +10,13 @@ import net.minecraft.server.Packet7UseEntity;
 import net.minecraft.server.Packet13PlayerLookMove;
 import net.minecraft.server.Packet14BlockDig;
 import net.minecraft.server.Packet15Place;
+import net.minecraft.server.Packet21PickupSpawn;
+import net.minecraft.server.Packet22Collect;
 import net.minecraft.server.Packet53BlockChange;
 import net.minecraft.server.Packet100OpenWindow;
 import net.minecraft.server.Packet101CloseWindow;
+import net.minecraft.server.Packet102WindowClick;
+import net.minecraft.server.Packet106Transaction;
 import net.minecraft.server.Packet255KickDisconnect;
 
 import java.io.Closeable;
@@ -40,7 +44,10 @@ public final class BetaSmoke implements Closeable
     private final DataOutputStream output;
     private int windows;
     private int slots;
+    private int windowId, closedId;
+    private short transaction;
     private int entityId;
+    private Packet21PickupSpawn dropped;
 
     public static void main(String[] args) throws Exception
     {
@@ -248,13 +255,31 @@ public final class BetaSmoke implements Closeable
         guest.chest(104, 98, 0);
         owner.chest(104, 98, 54);
         owner.command("/gp3d trust GuestTest container", "Updated claim #");
-        guest.chest(104, 98, 54);
+        guest.command("/gpfixture seedwindow", "ready=seedwindow");
+        guest.openWindow(104, 98, 54);
+        // A change that retains access must leave the same window usable.
+        owner.command("/gp3d trust GuestTest build", "Updated claim #");
+        guest.slot(0, 3, true);
+        guest.slot(54, 0, true);
+        owner.checkResult("window", "diamonds=", "0,5 player=3 cursor=0");
         owner.command("/gp3d untrust GuestTest", "Updated claim #");
+        guest.verifyClosed(27, 5, "window", "0,5 player=3 cursor=0");
         guest.chest(104, 98, 0);
+        guest.overflow(owner, 64, 0); // Full inventory, entire cursor drops.
+        guest.overflow(owner, 63, 3); // One diamond still fits, two drop.
         owner.command("/gp3d delete", "Updated claim #");
-        guest.chest(104, 98, 54);
         guest.build("100 100 100", true);
+        // Open in wilderness. Put three diamonds on the cursor, then claim just
+        // one half of the inventory and retry a transfer through the old window.
+        guest.command("/gpfixture seedwindow", "ready=seedwindow");
+        guest.openWindow(104, 98, 54);
+        guest.slot(0, 3, true);
+        owner.checkResult("window", "diamonds=", "0,5 player=0 cursor=3");
         owner.command("/gp3d 3d 3 4", "Created claim #");
+        guest.verifyClosed(27, 5, "window", "0,5 player=3 cursor=0");
+        guest.blockWindow(owner, 54, 27);
+        guest.blockWindow(owner, 61, 3);
+        guest.blockWindow(owner, 23, 9);
         guest.build("100 99 100", true);
         guest.build("100 100 100", false);
         guest.build("100 103 100", false);
@@ -270,6 +295,15 @@ public final class BetaSmoke implements Closeable
         guest.build("100 101 100", true);
         owner.command("/gp3d delete", "Updated claim #");
         owner.command("/gp3d delete", "Updated claim #");
+        owner.command("/gp3d delete", "Updated claim #");
+        // Reverse the double chest. A notch leaves x=103 in wilderness but
+        // claims x=104, so the second backing inventory must also be checked.
+        guest.command("/gpfixture seedwindow", "ready=seedwindow");
+        guest.openWindow(103, 98, 54);
+        owner.command("/gp3d shape 98,97 101,97 101,100 104,100 104,97 106,97 106,102 98,102", "Created claim #");
+        guest.verifyClosed(0, 3, "window", "3,5 player=0 cursor=0");
+        guest.build("103 100 99", true);
+        guest.build("104 100 99", false);
         owner.command("/gp3d delete", "Updated claim #");
         owner.command("/gp3d shape 98,98 104,98 104,101 101,101 101,104 98,104", "Created claim #");
         guest.build("99 100 103", false);
@@ -419,14 +453,80 @@ public final class BetaSmoke implements Closeable
 
     private void chest(int x, int z, int expectedSlots) throws IOException
     {
+        openWindow(x, z, expectedSlots);
+        if (expectedSlots > 0) send(new Packet101CloseWindow(windowId));
+    }
+
+    private void blockWindow(BetaSmoke owner, int type, int size) throws IOException
+    {
+        owner.command("/gp3d trust GuestTest container", "Updated claim #");
+        command("/gpfixture seedblock " + type, "ready=seedblock");
+        openWindow(102, 100, size);
+        owner.command("/gp3d untrust GuestTest", "Updated claim #");
+        verifyClosed(0, 3, "window block", "3 player=0 cursor=0");
+    }
+
+    private void overflow(BetaSmoke owner, int lastStack, int collected) throws IOException
+    {
+        owner.command("/gp3d trust GuestTest container", "Updated claim #");
+        command("/gpfixture seedwindow", "ready=seedwindow");
+        openWindow(104, 98, 54);
+        owner.command("/gpfixture fillwindow " + lastStack, "ready=fillwindow");
+        slot(0, 3, true);
+        int initial = 35 * 64 + lastStack;
+        int excess = 3 - (64 - lastStack);
+        owner.checkResult("overflow", "diamonds=", "0,5 player=" + initial + " cursor=3 dropped=0 owner=" + collected);
+        dropped = null;
+        owner.command("/gp3d untrust GuestTest", "Updated claim #");
+        verifyClosed(27, 5, "overflow", "0,5 player=2304 cursor=0 dropped=" + excess + " owner=" + collected);
+        if (dropped == null) waitFor(packet -> dropped != null, "overflow item spawn");
+        if (dropped.i != excess) throw new AssertionError("Unexpected overflow amount " + dropped.i);
+        owner.command("/gpfixture collect", "ready=collect");
+        waitFor(packet -> packet instanceof Packet22Collect && ((Packet22Collect) packet).a == dropped.a
+                && ((Packet22Collect) packet).b == owner.entityId, "owner picked up " + excess + " dropped diamonds");
+        checkResult("overflow", "diamonds=", "0,5 player=2304 cursor=0 dropped=0 owner=" + (collected + excess));
+        owner.command("/gpfixture return", "ready=return");
+    }
+
+    private void verifyClosed(int index, int count, String probe, String expected) throws IOException
+    {
+        slot(index, count, false);
+        slot(slots + 1, 0, false);
+        if (closedId != windowId) waitFor(packet -> closedId == windowId, "server close before chat");
+        checkResult(probe, "diamonds=", expected);
+    }
+
+    private void slot(int index, int count, boolean accepted) throws IOException
+    {
+        Packet102WindowClick click = new Packet102WindowClick();
+        click.a = windowId;
+        click.b = index;
+        click.d = ++transaction;
+        if (count > 0) click.e = new net.minecraft.server.ItemStack(264, count, 0);
+        send(click);
+        // Beta ignores clicks for a closed window without sending a transaction.
+        // The next ordered fixture response verifies the physical slot contents.
+        if (!accepted) return;
+        if (closedId == windowId) throw new AssertionError("Window already closed before slot " + index);
+        Packet ack = waitFor(packet -> closedId == windowId || packet instanceof Packet106Transaction
+                && ((Packet106Transaction) packet).a == windowId && ((Packet106Transaction) packet).b == transaction,
+                "slot transaction " + index);
+        if (closedId == windowId) throw new AssertionError("Unexpected close at slot " + index);
+        if (!((Packet106Transaction) ack).c) throw new AssertionError("Rejected transaction at slot " + index);
+    }
+
+    private void openWindow(int x, int z, int expectedSlots) throws IOException
+    {
         hold(0);
         int before = windows;
         slots = 0;
         click(x, 100, z);
-        hold(0); // ordered chat reply is a barrier after the open-window packet
+        // UberBukkit closes any open window on chat, including a fixture command.
+        if (expectedSlots == 0) hold(0);
+        else waitFor(packet -> packet instanceof Packet100OpenWindow, "server open");
         if (windows != before + (expectedSlots > 0 ? 1 : 0) || slots != expectedSlots)
-            throw new AssertionError("chest at " + x + "," + z + " expected " + expectedSlots + " slots, got " + slots);
-        System.out.println("PASS chest at " + x + "," + z + " opened slots=" + slots);
+            throw new AssertionError("window at " + x + "," + z + " expected " + expectedSlots + " slots, got " + slots);
+        System.out.println("PASS window at " + x + "," + z + " opened slots=" + slots);
     }
 
     private void torch(boolean allowed) throws IOException
@@ -459,6 +559,8 @@ public final class BetaSmoke implements Closeable
             if (packet instanceof Packet255KickDisconnect) throw new IOException(((Packet255KickDisconnect) packet).a);
             if (packet instanceof Packet0KeepAlive) send(new Packet0KeepAlive());
             if (packet instanceof Packet1Login) entityId = ((Packet1Login) packet).a;
+            if (packet instanceof Packet21PickupSpawn && ((Packet21PickupSpawn) packet).h == 264)
+                dropped = (Packet21PickupSpawn) packet;
             if (packet instanceof Packet3Chat)
             {
                 last = ((Packet3Chat) packet).message;
@@ -473,8 +575,11 @@ public final class BetaSmoke implements Closeable
             {
                 windows++;
                 slots = ((Packet100OpenWindow) packet).d;
-                send(new Packet101CloseWindow(((Packet100OpenWindow) packet).a));
+                windowId = ((Packet100OpenWindow) packet).a;
+                closedId = -1;
+                transaction = 0;
             }
+            if (packet instanceof Packet101CloseWindow) closedId = ((Packet101CloseWindow) packet).a;
             if (match.test(packet))
             {
                 System.out.println("PASS " + description);

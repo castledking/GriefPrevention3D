@@ -1,5 +1,6 @@
 package com.griefprevention.poseidon;
 
+import net.minecraft.server.IInventory;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -8,10 +9,12 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.entity.CraftEntity;
+import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Boat;
 import org.bukkit.entity.Egg;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
@@ -122,6 +125,35 @@ public final class BetaFixture extends JavaPlugin implements Listener
         getServer().getLogger().info("[GP3DTestFixture] Online at shutdown: " + getServer().getOnlinePlayers().length);
     }
 
+    private static IInventory inventory(World world, int x, int z)
+    {
+        return (IInventory) ((CraftWorld) world).getHandle().getTileEntity(x, 100, z);
+    }
+
+    private static int diamonds(IInventory inventory)
+    {
+        int count = 0;
+        for (int slot = 0; slot < inventory.getSize(); slot++) count += diamonds(inventory.getItem(slot));
+        return count;
+    }
+
+    private static int diamonds(net.minecraft.server.ItemStack item)
+    {
+        return item != null && item.id == 264 ? item.count : 0;
+    }
+
+    private static int droppedDiamonds(World world)
+    {
+        int count = 0;
+        for (Entity entity : world.getEntities())
+        {
+            if (!(entity instanceof Item)) continue;
+            ItemStack stack = ((Item) entity).getItemStack();
+            if (stack.getTypeId() == 264) count += stack.getAmount();
+        }
+        return count;
+    }
+
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args)
     {
@@ -154,6 +186,50 @@ public final class BetaFixture extends JavaPlugin implements Listener
                 break;
             case "block":
                 player.sendMessage("block=" + world.getBlockTypeIdAt(100, 100, 102));
+                return true;
+            case "seedblock":
+                player.getInventory().clear();
+                // Replacing a container normally spills its contents into the next test.
+                inventory(world, 102, 100).setItem(0, null);
+                world.getBlockAt(102, 100, 100).setTypeId(Integer.parseInt(args[1]));
+                inventory(world, 102, 100).setItem(0, new net.minecraft.server.ItemStack(264, 3, 0));
+                break;
+            case "seedwindow":
+                // Keep both halves of the chest within the shortest host's inventory reach.
+                player.teleport(new Location(world, 103.5, 100, 99.5));
+                player.getInventory().clear();
+                inventory(world, 103, 98).setItem(0, new net.minecraft.server.ItemStack(264, 3, 0));
+                inventory(world, 104, 98).setItem(0, new net.minecraft.server.ItemStack(264, 5, 0));
+                break;
+            case "fillwindow":
+                Player guest = getServer().getPlayer("GuestTest");
+                for (int slot = 0; slot < 36; slot++)
+                    guest.getInventory().setItem(slot, new ItemStack(264, slot == 35 ? Integer.parseInt(args[1]) : 64));
+                guest.updateInventory();
+                break;
+            case "collect":
+                // Wait past the 40-tick pickup delay. Some hosts check pickup only on movement.
+                getServer().getScheduler().scheduleSyncDelayedTask(this, () -> {
+                    for (Entity entity : world.getEntities())
+                    {
+                        if (entity instanceof Item && ((Item) entity).getItemStack().getTypeId() == 264)
+                        {
+                            player.teleport(entity.getLocation());
+                            player.sendMessage("ready=collect");
+                            return;
+                        }
+                    }
+                    throw new AssertionError("Missing overflow stack");
+                }, 50);
+                return true;
+            case "window":
+            case "overflow":
+                net.minecraft.server.InventoryPlayer carried = ((CraftPlayer) getServer().getPlayer("GuestTest")).getHandle().inventory;
+                String stored = args.length == 2 ? String.valueOf(diamonds(inventory(world, 102, 100)))
+                        : diamonds(inventory(world, 103, 98)) + "," + diamonds(inventory(world, 104, 98));
+                String extra = "overflow".equals(args[0]) ? " dropped=" + droppedDiamonds(world)
+                        + " owner=" + diamonds(((CraftPlayer) getServer().getPlayer("LandOwner")).getHandle().inventory) : "";
+                player.sendMessage("diamonds=" + stored + " player=" + diamonds(carried) + " cursor=" + diamonds(carried.j()) + extra);
                 return true;
             case "edgechest":
                 ItemStack held = player.getItemInHand();

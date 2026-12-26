@@ -30,6 +30,7 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
     private final Map<Player, Runnable> previews = new IdentityHashMap<>();
     private BetaIdentity identity;
     private LegacyClaims claims;
+    private BetaWindows windows;
     private boolean ready;
 
     @Override
@@ -45,6 +46,7 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
             Path folder = getDataFolder().toPath();
             identity = BetaIdentity.load(folder, getServer().getOnlineMode());
             claims = new LegacyClaims(folder.resolve("data"), 0, 127);
+            windows = new BetaWindows(claims);
             new BetaProtection(this, claims).register();
 
             getServer().getPluginManager().registerEvent(Event.Type.PLAYER_JOIN, this,
@@ -125,9 +127,14 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
         if (!ready || id == null || !player.hasPermission("griefprevention.claims")) return;
         World world = at.getWorld();
         Set<BlockPoint> points = new LinkedHashSet<>();
-        claims.command(id, player.hasPermission("griefprevention.adminclaims"),
+        boolean success = claims.command(id, player.hasPermission("griefprevention.adminclaims"),
                 world.getName(), at.getBlockX(), at.getBlockY(), at.getBlockZ(), args,
                 message -> send(player, message), points::add);
+        // A previously accessible inventory can become protected on creation,
+        // subdivision, resize or a change in trust. Close it before the next client click.
+        if (success && !"show".equalsIgnoreCase(args[0]) && !"blocks".equalsIgnoreCase(args[0])
+                && !"pvp".equalsIgnoreCase(args[0]))
+            players.forEach(windows::recheck);
         if (!points.isEmpty()) show(player, world, points);
     }
 
