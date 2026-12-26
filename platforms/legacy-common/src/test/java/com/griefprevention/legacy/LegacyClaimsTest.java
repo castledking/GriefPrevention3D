@@ -217,6 +217,43 @@ class LegacyClaimsTest
         assertThrows(IllegalStateException.class, this::open);
     }
 
+    @Test void migrationPreservesNestedPermissionsAndBalancesAcrossAccountRenames() throws Exception
+    {
+        ok("claim");
+        ok("trust Bob");
+        ok("sub 3 6");
+        ok("untrust Bob");
+        ok("sub 1 2");
+        ok("trust Bob container");
+        for (int i = 0; i < 10; i++) claims.accrue(alice);
+        ok("blocks");
+        String balance = replies.get(replies.size() - 1);
+        UUID owner = UUID.randomUUID(), guest = UUID.randomUUID(), namesake = UUID.randomUUID();
+        Path mapping = root.resolve("verified.txt");
+        Path target = root.resolve("export");
+        Files.write(mapping, java.util.Arrays.asList("Alice=" + owner, "Bob=" + guest));
+        IdentityMigration.main(new String[]{folder.toString(), target.toString(), mapping.toString()});
+
+        LegacyClaims.checkIdentityMode(target, true);
+        claims = new LegacyClaims(target, 0, 127);
+        claims.join(owner, "RenamedOwner");
+        claims.join(guest, "RenamedGuest");
+        claims.join(namesake, "Alice");
+        assertTrue(run(owner, 0, 64, 0, "blocks"));
+        assertEquals(balance, replies.get(replies.size() - 1));
+        assertTrue(claims.canBuild(guest, "world", 0, 70, 0));
+        assertFalse(claims.canAccess(guest, "world", 0, 66, 0));
+        assertTrue(claims.canUse(guest, "world", 0, 65, 0));
+        assertFalse(claims.canBuild(guest, "world", 0, 65, 0));
+        assertFalse(claims.canUse(bob, "world", 0, 65, 0));
+        assertFalse(claims.canBuild(namesake, "world", 0, 70, 0));
+        assertFalse(run(namesake, 0, 64, 0, "delete"));
+        assertTrue(run(owner, 0, 64, 0, "untrust RenamedGuest"));
+        claims = new LegacyClaims(target, 0, 127);
+        assertFalse(claims.canUse(guest, "world", 0, 65, 0));
+        assertTrue(claims.canBuild(guest, "world", 0, 70, 0));
+    }
+
     @Test void migrationRequiresCompleteVerifiedMappingsWithoutChangingSource() throws Exception
     {
         ok("claim");
