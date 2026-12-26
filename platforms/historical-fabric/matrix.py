@@ -20,7 +20,7 @@ from zipfile import ZipFile
 from server_libraries import BUILD, ROOT, QUILT_LOADERS, libraries, pinned
 
 sys.path.insert(0, str(ROOT.parent / "legacy-tests"))
-from protocol5 import Client
+from protocol5 import Client, check_status
 from artifacts import verify
 
 MATRIX = [
@@ -88,6 +88,8 @@ class ReleaseClient(Client):
 
 
 def release_clients(port, restart):
+    # A "Done" log alone doesn't exercise the server's protocol pipeline.
+    check_status(port)
     with contextlib.closing(ReleaseClient("ClaimOwner", port)) as owner, contextlib.closing(ReleaseClient("GuestTester", port)) as guest:
         def command(player, action, expected):
             time.sleep(.4)  # Respect vanilla chat spam limits while exercising multiple edits.
@@ -304,6 +306,10 @@ def check(args, loader, platform, game):
     paths.append(str(server))
     main = ("org.quiltmc" if quilt else "net.fabricmc") + ".loader.impl.launch.knot.KnotServer"
     flags = ["-Dgp3d.integrationTest=true"]
+    if args.quilt_copy_networking:
+        # Beta interrupts its network reader. Avoid a first interruptible read
+        # of OSL's packet handlers from Quilt's virtual filesystem on that thread.
+        flags.append("-Dloader.workaround.jar_copied_mods=osl-networking")
     if beta and mod_ids:
         # Beta lacks the default logging configuration shipped with later servers.
         # Capture the loader's mod list when a library adds Log4j to the classpath.
@@ -370,6 +376,14 @@ def check(args, loader, platform, game):
                 check_mod_list(contents, mod_ids, log)
                 if beta and args.profile:
                     check_mod_list(contents, {"osl-lifecycle-events": "0.6.0+mcb1.3-mcb1.7.3"}, log)
+                if args.quilt_copy_networking:
+                    check_mod_list(contents, {"osl-networking": "0.9.0+mcb1.0-mc13w39b"}, log)
+                    if not attempt and "Copying osl-networking to a temporary jar file" not in contents:
+                        raise AssertionError(f"Quilt did not copy the OSL networking module, see {log}")
+                    cached, = folder.glob(".cache/quilt_loader/transform-cache-server/transformed-mod-osl-networking-v*.jar")
+                    with ZipFile(cached) as jar:
+                        for name in ("Connections", "NotOnMainThreadException"):
+                            jar.getinfo(f"net/ornithemc/osl/networking/impl/{name}.class")
             if station:
                 deadline = time.monotonic() + 40
                 while True:
@@ -385,6 +399,8 @@ def check(args, loader, platform, game):
                 # Gen1 OSL 0.16.3-server and Gen2 0.18.0 use the strict protocol 14 client.
                 extended = platform == "Ornithe" and "osl" in mod_ids and mod_ids["osl"] != "0.18.0"
                 client_flags = ["-Dgp3d.oslClient=true"] if extended else []
+                if args.delay_beta_handshake:
+                    client_flags.append("-Dgp3d.delayBetaHandshake=true")
                 subprocess.run([args.java, *client_flags, "-cp", client, "com.griefprevention.fixture.BetaClient", str(port), str(attempt)],
                                cwd=folder, check=True, timeout=40)
             else:
@@ -419,6 +435,10 @@ if __name__ == "__main__":
     parser.add_argument("--target", help="Only run platforms whose name or Minecraft version contains this string")
     parser.add_argument("--quilt-beta-loader", choices=QUILT_LOADERS,
                         help="Quilt loader for the dedicated Ornithe Gen2 Beta profile only")
+    parser.add_argument("--delay-beta-handshake", action="store_true",
+                        help="Wait 100 ms after connecting before the first packet on Ornithe Gen2 Beta")
+    parser.add_argument("--quilt-copy-networking", action="store_true",
+                        help="Use Quilt's local JAR copy for the Beta OSL 0.18.0 networking module")
     parser.add_argument("--eula", type=Path, help="Path to an existing accepted eula.txt for 1.7.10")
     parser.add_argument("--mod", type=Path, action="append", default=[], help="Extra local mod JAR for a single target")
     parser.add_argument("--library", type=Path, action="append", default=[], help="Extra server classpath JAR for a single target")
@@ -430,6 +450,11 @@ if __name__ == "__main__":
         parser.error("No matching server")
     if options.quilt_beta_loader and selected != [("quilt", "Ornithe", "b1.7.3")]:
         parser.error("Select --target quilt-Ornithe-b1.7.3 for --quilt-beta-loader")
+    if options.delay_beta_handshake and (len(selected) != 1 or selected[0][1:] != ("Ornithe", "b1.7.3")):
+        parser.error("Select one Ornithe Gen2 Beta target for --delay-beta-handshake")
+    if options.quilt_copy_networking and (selected != [("quilt", "Ornithe", "b1.7.3")]
+                                          or options.profile != "osl-0.18.0"):
+        parser.error("Use --target quilt-Ornithe-b1.7.3 --profile osl-0.18.0 for --quilt-copy-networking")
     if (options.mod or options.library) and len(selected) != 1:
         parser.error("Choose a single --target for optional mods")
     if any(game == "1.7.10" for _, _, game in selected):

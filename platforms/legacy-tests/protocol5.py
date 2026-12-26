@@ -38,9 +38,8 @@ def _read_varint(stream):
     raise ValueError("Malformed VarInt")
 
 
-def check_status(port):
-    """Require a real server-list response before asking an old hybrid to log players in."""
-    with socket.create_connection(("127.0.0.1", port), timeout=10) as sock, sock.makefile("rb") as stream:
+def _server_status(port, timeout):
+    with socket.create_connection(("127.0.0.1", port), timeout) as sock, sock.makefile("rb") as stream:
         hello = b"\x00\x05" + _utf("localhost") + struct.pack(">HB", port, 1)
         sock.sendall(_varint(len(hello)) + hello + b"\x01\x00")
         size = _read_varint(stream)
@@ -49,10 +48,28 @@ def check_status(port):
         frame = io.BytesIO(stream.read(size))
         if _read_varint(frame) != 0:
             raise ValueError("Unexpected status packet")
-        status = json.loads(frame.read(_read_varint(frame)))
-        if status["version"]["protocol"] != 5 or status["players"]["online"] != 0:
-            raise AssertionError(f"Unexpected test server status: {status['version']}, {status['players']}")
-        print("Verified protocol 5 status", flush=True)
+        return json.loads(frame.read(_read_varint(frame)))
+
+
+def check_status(port):
+    """Wait for a populated protocol 5 server-list response before login."""
+    deadline = time.monotonic() + 10
+    while True:
+        status = _server_status(port, max(.1, deadline - time.monotonic()))
+        version, players = status.get("version"), status.get("players")
+        if version is not None and version.get("protocol") != 5:
+            raise AssertionError(f"Unexpected server version: {version}")
+        if players is not None and players.get("online") != 0:
+            raise AssertionError(f"Unexpected player list: {players}")
+        if version is not None and players is not None:
+            print("Verified protocol 5 status", flush=True)
+            return
+        # Some servers answer before their first tick populates both fields.
+        # Only the status query may repeat. Never retry a player login here.
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"Incomplete server status: {status}")
+        print(f"Waiting for version and players, status keys: {sorted(status)}", flush=True)
+        time.sleep(.1)
 
 
 def _text(component):

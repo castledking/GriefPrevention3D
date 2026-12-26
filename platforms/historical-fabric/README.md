@@ -42,6 +42,29 @@ python3 -B matrix.py /path/to/jdk8/bin/java --target quilt-Ornithe-b1.7.3
 python3 -B matrix.py /path/to/jdk8/bin/java --target quilt-Ornithe-b1.7.3 --quilt-beta-loader 0.30.2
 ```
 
+### Beta Quilt and OSL networking
+
+The custom Quilt server profile works without OSL. If using **OSL 0.18.0** with it, add `-Dloader.workaround.jar_copied_mods=osl-networking` to the server JVM before `-cp`. Quilt then uses a local copy of that one networking module. Use the exact name `osl-networking`. Copying only `osl-networking-impl` failed on restart. This setting does not fix stock mappings or OSL 0.28.0.
+
+The original profile could disconnect the first player during the handshake. The Beta server interrupts its network reader each tick. On the failing boots Quilt reported `ClosedByInterruptException` while reading OSL’s `Connections` or `NotOnMainThreadException` class. With OSL alone, 11 of 12 ordinary Quilt 0.30.2 boots accepted both players. Waiting 100 ms after connecting and before sending the first packet reproduced the failure reliably.
+
+| Java 8 control without GP3D or the fixture | Boots where both players spawned after a 100 ms delay |
+| --- | ---: |
+| Custom Quilt 0.30.2 and 0.31.0-beta.9, OSL 0.18.0 | 0 of 8 |
+| Same Quilt loaders, no OSL | 4 of 4 |
+| Fabric 0.19.3, OSL 0.18.0 | 4 of 4 |
+| Same Quilt loaders, OSL 0.18.0 and local networking JAR | 8 of 8 |
+
+With GP3D and the test fixture, both Quilt loaders reproduced the delayed handshake failure without the flag. With the local networking JAR each passed two delayed and one ordinary full gameplay runs, including restart. The runner checks the selected networking version, first-boot copy log and the two class entries in Quilt’s cache. These loopback tests do not establish reliability on other releases.
+
+```sh
+# From platforms/historical-fabric, after preparing the fixtures below.
+python3 -B matrix.py /path/to/jdk8/bin/java --target quilt-Ornithe-b1.7.3 \
+    --quilt-beta-loader 0.30.2 --profile osl-0.18.0 --quilt-copy-networking --delay-beta-handshake
+```
+
+Repeat with `--quilt-beta-loader 0.31.0-beta.9`. Omit `--quilt-copy-networking` to run the failing control or omit `--delay-beta-handshake` for normal client timing.
+
 ## Reproduce the checks
 
 From the repository root with JDK 21 for Gradle, a discoverable JDK 8 toolchain for servers and clients, and Python 3.
@@ -64,9 +87,10 @@ Each row runs twice in the same disposable directory under `build/`, with a new 
 * The original stick test on Ornithe Gen2 Fabric received a solid gold perimeter on 1.7.10 and a gold corner on Beta. Both protocols now check exact marker coordinates and materials. The 7 × 7 square has four glowstone corners and eight adjacent gold blocks, leaving the middle of each side clear. The L-shaped claim has six glowstone bends and ten gold blocks. Each two-block edge along its notch shares one gold midpoint. The 5 × 4 × 5 frame still uses 40 gold blocks.
 * The owner uses a stick on the first boot and `/claim show` after restart. The guest must receive no markers. On all three shapes, the next command must restore every block ID and metadata value. The test surface includes a dip, raised corners, water and dyed wool. The Beta client reads through a final block update because that server queues updates separately from chat.
 * A separate Ornithe Gen2 Fabric 1.7.10 run left both clients idle after each square preview. All 12 original states returned automatically after 10.57 seconds for the stick and 10.64 seconds for `/claim show` after restart. The guest saw no markers.
-* Some parallel Ornithe Gen2 Fabric 1.7.10 runs timed out waiting for the first player’s initial position. This occurred on the baseline, with OSL 0.28.0 and with OSL 0.18.0 plus Legacy Fabric API 1.17.1. Fresh runs passed gameplay and restart. Separating the handshake and login frames by 100 ms did not eliminate the issue. Its cause remains unconfirmed.
+* Some parallel Ornithe Gen2 Fabric 1.7.10 runs timed out waiting for the first player’s initial position. This occurred on the baseline, with OSL 0.28.0 and with OSL 0.18.0 plus Legacy Fabric API 1.17.1. Fresh runs passed gameplay and restart. A Legacy Fabric 1.7.10 run with API 1.13.5 also timed out on restart. Separating the handshake and login frames by 100 ms did not eliminate the issue. The runner now requests the server list before login and waits for protocol 5 and an empty player list. One OSL 0.28.0 boot answered without a version field, so an incomplete status can be queried again for up to ten seconds. Player logins are never retried. Fresh runs passed, but the cause of the initial position timeout remains unconfirmed.
 * On the second boot the guest opens a double chest, picks up three diamond blocks and holds them on the cursor. The owner revokes trust. The guest clicks a second stack with the old window ID. The server must have closed the menu, returned exactly three blocks to the player, cleared the cursor and left all five blocks of the second stack in place.
 * The guest then opens a storage cart at X 12.25 with its centre outside the claim. After the guest takes three blocks, the fixture moves the centre to X 11.75 inside the claim. The client clicks the second stack using the same window ID. Both Ornithe Gen2 Fabric games failed this case with `window movedCart` before the fix. The same checks for a closed menu, retained three blocks and untouched second stack run without a trust edit. Both inventory scenarios passed on all ten baselines, the alternate Gen2 Beta Quilt loader and seventeen optional API combinations. The fixture positions the cart directly. Rail physics and cursor overflow remain unverified.
+* On both unpatched Ornithe Gen2 Fabric games, a lightning strike just outside the claim converted the claimed pig. A direct strike lit the claimed block immediately and again after the fixture cleared the first fire. The shared [lightning check](src/common/java/com/griefprevention/historical/mixin/LightningMixin.java) tests each spark destination, each later flash and each affected entity. It preserves normal lightning damage to players. The [test fixture](src/fixture/java/com/griefprevention/fixture/TestWorld.java) calls the actual bolt constructor and ticks, with a fixed seed that selects both horizontal neighbors. It checks sparks in both directions, a claimed pig, a wilderness pig and wilderness ignition. Natural storms and modded bolts remain unverified.
 * A separate test mod in `build/fixtures` stages the world and calls game methods. It checks placement, mining on both sides of 3D floors and ceilings, both arms and the notch of an L shape, boat attacks, explosion damage to boats and blocks, flowing water and fire. A non-network player copying the owner’s name or profile must fail to mine and place blocks. Never install the test mod on a shared server.
 * Real arrow ticks exercise ownerless, untrusted, container-trusted and build-trusted attacks on boats, plus player damage with PvP off and on. Release 1.7.10 also checks that blocked arrows cannot ignite boats. Both versions exercise powered dispensers, piston extension, sticky pulls and ordinary retraction. A sticky piston with only its pull target inside a claim must leave the stone, head and base state intact. The ordinary piston in the same arrangement must retract.
 * The 1.7.10 fixture checks hopper extraction below a 3D floor and insertion above its ceiling, access to a double chest spanning the boundary, dropper insertion, and minecarts overlapping the boundary. Each case has a permitted control. A chest cart within reach must respect the location of its centre. For loose items, both a hopper cart and a stationary hopper have a protected gold block and an accessible diamond block within reach at the same time. The game must take only the diamond block in either insertion order. A separate check exercises the pickup method directly.
@@ -120,7 +144,7 @@ Use `--target fabric-Ornithe-1.7.10` for Fabric. Both profiles install the full 
 | [Legacy Fabric API 1.13.5](https://modrinth.com/mod/legacy-fabric-api/version/Znk9CSGQ) | Legacy Fabric 1.7.10 | Two-client suite and restart passed. The API’s permissions module warns about missing command and sign Mixin targets. Its permissions features remain unverified. |
 | [OSL 0.16.3 Server](https://modrinth.com/mod/osl/version/GC9BkxIa) | Ornithe Gen1 Beta, Fabric and Quilt | Both passed the three-client suite, restart and shutdown with a strict protocol 14 decoder. |
 | [OSL 0.16.3](https://modrinth.com/mod/osl/version/wbCVLcP4) | Ornithe Gen1 1.7.10, Fabric and Quilt | Both passed the three-client suite, restart and shutdown. |
-| OSL 0.18.0 | Ornithe Gen2 Beta on Fabric 0.19.3 and both custom Quilt profiles | All three passed gameplay, restart and shutdown with strict protocol 14 clients. All logged a class lookup warning for `C_22168528`, absent in Beta. Reproduced with OSL alone on Quilt 0.31.0-beta.9. |
+| OSL 0.18.0 | Ornithe Gen2 Beta on Fabric 0.19.3 and both custom Quilt profiles | All three completed gameplay and restart with strict protocol 14 clients. Quilt has an [intermittent handshake failure and a tested launch option](#beta-quilt-and-osl-networking). All logged a class lookup warning for `C_22168528`, absent in Beta. Reproduced with OSL alone on Quilt 0.31.0-beta.9. |
 | [Ornithe Standard Libraries 0.28.0](https://modrinth.com/mod/osl/version/k2srwhb5) | Ornithe Gen2 Fabric 1.7.10 | Two-client suite and restart passed. |
 | OSL 0.28.0 | Ornithe Gen2 Fabric Beta | Two-client suite and restart passed with a test client that reads OSL’s packet 250 envelope. The plain protocol 14 decoder rejects that packet during login. |
 | OSL 0.28.0 | Ornithe Gen2 Quilt 0.31.0-beta.9 on 1.7.10 and Beta with custom server mappings | Startup failed in OSL’s `ItemsMixinPlugin` while resolving Fabric Loader’s internal `McVersionLookup`. Reproduced without GP3D or its test mod. |

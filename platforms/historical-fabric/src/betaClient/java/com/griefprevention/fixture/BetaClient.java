@@ -46,6 +46,20 @@ public final class BetaClient implements Closeable
         socket.setSoTimeout(10000);
         input = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
         output = new DataOutputStream(socket.getOutputStream());
+        // Reproduce a client that connects before the first handshake packet is ready.
+        if (Boolean.getBoolean("gp3d.delayBetaHandshake"))
+        {
+            try
+            {
+                Thread.sleep(100);
+            }
+            catch (InterruptedException interrupted)
+            {
+                Thread.currentThread().interrupt();
+                socket.close();
+                throw new IOException("Interrupted before Beta handshake", interrupted);
+            }
+        }
         send(new HandshakePacket(name));
         await(p -> p instanceof HandshakePacket, "handshake");
         // StationAPI decorates the four-argument constructor for server replies,
