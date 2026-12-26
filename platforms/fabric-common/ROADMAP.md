@@ -72,6 +72,10 @@ and Forge, including the 1.20.1 that NeoForge shared with it.
 - [x] Administrative claims mode for the shovel and `/claim create` (`/adminclaims`, `/basicclaims`).
 - [x] Subdivision and 3D subdivision modes, plus shaped 2D claim creation and reshaping
       (`/claim mode shaped`, `/shapedclaims`, `/shapedclaim`).
+- [x] Shaped subdivisions with `/ssc` and `/3dssc`, including height selection and shaped scroll resize.
+      Two protocol clients verified creation, marker positions, trust, ceiling changes, chest access inside
+      and outside a concave outline, and restart on Fabric and Quilt 26.4.1 and NeoForge 26.3.0.118.
+      Other releases still need individual gameplay checks.
 
 ---
 
@@ -136,7 +140,7 @@ and Forge, including the 1.20.1 that NeoForge shared with it.
 ### Still missing
 
 - [x] Buying and selling claim blocks (`/buyclaimblocks`, `/sellclaimblocks`, `/claim buyblocks|sellblocks`): `GriefPrevention.Economy.*` config, messages and `griefprevention.buysellclaimblocks` parity; Fabric has no Vault/economy provider so commands validate config/amounts and report `EconomyDisabled` or `EconomyNoVault` instead of performing transactions. `/siege` remains missing.
-- [ ] Shaped (polygon) subdivision creation and shaped `/scrollresize` (rectangular `/scrollresize` is complete).
+- [ ] Nested subdivision creation on the shared mod adapter.
 - [x] Chat-keyword educator for players who type "trapped" or "stuck" in chat without a slash (the `/trapped` command itself is complete).
 - [x] `Claims.Expiration.UnusedClaimDays` (small creative-world claims scored by the blocks placed in them, with auto-restore on expiration).
 - [x] `AutomaticNatureRestoration` for auto-cleaning claims after deletion/abandonment (`Claims.Expiration.AutomaticNatureRestoration.SurvivalWorlds`, immediate on delete/expire and delayed on abandon as on Paper).

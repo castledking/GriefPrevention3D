@@ -162,9 +162,9 @@ final class FabricFakeBlockVisualization
             @NotNull ServerLevel level,
             @Nullable Long baseClaimId,
             @NotNull List<OrthogonalPoint2i> points,
-            int y)
+            int y, boolean threeDimensional)
     {
-        render(player, level, new ShapedDraftRequest(baseClaimId, points), player.blockPosition(), y);
+        render(player, level, new ShapedDraftRequest(baseClaimId, points, threeDimensional), player.blockPosition(), y);
     }
 
     void visualizeConflictBounds(
@@ -173,8 +173,16 @@ final class FabricFakeBlockVisualization
             @NotNull ClaimBounds bounds,
             @NotNull BlockPos clicked)
     {
+        visualizeConflictBounds(player, level, bounds, clicked, false);
+    }
+
+    void visualizeConflictBounds(
+            @NotNull ServerPlayer player, @NotNull ServerLevel level, @NotNull ClaimBounds bounds,
+            @NotNull BlockPos clicked, boolean threeDimensional)
+    {
+        VisualizationStyle style = threeDimensional ? VisualizationStyle.CONFLICT_3D : VisualizationStyle.CONFLICT;
         render(player, level, new BoundsRequest(Compat.listOf(
-                new VisualizationTarget(bounds, VisualizationStyle.CONFLICT, null))), player.blockPosition(), clicked.getY());
+                new VisualizationTarget(bounds, style, null))), player.blockPosition(), clicked.getY());
     }
 
     void visualizeRestoreArea(
@@ -335,7 +343,7 @@ final class FabricFakeBlockVisualization
         if (request instanceof ShapedDraftRequest)
         {
             ShapedDraftRequest draft = (ShapedDraftRequest) request;
-            drawShapedDraft(level, visualizeFrom, height, draft.points, fakeBlocks);
+            drawShapedDraft(level, visualizeFrom, height, draft, fakeBlocks);
         }
         if (fakeBlocks.isEmpty())
         {
@@ -649,11 +657,27 @@ final class FabricFakeBlockVisualization
             @NotNull ServerLevel level,
             @NotNull BlockPos visualizeFrom,
             int height,
-            @NotNull List<OrthogonalPoint2i> points,
+            @NotNull ShapedDraftRequest draft,
             @NotNull LinkedHashMap<BlockPos, FakeBlock> fakeBlocks)
     {
+        List<OrthogonalPoint2i> points = draft.points;
         if (points.isEmpty())
         {
+            return;
+        }
+        if (draft.threeDimensional)
+        {
+            // The entire path is on the first click's plane even over sloping terrain.
+            DisplayZone zone = DisplayZone.for2D(visualizeFrom, level);
+            VisualizationStyle style = VisualizationStyle.INITIALIZE_3D;
+            for (OrthogonalPoint2i nib : ShapedBoundaryMarkers.cornerNibs(points))
+            {
+                add3D(level, zone, new BlockPos(nib.x(), height, nib.z()), style.side(), fakeBlocks);
+            }
+            for (OrthogonalPoint2i point : points)
+            {
+                add3D(level, zone, new BlockPos(point.x(), height, point.z()), style.corner(), fakeBlocks);
+            }
             return;
         }
         DisplayZone displayZone = DisplayZone.for2D(visualizeFrom, level);
@@ -719,6 +743,13 @@ final class FabricFakeBlockVisualization
     {
         int bottomY = clamp(bounds.minY(), level.getMinY(), level.getMaxY());
         int topY = clamp(bounds.maxY(), level.getMinY(), level.getMaxY());
+        if (bounds.isShaped())
+        {
+            ShapedBoundaryMarkers.frame(bounds.polygon(), bottomY, topY,
+                    (x, y, z, corner) -> add3D(level, displayZone, new BlockPos(x, y, z),
+                            corner ? style.corner() : style.side(), fakeBlocks));
+            return;
+        }
         draw3DLevel(level, bounds, displayZone, style, fakeBlocks, bottomY, true);
         if (topY != bottomY)
         {
@@ -1024,9 +1055,12 @@ final class FabricFakeBlockVisualization
     {
         private final @Nullable Long baseClaimId;
         private final @NotNull List<OrthogonalPoint2i> points;
+        private final boolean threeDimensional;
 
-        private ShapedDraftRequest(@Nullable Long baseClaimId, @NotNull List<OrthogonalPoint2i> points)
+        private ShapedDraftRequest(
+                @Nullable Long baseClaimId, @NotNull List<OrthogonalPoint2i> points, boolean threeDimensional)
         {
+            this.threeDimensional = threeDimensional;
             this.baseClaimId = baseClaimId;
             this.points = Compat.listCopyOf(points);
         }

@@ -615,6 +615,14 @@ final class FabricClaimCommands
         {
             return subdivide3DMode(sender, new String[0]);
         }
+        if ("shapedsubdivide".equalsIgnoreCase(args[0]) || "shapedsub".equalsIgnoreCase(args[0]))
+        {
+            return shapedSubdivisionMode(sender, new String[0], false);
+        }
+        if ("3dshaped".equalsIgnoreCase(args[0]))
+        {
+            return shapedSubdivisionMode(sender, new String[0], true);
+        }
         if ("shaped".equalsIgnoreCase(args[0]))
         {
             return shapedClaimsMode(sender, new String[0]);
@@ -659,6 +667,27 @@ final class FabricClaimCommands
         this.modes.set(player.getUUID(), FabricClaimModes.Mode.SUBDIVIDE_3D);
         sender.send(TextMode.INSTRUCTION, MessageKey.SUBDIVISION_MODE_3D);
         sender.send(TextMode.INSTRUCTION, MessageKey.SUBDIVISION_VIDEO_2, sender.format(MessageKey.SUBDIVISION_VIDEO_URL));
+        return true;
+    }
+
+    boolean shapedSubdivisionMode(
+            @NotNull FabricCommandSender sender, @NotNull String @NotNull [] args, boolean threeDimensional)
+    {
+        if (args.length != 0) return false;
+        ServerPlayer player = sender.requirePlayer();
+        if (player == null) return true;
+        MessageKey denied = ShapedSubdivisionDraft.denial(this.settings.tools(), threeDimensional, sender::hasPermission);
+        if (denied != null)
+        {
+            sender.sendError(denied);
+            return true;
+        }
+        this.tools.clearSelection(player);
+        this.modes.set(player.getUUID(), threeDimensional
+                ? FabricClaimModes.Mode.SHAPED_SUBDIVIDE_3D : FabricClaimModes.Mode.SHAPED_SUBDIVIDE);
+        sender.send(TextMode.INSTRUCTION, threeDimensional
+                ? MessageKey.SHAPED_SUBDIVISION_MODE_3D : MessageKey.SHAPED_SUBDIVISION_MODE);
+        this.visualization.visualizeNearbyClaims(player, FabricVersionCompat.level(player));
         return true;
     }
 

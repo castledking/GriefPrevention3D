@@ -23,6 +23,8 @@ final class FabricClaimModes
         SUBDIVIDE,
         /** The shovel draws height-limited subdivisions, as Paper's {@code /3dsubdivideclaims}. */
         SUBDIVIDE_3D,
+        SHAPED_SUBDIVIDE,
+        SHAPED_SUBDIVIDE_3D,
         /** The shovel restores areas to nature. */
         RESTORE_NATURE,
         /** The shovel aggressively restores areas to nature, including claimed blocks. */
@@ -33,6 +35,11 @@ final class FabricClaimModes
         boolean subdivides()
         {
             return this == SUBDIVIDE || this == SUBDIVIDE_3D;
+        }
+
+        boolean shapedSubdivision()
+        {
+            return this == SHAPED_SUBDIVIDE || this == SHAPED_SUBDIVIDE_3D;
         }
 
         boolean isRestoreNature()

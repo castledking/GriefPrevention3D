@@ -6,7 +6,6 @@ import com.griefprevention.geometry.OrthogonalPoint2i;
 import com.griefprevention.geometry.OrthogonalPolygon;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -37,6 +36,29 @@ final class ShapedBoundaryMarkers
             addCornerNibs(nibs, path.get(i - 1), path.get(i));
         }
         return Compat.listCopyOf(nibs);
+    }
+
+    @FunctionalInterface
+    interface Marker
+    {
+        void place(int x, int y, int z, boolean corner);
+    }
+
+    /** Draw the actual polygon on each face, including inner turns. Never fill its bounding rectangle. */
+    static void frame(OrthogonalPolygon polygon, int bottom, int top, Marker marker)
+    {
+        for (OrthogonalPoint2i nib : cornerNibs(polygon))
+        {
+            marker.place(nib.x(), bottom, nib.z(), false);
+            if (top != bottom) marker.place(nib.x(), top, nib.z(), false);
+        }
+        for (OrthogonalPoint2i corner : polygon.corners())
+        {
+            marker.place(corner.x(), bottom, corner.z(), true);
+            if (top != bottom) marker.place(corner.x(), top, corner.z(), true);
+            if (top - bottom > 1) marker.place(corner.x(), bottom + 1, corner.z(), false);
+            if (top - bottom > 2) marker.place(corner.x(), top - 1, corner.z(), false);
+        }
     }
 
     private static void addCornerNibs(

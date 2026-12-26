@@ -27,7 +27,6 @@ import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -44,7 +43,7 @@ import java.util.UUID;
  *
  * <p>Fabric has no hotbar event, so a mixin on the hotbar packet hands each slot change here; a
  * scroll step keeps the held slot and sends it back to the client, as Bukkit does for a cancelled
- * {@code PlayerItemHeldEvent}. Shaped claims, which Fabric cannot create yet, are left to Paper.
+ * {@code PlayerItemHeldEvent}. Shaped steps move the chosen segment or height without replacing the polygon.
  */
 @ApiStatus.Internal
 public final class FabricScrollResize
@@ -251,9 +250,10 @@ public final class FabricScrollResize
             sender.sendError(MessageKey.NOT_YOUR_CLAIM);
             return true;
         }
-        if (claim.bounds().isShaped())
+        MessageKey denied = shapeDenial(player, claim);
+        if (denied != null)
         {
-            sender.sendText(TextMode.ERROR, "Shaped claims can't be scroll-resized on " + ModPlatform.currentLoaderName() + " yet.");
+            sender.sendError(denied);
             return true;
         }
 
@@ -328,7 +328,7 @@ public final class FabricScrollResize
         }
 
         // A known conflict keeps the session open, so the player can scroll back instead of starting over.
-        ClaimBounds preview = session.preview();
+        ClaimBounds preview = session.bounds;
         session.conflict = conflict(session, preview);
         if (session.conflict != null)
         {
@@ -340,6 +340,13 @@ public final class FabricScrollResize
         if (!this.claims.allows(claim, player, ClaimTrustLevel.EDIT))
         {
             this.feedback.sendError(player, MessageKey.NOT_YOUR_CLAIM);
+            restoreOutline(player, session);
+            return;
+        }
+        MessageKey denied = shapeDenial(player, claim);
+        if (denied != null || !session.originalBounds.equals(claim.bounds()))
+        {
+            this.feedback.sendError(player, denied != null ? denied : MessageKey.SCROLL_RESIZE_CONFLICT);
             restoreOutline(player, session);
             return;
         }
@@ -377,15 +384,41 @@ public final class FabricScrollResize
     // Moving a side and drawing the preview
     // ---------------------------------------------------------------------------------------------
 
+    private @Nullable MessageKey shapeDenial(@NotNull ServerPlayer player, @NotNull ClaimSnapshot claim)
+    {
+        if (!claim.bounds().isShaped()) return null;
+        if (claim.parentId() != null)
+        {
+            return ShapedSubdivisionDraft.denial(this.settings.tools(), claim.threeDimensional(),
+                    permission -> this.claims.hasPermission(player, permission));
+        }
+        if (!this.settings.tools().shaped().allowShapedClaims()) return MessageKey.SHAPED_CLAIMS_DISABLED;
+        return this.claims.hasPermission(player, FabricPermissionDefaults.SHAPED_CLAIMS)
+                ? null : MessageKey.NO_PERMISSION_FOR_COMMAND;
+    }
+
     private void applyStep(@NotNull ServerPlayer player, @NotNull Session session, int scroll)
     {
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getViewVector(1.0F);
-        Face face = ScrollResizeGeometry.targetFace(
-                eye.x, eye.y, eye.z, look.x, look.y, look.z, session.bounds, session.threeDimensional);
-        double facing = ScrollResizeGeometry.facing(face, look.x, look.y, look.z);
-        int[] next = ScrollResizeGeometry.step(session.bounds, face, ScrollResizeGeometry.directedStep(scroll, facing));
-        if (next == null)
+        ClaimBounds bounds = session.bounds;
+        ClaimBounds next;
+        if (bounds.isShaped())
+        {
+            next = ScrollResizeGeometry.shapedStep(bounds, session.threeDimensional,
+                    eye.x, eye.y, eye.z, look.x, look.y, look.z, scroll);
+        }
+        else
+        {
+            int[] box = {bounds.minX(), bounds.minY(), bounds.minZ(), bounds.maxX(), bounds.maxY(), bounds.maxZ()};
+            Face face = ScrollResizeGeometry.targetFace(
+                    eye.x, eye.y, eye.z, look.x, look.y, look.z, box, session.threeDimensional);
+            double facing = ScrollResizeGeometry.facing(face, look.x, look.y, look.z);
+            int[] step = ScrollResizeGeometry.step(box, face, ScrollResizeGeometry.directedStep(scroll, facing));
+            next = step == null ? null : ClaimBounds.rectangle(step[0], step[1], step[2], step[3], step[4], step[5]);
+        }
+        if (next == null || session.threeDimensional
+                && (next.minY() < session.level.getMinY() || next.maxY() > session.level.getMaxY()))
         {
             this.feedback.sendActionBar(player, TextMode.ERROR, this.feedback.format(MessageKey.SCROLL_RESIZE_LIMIT));
             return;
@@ -446,7 +479,7 @@ public final class FabricScrollResize
             return;
         }
 
-        ClaimBounds preview = session.preview();
+        ClaimBounds preview = session.bounds;
         session.conflict = conflict(session, preview);
         this.visualization.visualizeResizePreview(
                 player, session.level, claim, preview, session.conflict != null, around(claim, preview));
@@ -599,8 +632,8 @@ public final class FabricScrollResize
         private final long claimId;
         private final @NotNull ServerLevel level;
         private final boolean threeDimensional;
-        private final int @NotNull [] originalBounds;
-        private int @NotNull [] bounds;
+        private final @NotNull ClaimBounds originalBounds;
+        private @NotNull ClaimBounds bounds;
         private final int originalArea;
         /** The owner's claim blocks left before the resize, for a top-level claim of their own. */
         private final @Nullable Integer remainingBefore;
@@ -621,24 +654,10 @@ public final class FabricScrollResize
             this.claimId = Objects.requireNonNull(claim.id());
             this.level = level;
             this.threeDimensional = claim.threeDimensional();
-            ClaimBounds bounds = claim.bounds();
-            this.originalBounds = new int[] {
-                    bounds.minX(), bounds.minY(), bounds.minZ(), bounds.maxX(), bounds.maxY(), bounds.maxZ()
-            };
-            this.bounds = this.originalBounds.clone();
-            this.originalArea = bounds.area();
+            this.originalBounds = claim.bounds();
+            this.bounds = this.originalBounds;
+            this.originalArea = this.bounds.area();
             this.remainingBefore = remainingBefore;
-        }
-
-        private @NotNull ClaimBounds preview()
-        {
-            return ClaimBounds.rectangle(
-                    this.bounds[ScrollResizeGeometry.MIN_X],
-                    this.bounds[ScrollResizeGeometry.MIN_Y],
-                    this.bounds[ScrollResizeGeometry.MIN_Z],
-                    this.bounds[ScrollResizeGeometry.MAX_X],
-                    this.bounds[ScrollResizeGeometry.MAX_Y],
-                    this.bounds[ScrollResizeGeometry.MAX_Z]);
         }
 
         private @Nullable Integer remainingAfter(@NotNull ClaimBounds preview)
@@ -648,7 +667,7 @@ public final class FabricScrollResize
 
         private boolean hasChanges()
         {
-            return !Arrays.equals(this.bounds, this.originalBounds);
+            return !this.bounds.equals(this.originalBounds);
         }
     }
 }

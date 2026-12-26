@@ -1,0 +1,111 @@
+"""Two-player shaped subdivision regression for the modern smoke runner."""
+import re
+import struct
+import time
+
+from client26 import Markers, block_position, connect, varint
+
+
+OUTLINE = [(98, 98), (102, 98), (102, 100), (100, 100), (100, 102), (98, 102)]
+
+
+def click(player, x, y, z, expected=None):
+    player.sequence += 1
+    hit = block_position(x, y, z) + struct.pack(">Bfff??", 1, .5, 1, .5, False, False)
+    player.send(66, varint(0) + hit + varint(player.sequence))
+    if expected:
+        player.wait("chat", expected)
+
+
+def shaped_subdivisions(wire, port, phase, console):
+    console("tick sprint 30", "Sprint completed")
+    with connect(wire, port) as owner, connect(wire, port, "LegacyGuest") as guest:
+        owner.enter_test_area(console, 100.5)
+        guest.enter_test_area(console, 101.5)
+
+        def chest(x, y, z, allowed):
+            pos = f"{x} {y} {z}"
+            console(f"setblock {pos} chest", "Changed the block")
+            click(guest, x, y, z)
+            if allowed:
+                guest.wait("chest")
+            else:
+                # A window before or after the ack fails this round trip.
+                guest.wait("ack", guest.sequence)
+                guest.command("claimslist", b"1000 total")
+            console(f"setblock {pos} air", "Changed the block")
+            print(f"Verified chest {pos} {'open' if allowed else 'denied'}", flush=True)
+
+        if phase == "create":
+            console("give LegacyQA golden_shovel", "Gave ")
+            console("execute if items entity LegacyQA weapon.mainhand minecraft:golden_shovel", "Test passed")
+            owner.command("3dssc", b"3d shaped subdivision mode")
+            click(owner, 98, -61, 98, b"right-click inside a claim")
+            owner.command("claim create 5", b"claim created!")
+            console("give LegacyGuest golden_shovel", "Gave ")
+            guest.command("3dshapedsubdivideclaims", b"3d shaped subdivision mode")
+            click(guest, 98, -61, 98, b"isn't your claim")
+            console("clear LegacyGuest", "Removed 1")
+
+            owner.command("3dssc", b"3d shaped subdivision mode")
+            click(owner, 98, -61, 98, b"first shaped corner set")
+            console("clear LegacyQA golden_shovel", "Removed 1")
+            console("tick sprint 5", "Sprint completed")
+            console("give LegacyQA golden_shovel", "Gave ")
+            click(owner, 98, -61, 98, b"first shaped corner set")
+            owner.command("basicclaims", b"basic claim")
+            owner.command("claim mode 3dshaped", b"3d shaped subdivision mode")
+            click(owner, 98, -61, 98, b"first shaped corner set")
+            print("Verified tool put-away and mode cancellation", flush=True)
+
+            for x, z in OUTLINE[1:]:
+                click(owner, x, -61, z, b"corner added")
+            click(owner, 98, -61, 98, b"outline closed at y=-61")
+            console("setblock 102 -58 102 stone", "Changed the block")
+            owner.markers = Markers()
+            click(owner, 102, -58, 102, b"shaped subdivision created")  # outside the polygon, only Y counts
+            owner.command("claimslist", b"879 blocks")
+            states = {owner.markers.blocks.get(block_position(x, -58, z)) for x, z in OUTLINE}
+            if None in states or len(states) != 1 or owner.markers.blocks.get(block_position(102, -58, 102)) in states:
+                raise AssertionError("Expected the six ceiling corners, excluding the notch")
+            print("Verified top-face inner marker and missing bounding corner", flush=True)
+            chest(99, -60, 99, False)
+            owner.command("containertrust LegacyGuest", b"permission to access containers")
+            chest(99, -58, 99, True)
+            chest(99, -57, 99, False)
+
+            console("tp LegacyQA 99.5 -60 100.5 0 -90")
+            owner.wait("position", (99.5, -60, 100.5))
+            owner.command("sr", b"scroll resize")
+            owner.send(54, struct.pack(">h", 8))  # One wheel step up from slot zero.
+            time.sleep(.4)
+            click(owner, 99, -61, 100, b"claim resized")
+            print("Verified upward scroll without flattening", flush=True)
+
+        chest(99, -60, 99, True)
+        chest(102, -60, 101, False)  # Inside the bounding box but in the missing part of the L.
+        chest(99, -57, 99, True)
+        chest(99, -56, 99, False)
+        chest(99, -61, 99, True)
+        chest(99, -62, 99, False)
+        if phase == "restart":
+            owner.command("untrust LegacyGuest", b"revoked")
+            chest(99, -60, 99, False)
+            owner.command("ssc", b"shaped subdivision mode")
+            owner.command("claim mode shapedsubdivide", b"shaped subdivision mode")
+            click(owner, 101, -61, 101, b"first shaped corner set")
+            for x, z in [(102, 101), (102, 102), (101, 102)]:
+                click(owner, x, -61, z, b"corner added")
+            click(owner, 101, -61, 101, b"shaped subdivision created")
+            print("Verified /ssc mode and flat outline inside the missing corner", flush=True)
+
+
+def verify_saved_shape(directory, phase):
+    claim_file, = (directory / "plugins/GriefPreventionData/ClaimData").glob("*.yml")
+    text = claim_file.read_text()
+    corners = [(int(x), int(z)) for x, z in re.findall(r"(?m)^ +- (\d+),(\d+)$", text)]
+    if (corners[:6] != OUTLINE or text.count("Is3D: true") != 1
+            or text.count("Shape Corners:") != (1 if phase == "create" else 2)
+            or ";98;-61;98" not in text or ";102;-57;102" not in text):
+        raise AssertionError(f"Unexpected saved subdivision after {phase}: {text}")
+    print(f"Verified saved polygon and both heights after {phase}", flush=True)

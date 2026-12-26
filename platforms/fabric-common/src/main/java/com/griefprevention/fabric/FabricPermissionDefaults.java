@@ -50,6 +50,8 @@ final class FabricPermissionDefaults
     static final String CLAIM_KIT = "griefprevention.claimkit";
     static final String CLAIM_PVP = "griefprevention.claimpvp";
     static final String CLAIM_EXPLOSIONS = "griefprevention.claimexplosions";
+    static final String SHAPED_SUBDIVIDE_CLAIMS = "griefprevention.shapedsubdivideclaims";
+    static final String SHAPED_SUBDIVIDE_CLAIMS_3D = "griefprevention.3dshapedsubdivideclaims";
     static final String SUBDIVIDE_CLAIMS = "griefprevention.subdivideclaims";
     static final String SUBDIVIDE_CLAIMS_3D = "griefprevention.3dsubdivideclaims";
     static final String RESTRICT_SUBCLAIM = "griefprevention.restrictsubclaim";
@@ -92,7 +94,7 @@ final class FabricPermissionDefaults
                 TRUST, UNTRUST, TRUST_LIST, ACCESS_TRUST, CONTAINER_TRUST, MANAGE_TRUST, CLAIMS_LIST,
                 ABANDON_CLAIM, ABANDON_TOP_LEVEL_CLAIM, ABANDON_ALL_CLAIMS, BASIC_CLAIMS, CREATE_CLAIMS,
                 CLAIM_KIT, CLAIM_PVP, CLAIM_EXPLOSIONS, WITHER_EXPLOSIONS, GLOW, TRANSFER_CLAIM, EXTEND_CLAIM,
-                SHAPED_CLAIMS, SUBDIVIDE_CLAIMS,
+                SHAPED_CLAIMS, SHAPED_SUBDIVIDE_CLAIMS, SHAPED_SUBDIVIDE_CLAIMS_3D, SUBDIVIDE_CLAIMS,
                 SUBDIVIDE_CLAIMS_3D, RESTRICT_SUBCLAIM, SCROLL_RESIZE, TRAPPED, CLAIM_ALERTS,
                 TOGGLE_CLAIM_ALERTS, BUY_SELL_CLAIM_BLOCKS))
         {

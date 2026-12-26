@@ -6,6 +6,7 @@ import com.griefprevention.claims.ClaimTrustLevel;
 import com.griefprevention.claims.editor.ClaimEditIntent;
 import com.griefprevention.claims.editor.ClaimEditIntentType;
 import com.griefprevention.claims.editor.ClaimEditPreview;
+import com.griefprevention.claims.editor.ClaimEditResult;
 import com.griefprevention.claims.editor.ClaimEditSource;
 import com.griefprevention.claims.editor.ClaimEditTarget;
 import com.griefprevention.claims.editor.ClaimEditTargetType;
@@ -75,6 +76,7 @@ final class FabricClaimToolHooks
     private final ClaimEditor editor = new ClaimEditorSkeleton();
     private final Map<UUID, ClaimToolSession> sessions = new HashMap<>();
     private final Map<UUID, ClaimEditorSession> editorSessions = new HashMap<>();
+    private final Map<UUID, ShapedSubdivisionDraft> subdivisions = new HashMap<>();
     /** Server tick at which each player last took the modification tool in hand. */
     private final Map<UUID, Long> modificationToolEquippedAt = new HashMap<>();
     private long tick;
@@ -112,6 +114,7 @@ final class FabricClaimToolHooks
             UUID playerId = player.getUUID();
             this.sessions.remove(playerId);
             this.editorSessions.remove(playerId);
+            this.subdivisions.remove(playerId);
             this.modificationToolEquippedAt.remove(playerId);
         });
     }
@@ -306,6 +309,7 @@ final class FabricClaimToolHooks
     {
         if (!this.settings.tools().claimsEnabled(this.claims.worldKey(level)))
         {
+            clearSelection(player);
             this.feedback.sendError(player, MessageKey.CLAIMS_DISABLED_WORLD);
             return;
         }
@@ -319,11 +323,12 @@ final class FabricClaimToolHooks
 
         if (!this.claims.hasPermission(player, CREATE_CLAIMS_PERMISSION, true))
         {
+            clearSelection(player);
             this.feedback.sendRateLimitedError(player, MessageKey.NO_CREATE_CLAIM_PERMISSION);
             return;
         }
 
-        if (this.modes.mode(player.getUUID()) == FabricClaimModes.Mode.SHAPED)
+        if (claimMode == FabricClaimModes.Mode.SHAPED || claimMode.shapedSubdivision())
         {
             modifyShaped(player, level, clicked);
             return;
@@ -485,10 +490,23 @@ final class FabricClaimToolHooks
             @NotNull ServerLevel level,
             @NotNull BlockPos clicked)
     {
-        if (!this.settings.tools().shaped().allowShapedClaims())
+        FabricClaimModes.Mode mode = this.modes.mode(player.getUUID());
+        boolean threeDimensional = mode == FabricClaimModes.Mode.SHAPED_SUBDIVIDE_3D;
+        if (mode.shapedSubdivision())
+        {
+            MessageKey denied = ShapedSubdivisionDraft.denial(this.settings.tools(), threeDimensional,
+                    permission -> this.claims.hasPermission(player, permission));
+            if (denied != null)
+            {
+                clearSelection(player);
+                this.feedback.sendError(player, denied);
+                return;
+            }
+        }
+        else if (!this.settings.tools().shaped().allowShapedClaims())
         {
             this.feedback.sendError(player, MessageKey.SHAPED_CLAIMS_DISABLED);
-            this.editorSessions.remove(player.getUUID());
+            clearSelection(player);
             return;
         }
 
@@ -508,7 +526,16 @@ final class FabricClaimToolHooks
             return;
         }
 
-        ClaimSnapshot claim = this.claims.findClaimAt(level, clicked);
+        ShapedSubdivisionDraft draft = this.subdivisions.get(player.getUUID());
+        ClaimSnapshot claim = draft == null ? this.claims.findClaimAt(level, clicked) : this.claims.claimById(draft.parentId);
+        // A new outline belongs to the original parent, even if its next column intersects a sibling
+        // at another height. Only the first click may instead select an existing outline for editing.
+        if (mode.shapedSubdivision() && (draft != null || claim == null || claim.parentId() == null
+                || !claim.bounds().isShaped() || claim.threeDimensional() != threeDimensional))
+        {
+            modifyShapedSubdivision(player, level, clicked, claim, draft, threeDimensional);
+            return;
+        }
         if (claim == null)
         {
             if (this.claims.hasReachedClaimCountLimit(player))
@@ -536,7 +563,7 @@ final class FabricClaimToolHooks
             this.visualization.visualizeClaim(player, level, claim, clicked);
             return;
         }
-        if (claim.threeDimensional())
+        if (claim.threeDimensional() && !threeDimensional)
         {
             this.feedback.sendError(player, MessageKey.SHAPED_CLAIMS_2D_ONLY);
             this.visualization.visualizeClaim(player, level, claim, clicked);
@@ -559,6 +586,73 @@ final class FabricClaimToolHooks
         addShapedCorner(player, level, session, claim, clicked);
     }
 
+    private void modifyShapedSubdivision(
+            @NotNull ServerPlayer player, @NotNull ServerLevel level, @NotNull BlockPos clicked,
+            @Nullable ClaimSnapshot parent, @Nullable ShapedSubdivisionDraft draft, boolean threeDimensional)
+    {
+        MessageKey problem = ShapedSubdivisionDraft.parentProblem(parent, threeDimensional);
+        if (draft != null && (!draft.worldKey.equals(this.claims.worldKey(level)) || parent == null
+                || !draft.worldKey.equals(parent.worldKey()) || threeDimensional != draft.threeDimensional))
+        {
+            problem = MessageKey.SCROLL_RESIZE_CLAIM_GONE;
+        }
+        if (problem != null)
+        {
+            clearSelection(player);
+            this.feedback.sendError(player, problem);
+            return;
+        }
+        // Managers may subdivide. A lost grant, transfer or restriction must take effect mid-draft.
+        if (!canModify(player, parent) && !this.claims.allows(parent, player, ClaimTrustLevel.MANAGE))
+        {
+            clearSelection(player);
+            this.feedback.sendError(player, MessageKey.NOT_YOUR_CLAIM);
+            return;
+        }
+        if (draft == null)
+        {
+            draft = new ShapedSubdivisionDraft(player.getUUID(), parent, clicked.getY(), threeDimensional);
+            this.subdivisions.put(player.getUUID(), draft);
+        }
+
+        if (!draft.closed())
+        {
+            ClaimEditResult result = draft.addCorner(this.editor, parent, clicked.getX(), clicked.getZ());
+            if (result == null)
+            {
+                this.feedback.sendError(player, MessageKey.SHAPED_SUBDIVISION_OUTSIDE_PARENT);
+                return;
+            }
+            if (!result.success() || !draft.closed())
+            {
+                for (String message : result.messages())
+                {
+                    this.feedback.send(player, result.success() ? TextMode.INSTRUCTION : TextMode.ERROR,
+                            MessageKey.SHAPED_CLAIM_EDIT_MESSAGE, message);
+                }
+            }
+            if (threeDimensional || !draft.closed())
+            {
+                this.visualization.visualizeShapedDraft(player, level, draft.parentId, draft.points(),
+                        threeDimensional ? draft.anchorY : clicked.getY(), threeDimensional);
+                if (draft.closed())
+                {
+                    this.feedback.send(player, TextMode.INSTRUCTION, MessageKey.SHAPED_SUBDIVISION_HEIGHT,
+                            String.valueOf(draft.anchorY));
+                }
+                return;
+            }
+        }
+
+        ClaimBounds bounds = draft.bounds(parent, clicked.getY(), level.getMinY(), level.getMaxY());
+        if (bounds == null)
+        {
+            this.feedback.sendError(player, MessageKey.SHAPED_SUBDIVISION_OUTSIDE_PARENT);
+            return;
+        }
+        saveSubdivision(player, level, draft.parentId, bounds, threeDimensional, clicked);
+    }
+
     private void addShapedCorner(
             @NotNull ServerPlayer player,
             @NotNull ServerLevel level,
@@ -575,7 +669,7 @@ final class FabricClaimToolHooks
                 null,
                 true,
                 Collections.emptyList());
-        com.griefprevention.claims.editor.ClaimEditResult result = this.editor.apply(session, intent);
+        ClaimEditResult result = this.editor.apply(session, intent);
         this.editorSessions.put(player.getUUID(), result.session());
 
         if (!result.success())
@@ -687,9 +781,11 @@ final class FabricClaimToolHooks
             this.visualization.clear(player);
             return;
         }
-        if (!canModify(player, existing) || existing.threeDimensional())
+        boolean wrongMode = existing.threeDimensional() && (existing.parentId() == null
+                || this.modes.mode(player.getUUID()) != FabricClaimModes.Mode.SHAPED_SUBDIVIDE_3D);
+        if (!canModify(player, existing) || wrongMode)
         {
-            this.feedback.sendError(player, existing.threeDimensional()
+            this.feedback.sendError(player, wrongMode
                     ? MessageKey.SHAPED_CLAIMS_2D_ONLY : MessageKey.NOT_YOUR_CLAIM);
             visualizeShapedDraft(player, level, session, existing, clicked.getY());
             return;
@@ -824,7 +920,8 @@ final class FabricClaimToolHooks
             return;
         }
         Long baseClaimId = session.activeTarget() == null ? null : session.activeTarget().claimId();
-        this.visualization.visualizeShapedDraft(player, level, baseClaimId, points, y);
+        boolean threeDimensional = target != null && target.threeDimensional();
+        this.visualization.visualizeShapedDraft(player, level, baseClaimId, points, y, threeDimensional);
     }
 
     private static @NotNull ClaimEditorSession completedShapedSession(
@@ -891,10 +988,23 @@ final class FabricClaimToolHooks
                 ? ClaimBounds.rectangle(first.getX(), first.getY(), first.getZ(), clicked.getX(), clicked.getY(), clicked.getZ())
                 : ClaimBounds.rectangle(first.getX(), parent.bounds().minY(), first.getZ(),
                         clicked.getX(), level.getMaxY(), clicked.getZ());
+        if (!canModify(player, parent) && !this.claims.allows(parent, player, ClaimTrustLevel.MANAGE))
+        {
+            clearSelection(player);
+            this.feedback.sendError(player, MessageKey.NOT_YOUR_CLAIM);
+            return;
+        }
+        saveSubdivision(player, level, session.claimId, bounds, session.threeDimensional, clicked);
+    }
+
+    private void saveSubdivision(
+            @NotNull ServerPlayer player, @NotNull ServerLevel level, long parentId,
+            @NotNull ClaimBounds bounds, boolean threeDimensional, @NotNull BlockPos clicked)
+    {
         try
         {
             FabricClaimRepository.SubdivisionResult result =
-                    this.claims.createSubdivision(session.claimId, bounds, session.threeDimensional, player);
+                    this.claims.createSubdivision(parentId, bounds, threeDimensional, player);
             ClaimSnapshot created = result.createdClaim();
             if (created == null)
             {
@@ -902,7 +1012,9 @@ final class FabricClaimToolHooks
                 if (result.problem() == FabricClaimRepository.PlacementProblem.OVERLAPS_SIBLING && conflicting != null)
                 {
                     this.feedback.sendError(player, MessageKey.CREATE_SUBDIVISION_OVERLAP);
-                    this.visualization.visualizeConflictBounds(player, level, conflicting.bounds(), clicked);
+                    this.visualization.visualizeConflictBounds(player, level, conflicting.bounds(), clicked,
+                            conflicting.threeDimensional());
+                    if (bounds.isShaped() && !threeDimensional) this.subdivisions.remove(player.getUUID());
                 }
                 else
                 {
@@ -912,8 +1024,9 @@ final class FabricClaimToolHooks
                 return;
             }
 
-            this.sessions.remove(player.getUUID());
-            this.feedback.send(player, TextMode.SUCCESS, MessageKey.SUBDIVISION_SUCCESS);
+            clearSelection(player);
+            this.feedback.send(player, TextMode.SUCCESS,
+                    bounds.isShaped() ? MessageKey.SHAPED_SUBDIVISION_SUCCESS : MessageKey.SUBDIVISION_SUCCESS);
             this.visualization.visualizeClaim(player, level, created, clicked);
         }
         catch (IOException e)
@@ -1100,7 +1213,7 @@ final class FabricClaimToolHooks
             return true;
         }
 
-        com.griefprevention.claims.editor.ClaimEditResult result = ClaimExtension.expandSegment(
+        ClaimEditResult result = ClaimExtension.expandSegment(
                 player.getUUID(),
                 claim.id(),
                 claim.parentId() != null,
@@ -1140,7 +1253,11 @@ final class FabricClaimToolHooks
     void clearSelection(@NotNull ServerPlayer player)
     {
         this.sessions.remove(player.getUUID());
-        this.editorSessions.remove(player.getUUID());
+        ClaimEditorSession edit = this.editorSessions.remove(player.getUUID());
+        if (this.subdivisions.remove(player.getUUID()) != null || edit != null && edit.openPath() != null)
+        {
+            this.visualization.clear(player);
+        }
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1159,13 +1276,19 @@ final class FabricClaimToolHooks
         {
             UUID playerId = player.getUUID();
             Long equippedAt = this.modificationToolEquippedAt.get(playerId);
+            ShapedSubdivisionDraft draft = this.subdivisions.get(playerId);
+            if (draft != null && (!player.isAlive()
+                    || !draft.worldKey.equals(this.claims.worldKey(FabricVersionCompat.level(player)))))
+            {
+                clearSelection(player);
+            }
             if (!this.settings.isModificationTool(player.getMainHandItem()))
             {
-                if (equippedAt != null)
+                // A complete equip, click and unequip may arrive between two ticks.
+                if (equippedAt != null || draft != null)
                 {
                     this.modificationToolEquippedAt.remove(playerId);
-                    this.sessions.remove(playerId);
-                    this.editorSessions.remove(playerId);
+                    clearSelection(player);
                 }
                 continue;
             }
@@ -1183,8 +1306,10 @@ final class FabricClaimToolHooks
 
     private void onModificationToolEquipped(@NotNull ServerPlayer player)
     {
-        this.sessions.remove(player.getUUID());
-        this.editorSessions.remove(player.getUUID());
+        // The delayed equip message must not erase a draft started during the first 15 ticks.
+        ClaimEditorSession edit = this.editorSessions.get(player.getUUID());
+        if (this.sessions.containsKey(player.getUUID()) || this.subdivisions.containsKey(player.getUUID())
+                || edit != null && edit.openPath() != null) return;
         try
         {
             int remaining = this.claims.claimBlockBalance(player.getUUID()).remaining();
@@ -1223,7 +1348,7 @@ final class FabricClaimToolHooks
             @Nullable BlockPos clicked)
     {
         ClaimEditorSession editorSession = this.editorSessions.get(player.getUUID());
-        if (this.sessions.containsKey(player.getUUID())
+        if (this.sessions.containsKey(player.getUUID()) || this.modes.mode(player.getUUID()).shapedSubdivision()
                 || editorSession != null && editorSession.openPath() != null)
         {
             return null;
@@ -1350,6 +1475,8 @@ final class FabricClaimToolHooks
             @NotNull BlockPos clicked)
     {
         ClaimBounds bounds = claim.bounds();
+        // A rectangular resize would silently replace a polygon with its bounding box.
+        if (bounds.isShaped()) return null;
         Boolean minX = matchMinMax(clicked.getX(), bounds.minX(), bounds.maxX());
         Boolean minZ = matchMinMax(clicked.getZ(), bounds.minZ(), bounds.maxZ());
         if (minX == null || minZ == null)

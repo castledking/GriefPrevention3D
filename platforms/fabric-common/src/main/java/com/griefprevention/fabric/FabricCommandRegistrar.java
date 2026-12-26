@@ -196,6 +196,11 @@ final class FabricCommandRegistrar
                         : previous.length == 1 ? Compat.listOf("confirm") : Compat.listOf());
         legacy("claimpvpconfirm", claimCommands::claimPvpConfirm, FabricPermissionDefaults.CLAIM_PVP, "/%s", null);
         legacy("basicclaims", claimCommands::claimMode, FabricPermissionDefaults.BASIC_CLAIMS, "/%s", null, "bc");
+        legacy("shapedsubdivideclaims", (sender, args) -> claimCommands.shapedSubdivisionMode(sender, args, false),
+                FabricPermissionDefaults.SHAPED_SUBDIVIDE_CLAIMS, "/%s", null,
+                "shapedsubdivideclaim", "ssc", "shapedsubdivide");
+        legacy("3dshapedsubdivideclaims", (sender, args) -> claimCommands.shapedSubdivisionMode(sender, args, true),
+                FabricPermissionDefaults.SHAPED_SUBDIVIDE_CLAIMS_3D, "/%s", null, "3dssc");
         legacy("shapedclaims", claimCommands::shapedClaimsMode, FabricPermissionDefaults.SHAPED_CLAIMS, "/%s", null,
                 "shapedclaim");
         legacy("extendclaim", claimCommands::extendClaim, FabricPermissionDefaults.EXTEND_CLAIM,

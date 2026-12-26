@@ -22,6 +22,30 @@ python3 -B "$test" 26.3 "$jar" --java "$java" --platform quilt --loader 0.30.2 \
 
 Each client run requires a successful `/claim create 5` reply, a complete stop, one claim loaded on restart, then a second connection and a `/claimslist` reply showing 879 remaining blocks out of 1000. The 11×11 claim costs 121 blocks. `--boot-only` skips both player connections and the restart.
 
+## Shaped subdivisions
+
+Use the normal packaged Fabric and NeoForge JARs and the standalone Quilt build. The adapter-only
+Fabric development JAR omits the command resources that the test requires. For a fully local Quilt run,
+pass a prepared Quilt 26.4.1 directory containing its accepted EULA, server JAR, libraries, launcher and
+launcher properties. The test copies only those files into the temporary world.
+
+```sh
+./gradlew --offline -PlegacyPlatforms=true splitFabricJar splitNeoForgeJar :quilt-26.4:jar
+python3 -B "$test" 26.4.1 build/intermediates/split/fabric/GriefPrevention3D-Fabric-20.0.0.jar \
+  --java "$java" --platform fabric --shaped-subdivisions --server-dir "$cache/fabric-servers/26.4.1-loader0.20.1"
+python3 -B "$test" 26.3 build/intermediates/split/neoforge/GriefPrevention3D-NeoForge-20.0.0.jar \
+  --java "$java" --platform neoforge --shaped-subdivisions --server-dir "$cache/neoforge-servers/26.3-26.3.0.118"
+python3 -B "$test" 26.4.1 platforms/quilt-26.4/build/libs/GriefPrevention3D-Quilt-26.4-20.0.0.jar \
+  --java "$java" --platform quilt --quilt-standalone --shaped-subdivisions --server-dir /path/to/installed/quilt
+```
+
+Two players exercise `/3dssc`, `/3dshapedsubdivideclaims` and `/claim mode 3dshaped`. They check
+wilderness and nonowner denial, cancel with the shovel and with `/basicclaims`, draw an L and select
+its height from outside the outline. A wheel packet raises the ceiling by one. Sixteen chest interactions
+check the guest's access before and after trust changes, on both faces, in the notch and immediately
+outside the height range across restart. The second boot also checks `/ssc` and a 2D subdivision in
+the notch. Both shutdowns check the stored polygon and height limits.
+
 ## Refreshing active glow
 
 Use `--glow` with the matching server cache on 26.3, 26.4 or 26.4.1. The test follows two protocol clients on a real server, including one restart. The owner creates an 11 × 11 claim. Staff enables global glow, the owner opts out, and staff disables and reenables it. On restart a stick click starts a new inspection. Personal glow then turns on and the global toggle turns it off.

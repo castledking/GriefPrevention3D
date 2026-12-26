@@ -255,6 +255,8 @@ registered after other mods', so a name another mod already uses (such as `/crea
 | `/adjustbonusclaimblocksall <amount>` (`/acball`) | Adds bonus blocks to every online player. |
 | `/setaccruedclaimblocks <player> <amount>` (`/scb`), `/setaccruedclaimblocksall <amount>` (`/scball`) | Sets accrued blocks, ignoring the accrual cap as Bukkit does. |
 | `/aclaim blocks <bonus\|accrued> <player\|all> <amount>` | Adds to either balance. |
+| `/shapedsubdivideclaims`, `/ssc`, `/claim mode shapedsubdivide` | Draws a shaped 2D subdivision in a top-level 2D claim. |
+| `/3dshapedsubdivideclaims`, `/3dssc`, `/claim mode 3dshaped` | Draws a shaped subdivision between two selected heights. |
 | `/scrollresize` (`/claim scrollresize`, `/sr`) | Resizes the claim you stand in, look at or selected a corner of with the mouse wheel; right-click applies. |
 | `/trapped` (`/claim trapped`) | Moves you out of a claim you cannot build in after ten seconds standing still. |
 | `/claim alerts [on\|off]`, `/claimtogglealerts [on\|off]` | Piston and fluid border warnings for the claim you stand in, or for all your claims. |
@@ -301,6 +303,25 @@ names such as `STICK`, legacy names such as `GOLD_SPADE`, and namespaced item id
   file appeared are left out of the inspection.
 - Tools do nothing in worlds whose `Claims.Mode` is `Disabled`, where the modification tool answers
   `ClaimsDisabledWorld`.
+
+### Shaped subdivisions
+
+Set `GriefPrevention.Claims.AllowShapedSubClaims` to `true`. This works independently of
+`AllowShapedClaims`. For 3D outlines also enable `Allow3DSubdivisions`. Both modes require
+`griefprevention.shapedsubdivideclaims`. The 3D mode also checks `griefprevention.3dsubdivideclaims`
+and `griefprevention.3dshapedsubdivideclaims`. All three permissions default to true.
+
+Use `/3dssc` and right-click with the shovel inside a top-level claim you own or manage. The first
+click sets one face. Trace the horizontal outline, then click the first column again. After the height
+prompt, click any block in the same world to choose the other face. Only its Y coordinate matters.
+Both faces count, so clicking at the original height makes a single layer. Use `/ssc` to finish at
+closure with the usual 2D height. Put the shovel away or use `/basicclaims` to cancel.
+
+The outline must fit the parent, including concave edges and any 3D height limits. Siblings may share
+columns at separate heights. Nested creation remains unavailable on these adapters. Subdivisions cost
+no extra claim blocks. With `/scrollresize`, aim at a segment to move it or look steeply up or down
+at a 3D face to adjust the height. Right-click to save. Preview markers follow the polygon on both
+faces, including inward turns.
 
 Boundary visualization:
 

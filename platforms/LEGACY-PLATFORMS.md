@@ -42,6 +42,19 @@ Use exactly the server profile shown. The JAR column omits the common `GriefPrev
 
 The [Endstone build](endstone/README.md) is an experimental Python wheel with a private Java claim engine. Endstone 0.11.18 and Bedrock Dedicated Server 1.26.71.1 passed [three starts and eight offline client connections](endstone/tests/bedrock/README.md) on Linux. The tests covered operator balance commands, subdivision shortcuts and shovel clicks, claim refunds, trust revocation with an open chest, 3D boundaries, melee, pistons, water, TNT, private markers and kit cooldown. An authenticated player joined and created a claim on the earlier build. Authenticated multi-player protection, add-on automation, fire and sustained load remain unverified. Bedrock identities and release files stay separate from Java Edition.
 
+### 3D shaped subdivisions
+
+Use `/3dssc`, `/3dshapedsubdivideclaims` or `/claim mode 3dshaped`. The first corner anchors a flat outline. Close it at the first column, then select a second height in the same world. A click below the anchor works in the same way as one above it. Both layers count. The footprint, including any cutouts, applies at each level. `/ssc` remains the ordinary 2D mode.
+
+| Tested development builds | What the tests established |
+| --- | --- |
+| [Paper 26.4.1 build 91](legacy-tests/bukkit-regression/README.md#shaped-3d-subdivisions) | Two players verified an L-shaped volume, private markers, a ceiling change with `/sr`, access before and after restart, and separate permissions on a single layer directly above it. |
+| [Fabric and Quilt 26.4.1, NeoForge 26.3.0.118](fabric-common/README.md#shaped-subdivisions) | Protocol clients checked the protected notch and both height limits, a scroll change to the ceiling and persisted container trust. Nested subdivision creation is still unavailable on these adapters. |
+| [Endstone 0.11.18 with BDS 1.26.71.1](endstone/tests/bedrock/README.md) | A scroll preview moved one wall. The guest gained access to the extra column only after confirmation. Cancellation, the notch, the original ceiling and saved trust were checked on the test server. |
+| [Babric, Legacy Fabric and Ornithe](historical-fabric/README.md) | Ten server combinations exercised creation, interior access and denial above the ceiling. The fixture removed the child before restart. These adapters do not have scroll resizing. |
+
+The tests used isolated protocol clients. They do not establish graphical rendering or release readiness. The earlier staged 20.0.0 JARs predate these changes.
+
 ### Protection checks
 
 Each historical functional row includes creating, resizing, trusting, reopening after restart, revoking trust and deleting a claim. The host-specific suites use both positive and negative controls. The table distinguishes real network actions, direct game updates and injected events. See the linked test instructions for the exact checks.

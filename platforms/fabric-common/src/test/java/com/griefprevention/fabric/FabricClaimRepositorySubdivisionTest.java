@@ -103,6 +103,40 @@ class FabricClaimRepositorySubdivisionTest
     }
 
     @Test
+    void shapedVolumePersistsWithItsNotchAndOnlyOverlapsAtSharedHeights() throws Exception
+    {
+        Path folder = dataStore("");
+        FabricClaimRepository repository = repository(folder);
+        ClaimSnapshot parent = repository.getClaim(1L).orElseThrow();
+        int remaining = repository.claimBlockBalance(OWNER).remaining();
+        ShapedSubdivisionDraft draft = ShapedSubdivisionDraftTest.drawL(parent, 70, true);
+        ClaimBounds bounds = draft.bounds(parent, 60, -64, TOP);
+        ClaimSnapshot child = repository.createSubdivision(1L, bounds, true, null).createdClaim();
+        assertNotNull(child);
+        assertEquals(FabricClaimRepository.PlacementProblem.OVERLAPS_SIBLING,
+                repository.createSubdivision(1L, ClaimBounds.rectangle(22, 70, 24, 26, 76, 28), true, null).problem());
+        ClaimSnapshot inNotch = repository.createSubdivision(1L,
+                ClaimBounds.rectangle(25, 60, 25, 29, 70, 29), true, null).createdClaim();
+        assertNotNull(inNotch);
+        ClaimSnapshot above = repository.createSubdivision(1L,
+                ClaimBounds.shaped(bounds.polygon(), 71, 75), true, null).createdClaim();
+        assertNotNull(above);
+
+        FabricClaimRepository reloaded = repository(folder);
+        ClaimSnapshot saved = reloaded.getClaim(child.id()).orElseThrow();
+        assertTrue(saved.threeDimensional());
+        assertEquals(bounds, saved.bounds());
+        assertEquals(parent.id(), saved.parentId());
+        assertEquals(remaining, reloaded.claimBlockBalance(OWNER).remaining());
+        assertTrue(reloaded.allows(saved, BUILDER, ClaimTrustLevel.BUILD));
+        assertFalse(reloaded.allows(saved, STRANGER, ClaimTrustLevel.CONTAINER));
+        assertEquals(child.id(), reloaded.findClaimAt("world", 24, 70, 24, false, false).orElseThrow().id());
+        assertEquals(above.id(), reloaded.findClaimAt("world", 24, 71, 24, false, false).orElseThrow().id());
+        assertEquals(inNotch.id(), reloaded.findClaimAt("world", 29, 62, 29, false, false).orElseThrow().id());
+        assertEquals(parent.id(), reloaded.findClaimAt("world", 24, 59, 24, false, false).orElseThrow().id());
+    }
+
+    @Test
     void threeDimensionalSubdivisionsStackButMayNotOverlap() throws Exception
     {
         FabricClaimRepository repository = repository(dataStore(""));
