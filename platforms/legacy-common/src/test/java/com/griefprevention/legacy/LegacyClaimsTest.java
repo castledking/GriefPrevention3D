@@ -229,6 +229,23 @@ class LegacyClaimsTest
                 assertEquals(Math.abs(x) + Math.abs(z) >= 7, markers.contains(new BlockPoint(x, 63, z)));
     }
 
+    @Test void nearbyOnlyIncludesLocalRootsAndUsesThePlayersVerticalRange()
+    {
+        ok("claim 2");
+        ok("sub 1");
+        assertTrue(run(alice, 15, 80, 0, "3d 1 1"));
+        assertTrue(run(alice, 23, 81, 0, "3d 1 1"));
+        assertTrue(run(alice, 151, 64, 0, "claim 1"));
+        assertTrue(run(alice, 154, 64, 0, "claim 1"));
+        assertTrue(claims.nearby("world_nether", 0, 64, 0, 150).isEmpty());
+        assertEquals(3, claims.nearby("world", 0, 64, 0, 150).size());
+        assertEquals(0L, claims.nearby("world", 0, 64, 0, 150).get(0).id());
+        assertEquals(2L, claims.nearby("world", 0, 64, 0, 150).get(1).id());
+        assertEquals(4L, claims.nearby("world", 0, 64, 0, 150).get(2).id());
+        assertEquals(alice, claims.ownerOf(claims.at("world", 0, 64, 0)));
+        assertEquals(1, claims.nearby("world", 0, 63, 0, 149).size());
+    }
+
     @Test void shortSubdivisionEdgesCoalesceNibsWithoutReplacingGlowstone()
     {
         assertTrue(command(alice, "claim"));

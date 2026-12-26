@@ -15,14 +15,14 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 
 /** Client-only outlines on the inclusive block coordinates used by the claim index. */
-final class LegacyOutline
+public final class LegacyOutline
 {
-    private static final int MAX_MARKERS = 512;
+    public static final int MAX_MARKERS = 512;
     private static final int SEARCH_HEIGHT = 16;
 
     private LegacyOutline() {}
 
-    static void show(ClaimSnapshot claim, int y, BiConsumer<BlockPoint, LegacyMarker> show, LegacySurface surface)
+    public static void show(ClaimSnapshot claim, int y, BiConsumer<BlockPoint, LegacyMarker> show, LegacySurface surface)
     {
         ClaimBounds b = claim.bounds();
         List<OrthogonalEdge2i> edges = b.isShaped() ? b.polygon().edges() : rectangle(b);
