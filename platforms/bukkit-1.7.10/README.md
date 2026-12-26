@@ -1,6 +1,6 @@
 # Bukkit 1.7.10 compatibility tests
 
-CraftBukkit, Spigot and Crucible use the existing Bukkit implementation in the normal plugin and Universal JARs. Stock Thermos needs the separate build of that same plugin described below.
+CraftBukkit, Spigot, PaperSpigot and Crucible use the existing Bukkit implementation in the normal plugin and Universal JARs. Stock Thermos needs the separate build of that same plugin described below.
 It requires Java 8 on the server. Claim files, UUIDs, public claim APIs, and the shared
 geometry and accounting code stay unchanged. A client needs no GP3D installation.
 These tests cover selected features. Production readiness and full protection coverage
@@ -13,6 +13,7 @@ remain unverified.
 | Bukkit API 1.7.10-R0.1, build 20140817.175650-8 | Java 8 link checks and test plugin compilation passed. |
 | CraftBukkit b3108jnks, Minecraft 1.7.10 | Dedicated startup, two clients, event checks and restart passed. |
 | [Spigot 1649](https://www.spigotmc.org/threads/our-dmca-response.28772/), Minecraft 1.7.10 | Dedicated startup, two clients, event checks and restart passed. |
+| PaperSpigot `git-PaperSpigot-ab9e48b`, Minecraft 1.7.10 | Dedicated startup, two protocol-5 clients, event checks and restart passed on a local Paperclip installation. The optional 1.8 client protocol was not exercised. |
 | [Crucible 5.4](https://github.com/CrucibleMC/Crucible/releases/tag/v5.4) | Two FML connections, Bukkit checks and Forge fake-player block events passed on a clean server. Modpack compatibility is open. |
 | [Thermos 57](https://github.com/CyberdyneCC/Thermos/releases/tag/57) and [58 alpha](https://github.com/CyberdyneCC/Thermos/releases/tag/58), Forge 1614 | Stock servers passed with the Thermos plugin and the Crucible companion. Universal alone fails before enable. |
 | Original Cauldron | Untested. No verified original binary. The [archived project site](https://web.archive.org/web/20150305030039/http://cauldron.minecraftforge.net:80/) announced removal of the downloads. The server artifact for 1.1207.01.198 was unavailable from Forge Maven. Both hybrids above identify themselves as Cauldron in their Bukkit banner. |
@@ -70,7 +71,7 @@ checkers may log failed outbound lookups. Never install the probe on a live serv
 * After restart the guest opens the wilderness half of a double chest that crosses
   the claim boundary. The guest shift-clicks three diamonds out, loses trust and
   shift-clicks five more from the same window. The control build gave the guest
-  all eight. CraftBukkit, Spigot, Crucible and both Thermos builds now leave three
+  all eight. CraftBukkit, Spigot, PaperSpigot, Crucible and both Thermos builds now leave three
   with the guest and five in the chest. The probe checks the click result and
   both inventories on the server. The plugin rechecks block-backed transactions
   when theft protection is on. It does not force the client to close its screen.
@@ -110,14 +111,15 @@ The [shared machine probe](../forge-1.7.10/src/machineProbe/java/com/griefpreven
 
 On a 1.7.10 Bukkit server with FML, an absent `GriefPrevention.Claims.HoppersRequireBuildTrust` now defaults to `true`. Other Bukkit servers keep the previous default of `false`. **Existing configurations keep their value.** If an older hybrid installation wrote `false`, set it to `true` and use `/gpreload` to enable the checks. The plugin warns when checks are off on a hybrid or when it cannot find the Crucible companion. The companion remains necessary for direct machine access.
 
-The suite starts without the key, checks the generated value and the value on restart, then changes it and verifies the explicit override after `/gpreload`. On CraftBukkit, Spigot and all three hybrids, the event probe exercises both settings and both sides of a claim edge. Death-drop locks remain independent of this setting.
+The suite starts without the key, checks the generated value and the value on restart, then changes it and verifies the explicit override after `/gpreload`. On CraftBukkit, Spigot, PaperSpigot and all three hybrids, the event probe exercises both settings and both sides of a claim edge. Death-drop locks remain independent of this setting.
 
 The [fixture](probe/CrucibleMachine.java) calls real hopper and cart updates outside a scheduled tile tick. A [Bukkit listener](probe/LegacyProtectionProbe.java) observes both inventory transfer and loose-item pickup events. The tests check the actual source and destination and read the stationary hopper and chest again after restart.
 
 * Crucible 5.4 and Thermos 57 and 58 alpha cancelled the push from wilderness into a claimed chest. All denied a cart at Y 5.1 pulling from a chest on a subdivision floor at Y 6. Both transfers succeeded in wilderness and within one claim.
 * Crucible initially allowed a stationary hopper below that floor to collect a loose drop above it. The pickup listener now checks the occupied block of the item and collector. Stationary hoppers and carts preserved the denied drop and collected the same-claim and wilderness controls on all three hosts. Real world searches also left a drop at X 3.05 inside a claim untouched and collected the separate wilderness control at X 2.6.
+* The [moving cart fixture](../forge-1.7.10/src/machineProbe/java/com/griefprevention/fixture/RailProbe.java) uses natural entity ticks on six rail lines per hybrid. A cart rolling out of the claim left three diamonds at X 3.05. A second cart moving under the subdivision floor left one diamond in the chest at Y 6. Both denied carts stayed empty, while same-claim and wilderness controls picked up the full stacks. Crucible 5.4 and Thermos 57 and 58 alpha passed the position and item-count checks before and after restart with the companion and hopper protection enabled.
 
-Moving carts on rails, simultaneous mixed drops on hybrids, and opaque custom wrappers remain unverified.
+The rail checks cover straight tracks and one source per cart. Curves, slopes, simultaneous mixed drops on hybrids and opaque custom wrappers remain unverified.
 
 A separate test posts break, placement, right-click and multi-placement events for a Forge fake player carrying the online owner’s profile. Crucible initially allowed all four inside the claim. With the shared Forge event guards, every protected operation was denied and every wilderness control succeeded on all three builds. Omit `-Pbukkit1710Bridge=true` while retaining `-Pbukkit1710Machine=true` for an expected failing control. It may stop at the owner-profile check before testing the tile.
 

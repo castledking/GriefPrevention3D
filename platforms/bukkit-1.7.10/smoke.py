@@ -52,6 +52,7 @@ def exercise(owner, guest, console, restart, machine):
         probe("restart")
         if machine:
             probe("hoppers")
+            probe("reloadRails")
             probe("delayed")
         chest()
         probe("window")
@@ -104,6 +105,8 @@ def exercise(owner, guest, console, restart, machine):
     probe("geometry")
     if machine:
         probe("carts")
+        probe("rails")
+        console(None, "GP3D moving hopper rail pickups passed")
 
 
 def run(java, root, port, restart):

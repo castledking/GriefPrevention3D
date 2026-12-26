@@ -128,6 +128,15 @@ public final class ForgeFixture
         {
             switch (args[0])
             {
+                case "platform": w.func_147449_b(23, 5, 7, Blocks.field_150348_b); break;
+                case "rails":
+                case "reloadRails":
+                    check(!blocked(w, owner, 21, 5, 5) && blocked(w, owner, 21, 6, 5), "rail floor");
+                    check(blocked(w, owner, 22, 6, 9) && blocked(w, owner, 22, 7, 9), "rail in claim");
+                    check(!blocked(w, owner, 16, 5, 9) && !blocked(w, owner, 16, 6, 9), "rail wilderness");
+                    if (args[0].equals("rails")) RailProbe.start(w, false);
+                    else RailProbe.persisted(w, false);
+                    break;
                 case "persisted":
                     // Read back independently, outside the actor scope, on both sides of restart.
                     check(w.func_147438_o(2, 4, 0) instanceof IInventory && w.func_147437_c(2, 5, 0), "chest unobstructed");

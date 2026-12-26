@@ -93,6 +93,7 @@ def exercise(owner, visitor, send, wait, restart):
 
     if restart:
         probe("persisted")
+        probe("reloadRails")
         command("show", "Claim #0 (81)")
         chest(True)
         probe("window")
@@ -138,6 +139,16 @@ def exercise(owner, visitor, send, wait, restart):
     send("gp3dprobe persisted")
     wait("GP3D probe passed persisted")
     chest(False)
+    # The second player's 3D claim supplies a persisted floor above the rails.
+    probe("platform")
+    send("tp ForgeVisitor 23 6 7")
+    visitor.wait(lambda: visitor.loc[0] == 23.5, "rail teleport")
+    visitor.chat("/gp3d 3d 2 5")
+    visitor.wait_chat("Created claim #")
+    send("tp ForgeVisitor 1 4 1")
+    visitor.wait(lambda: visitor.loc[0] == 1.5, "return from rail test")
+    probe("rails")
+    wait("GP3D moving hopper rail pickups passed")
     command("trust ForgeVisitor container", "Updated")
     chest(True)
 

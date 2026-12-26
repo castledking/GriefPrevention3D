@@ -80,6 +80,10 @@ public final class CrucibleMachine {
         MachineProbe.verifyDelayed(world, 1, 12);
     }
 
+    public static void rails(World world) { RailProbe.start(world, true); }
+
+    public static void reloadRails(World world) { RailProbe.persisted(world, true); }
+
     public static void carts(World world) {
         // Exercise both world searches, independently of direct helper calls.
         scan(world, false);

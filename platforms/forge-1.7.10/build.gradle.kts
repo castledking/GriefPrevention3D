@@ -149,7 +149,7 @@ tasks.register<Jar>("crucibleJar") {
 val hybridProbe = sourceSets.create("hybridProbe") {
     java.srcDir("../bukkit-1.7.10/probe")
     java.srcDir("src/machineProbe/java")
-    java.include("CrucibleMachine.java", "**/MachineProbe.java")
+    java.include("CrucibleMachine.java", "**/MachineProbe.java", "**/RailProbe.java")
     compileClasspath += sourceSets.main.get().compileClasspath
 }
 tasks.register<Jar>("hybridProbeJar") {

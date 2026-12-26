@@ -178,6 +178,20 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
                     throw new AssertionError("Machine setup failed", error);
                 }
                 break;
+            case "rails":
+            case "reloadRails":
+                check(at(21, 6, 5).parent == at(21, 5, 5), "moving cart under 3D floor");
+                check(at(22, 6, 9).is3D() && at(22, 7, 9) == at(22, 6, 9), "moving cart inside child");
+                check(at(16, 5, 9) == null && at(16, 6, 9) == null, "moving cart in wilderness");
+                check(at(3, 80, 8) != null && at(2, 80, 8) == null, "rail crossing");
+                check(at(9, 84, 8) != null && at(9, 84, 8) == at(8, 84, 8), "rail same claim");
+                check(at(18, 88, 8) == null && at(17, 88, 8) == null, "rail wilderness");
+                try {
+                    runFixture(args[0]);
+                } catch (ReflectiveOperationException error) {
+                    throw new AssertionError("Rail test failed", error);
+                }
+                break;
             case "carts":
                 check(at(17, 5, 7) == null && at(17, 6, 7) == null, "wilderness cart");
                 check(at(24, 6, 7).is3D() && at(24, 6, 7) == at(24, 7, 7), "same-claim cart");
