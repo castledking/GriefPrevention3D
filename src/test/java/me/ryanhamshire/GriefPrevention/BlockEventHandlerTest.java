@@ -23,6 +23,7 @@ import org.bukkit.projectiles.BlockProjectileSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -73,6 +74,12 @@ public class BlockEventHandlerTest
         ServerMocks.unsetBukkitServer();
     }
 
+    @BeforeEach
+    void setPlugin()
+    {
+        GriefPrevention.instance = mock(GriefPrevention.class);
+    }
+
     @Test
     void hopperMinecartCannotPullThroughSubdivisionFloor()
     {
@@ -93,7 +100,6 @@ public class BlockEventHandlerTest
 
     private static InventoryMoveItemEvent cartPull(boolean requireTrust, boolean crossesFloor)
     {
-        GriefPrevention.instance = mock(GriefPrevention.class);
         GriefPrevention.instance.config_claims_hoppersRequireBuildTrust = requireTrust;
         DataStore store = mock(DataStore.class);
         Claim parent = mock(Claim.class);
@@ -120,6 +126,40 @@ public class BlockEventHandlerTest
         if (requireTrust) verify(store).getClaimAt(below, false, null);
         else verify(store, never()).getClaimAt(below, false, null);
         return event;
+    }
+
+    @Test
+    void looseDropsRespectTheOccupiedBlockAndHopperSetting()
+    {
+        DataStore store = mock(DataStore.class);
+        World world = mock(World.class);
+        Claim parent = mock(Claim.class);
+        Claim child = mock(Claim.class);
+        Location below = new Location(world, 21, 5, 7);
+        Location above = new Location(world, 21, 6, 7);
+        when(store.getClaimAt(below, false, null)).thenReturn(parent);
+        when(store.getClaimAt(below, false, parent)).thenReturn(parent);
+        when(store.getClaimAt(above, false, parent)).thenReturn(child);
+        Inventory cart = mock(Inventory.class);
+        HopperMinecart holder = mock(HopperMinecart.class);
+        when(cart.getHolder()).thenReturn(holder);
+        when(cart.getLocation()).thenReturn(new Location(world, 21.5, 5.1, 7.5));
+        InventoryPickupItemEvent event = mock(InventoryPickupItemEvent.class);
+        Item item = mock(Item.class);
+        when(event.getInventory()).thenReturn(cart);
+        when(event.getItem()).thenReturn(item);
+        when(item.getLocation()).thenReturn(new Location(world, 21.5, 6.1, 7.5));
+        BlockEventHandler handler = new BlockEventHandler(store);
+        handler.onInventoryPickupItem(event);
+        verify(event, never()).setCancelled(true);
+
+        GriefPrevention.instance.config_claims_hoppersRequireBuildTrust = true;
+        when(item.getLocation()).thenReturn(new Location(world, 21.5, 5.95, 7.5));
+        handler.onInventoryPickupItem(event);
+        verify(event, never()).setCancelled(true);
+        when(item.getLocation()).thenReturn(new Location(world, 21.5, 6.1, 7.5));
+        handler.onInventoryPickupItem(event);
+        verify(event).setCancelled(true);
     }
 
     @Test

@@ -1264,10 +1264,22 @@ public class GriefPrevention extends JavaPlugin {
             "GriefPrevention.Claims.LecternReadingRequiresAccessTrust",
             true
         );
+        // Crucible and Thermos both identify themselves as Cauldron. Check the
+        // server's FML resource once at config load without linking Forge classes.
+        boolean legacyHybrid = Bukkit.getBukkitVersion().startsWith("1.7.10-")
+            && Bukkit.class.getResource("/cpw/mods/fml/common/Loader.class") != null;
         this.config_claims_hoppersRequireBuildTrust = config.getBoolean(
             "GriefPrevention.Claims.HoppersRequireBuildTrust",
-            false
+            legacyHybrid
         );
+        if (legacyHybrid) {
+            if (!this.config_claims_hoppersRequireBuildTrust) {
+                getLogger().warning("HoppersRequireBuildTrust is disabled. Bukkit hopper transfers can cross claim boundaries.");
+            }
+            if (Bukkit.class.getResource("/gp3d-crucible.marker") == null) {
+                getLogger().warning("GP3D Crucible companion missing. Install it in mods for machine and fake-player protection.");
+            }
+        }
         this.config_claims_signsRequireBuildTrust = config.getBoolean("GriefPrevention.Claims.SignsRequireBuildTrust", false);
         this.config_claims_vehiclesRequireBuildTrust = config.getBoolean(
             "GriefPrevention.Claims.VehiclesRequireBuildTrust",

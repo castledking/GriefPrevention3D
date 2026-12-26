@@ -19,6 +19,7 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Cow;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.minecart.HopperMinecart;
 import org.bukkit.event.Cancellable;
@@ -38,6 +39,7 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
+import org.bukkit.event.inventory.InventoryPickupItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -54,9 +56,19 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
     private World world;
     private boolean observeHoppers;
     private final java.util.Set<Integer> hopperEvents = new java.util.HashSet<>();
+    private final java.util.Set<String> pickupEvents = new java.util.HashSet<>();
 
     @Override public void onEnable() {
         Bukkit.getPluginManager().registerEvents(this, this);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPickup(InventoryPickupItemEvent event) {
+        if (!observeHoppers) return;
+        int x = event.getItem().getLocation().getBlockX();
+        boolean cart = event.getInventory().getHolder() instanceof HopperMinecart;
+        check(event.isCancelled() == (x == 3 || x == 21), "unexpected drop pickup at " + x);
+        pickupEvents.add(x + ":" + cart);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -123,6 +135,10 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
         world = owner.getWorld();
         check(!owner.isOp() && !guest.isOp(), "non-operator players required");
         switch (args[0]) {
+            case "hoppers-on":
+            case "hoppers-off":
+                check(gp.config_claims_hoppersRequireBuildTrust == args[0].equals("hoppers-on"), "hopper configuration");
+                break;
             case "setup":
                 owner.teleport(new Location(world, 8.5, 4, 8.5, 0, 0));
                 guest.teleport(new Location(world, 9.5, 4, 8.5));
@@ -161,6 +177,10 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
                     throw new AssertionError("Cart transfer failed", error);
                 }
                 check(hopperEvents.containsAll(Arrays.asList(17, 24, 21)), "missing cart events");
+                for (int x : new int[]{2, 3, 17, 21, 24}) {
+                    check(pickupEvents.contains(x + ":true") && pickupEvents.contains(x + ":false"),
+                            "missing hopper or cart pickup at " + x);
+                }
                 break;
             case "hoppers":
                 hopperReadback();
@@ -222,6 +242,7 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
         Object handle = world.getClass().getMethod("getHandle").invoke(world);
         ClassLoader loader = handle.getClass().getClassLoader();
         hopperEvents.clear();
+        pickupEvents.clear();
         observeHoppers = true;
         try {
             loader.loadClass("com.griefprevention.fixture.CrucibleMachine")
@@ -317,6 +338,7 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
                 new ItemStack(Material.CHEST), guest, true), true);
         // Simulate a resize leaving a pre-existing double chest across the new boundary.
         expect(new PlayerInteractEvent(guest, Action.RIGHT_CLICK_BLOCK, null, outside, BlockFace.UP), true);
+        boolean previous = gp.config_claims_hoppersRequireBuildTrust;
         gp.config_claims_hoppersRequireBuildTrust = true;
         Block below = outside.getRelative(BlockFace.DOWN);
         below.setType(Material.HOPPER);
@@ -328,8 +350,20 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
         inside.setType(Material.AIR);
         Inventory singleChest = ((Chest) outside.getState()).getInventory();
         expect(new InventoryMoveItemEvent(singleChest, new ItemStack(Material.STONE), hopper, false), false);
-        below.setType(Material.GRASS);
         outside.setType(Material.AIR);
+        Item claimed = world.dropItem(new Location(world, 3.05, 4.1, 7.5), new ItemStack(Material.STONE));
+        Item local = world.dropItem(new Location(world, 2.5, 4.1, 7.5), new ItemStack(Material.GOLD_BLOCK));
+        try {
+            expect(new InventoryPickupItemEvent(hopper, claimed), true);
+            expect(new InventoryPickupItemEvent(hopper, local), false);
+            gp.config_claims_hoppersRequireBuildTrust = false;
+            expect(new InventoryPickupItemEvent(hopper, claimed), false);
+        } finally {
+            gp.config_claims_hoppersRequireBuildTrust = previous;
+            claimed.remove();
+            local.remove();
+            below.setType(Material.GRASS);
+        }
     }
 
     private void createGeometry() {

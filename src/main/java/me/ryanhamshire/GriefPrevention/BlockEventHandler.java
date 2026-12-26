@@ -126,9 +126,13 @@ public class BlockEventHandler implements Listener {
 
     private static @Nullable Location transferLocation(Inventory inventory) {
         Location location = CompatUtil.getInventoryLocation(inventory);
-        if (location == null || location.getY() == location.getBlockY()) return location;
-        // Claim.contains rounds fractional player heights up. A hopper cart at 5.1
-        // occupies block 5, one block below a chest on a subdivision floor at 6.
+        return location == null ? null : occupiedBlock(location);
+    }
+
+    private static @NotNull Location occupiedBlock(Location location) {
+        if (location.getY() == location.getBlockY()) return location;
+        // Claim.contains rounds fractional player heights up. Carts and drops at
+        // 5.1 occupy block 5, below a subdivision floor at 6.
         return new Location(location.getWorld(), location.getBlockX(), location.getBlockY(), location.getBlockZ());
     }
 
@@ -1771,12 +1775,26 @@ public class BlockEventHandler implements Listener {
 
     @EventHandler(ignoreCancelled = true)
     public void onInventoryPickupItem(InventoryPickupItemEvent event) {
-        // Prevent hoppers from taking items dropped by players upon death.
         InventoryHolder holder = event.getInventory().getHolder();
         if (!(holder instanceof Hopper) && !(holder instanceof HopperMinecart)) {
             return;
         }
 
+        // Loose items do not fire InventoryMoveItemEvent, even when drawn through
+        // a 3D floor by the same hopper that would be denied a container transfer.
+        if (GriefPrevention.instance.config_claims_hoppersRequireBuildTrust) {
+            Location hopper = transferLocation(event.getInventory());
+            if (hopper != null) {
+                Claim hopperClaim = this.dataStore.getClaimAt(hopper, false, null);
+                Location drop = occupiedBlock(event.getItem().getLocation());
+                if (this.dataStore.getClaimAt(drop, false, hopperClaim) != hopperClaim) {
+                    event.setCancelled(true);
+                    return;
+                }
+            }
+        }
+
+        // Death-drop locks also apply when cross-claim checks are disabled.
         List<MetadataValue> meta = event.getItem().getMetadata("GP_ITEMOWNER");
         // We only care about an item if it has been flagged as belonging to a player.
         if (meta.isEmpty()) {

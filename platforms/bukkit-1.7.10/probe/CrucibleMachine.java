@@ -6,6 +6,7 @@ import cpw.mods.fml.common.registry.GameRegistry;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockContainer;
 import net.minecraft.block.material.Material;
+import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.item.EntityMinecartHopper;
 import net.minecraft.init.Blocks;
 import net.minecraft.inventory.IInventory;
@@ -75,9 +76,20 @@ public final class CrucibleMachine {
     }
 
     public static void carts(World world) {
+        // Exercise both world searches, independently of direct helper calls.
+        scan(world, false);
+        scan(world, true);
         // The parent claim starts at x=20. A 3D child spans y=6..10 at x=21..26.
         for (int x : new int[]{17, 24, 21}) {
             int y = x == 24 ? 6 : 5;
+            boolean allowed = x != 21;
+            // Loose drops skip InventoryMoveItemEvent. Use the real pickup helper
+            // with a stationary hopper and a cart directly under the same drop.
+            world.func_147465_d(x, y, 8, Blocks.field_150438_bZ, 0, 2);
+            pickup(world, (IInventory) world.func_147438_o(x, y, 8), x, y, allowed);
+            EntityMinecartHopper pickupCart = new EntityMinecartHopper(world);
+            pickupCart.func_70107_b(x + 0.5, y + 0.1, 8.5);
+            pickup(world, pickupCart, x, y, allowed);
             world.func_147449_b(x, y + 1, 7, Blocks.field_150486_ae);
             IInventory chest = (IInventory) world.func_147438_o(x, y + 1, 7);
             chest.func_70299_a(0, new ItemStack(Blocks.field_150348_b));
@@ -85,11 +97,46 @@ public final class CrucibleMachine {
             cart.func_70107_b(x + 0.5, y + 0.1, 7.5);
             boolean moved = cart.func_96112_aD();
             System.out.println("GP3D_CART_UPDATE x=" + x + " moved=" + moved);
-            boolean allowed = x != 21;
             if (moved != allowed || (chest.func_70301_a(0) == null) != allowed
                     || (cart.func_70301_a(0) != null) != allowed)
                 throw new AssertionError("Hybrid hopper cart pull at " + x);
         }
+    }
+
+    private static void scan(World world, boolean cart) {
+        int y = cart ? 16 : 12;
+        double height = y + (cart ? 0.25 : 1.1);
+        IInventory inventory;
+        if (cart) {
+            EntityMinecartHopper vehicle = new EntityMinecartHopper(world);
+            vehicle.func_70107_b(2.5, y + 0.1, 8.5);
+            inventory = vehicle;
+        } else {
+            world.func_147465_d(2, y, 8, Blocks.field_150438_bZ, 0, 2);
+            inventory = (IInventory) world.func_147438_o(2, y, 8);
+        }
+        // An item centred just inside the claim overlaps the collection box.
+        for (double x : new double[]{3.05, 2.6}) {
+            EntityItem item = new EntityItem(world, x, height, 8.5, new ItemStack(Blocks.field_150348_b));
+            if (!world.func_72838_d(item)) throw new AssertionError("Failed to spawn test drop");
+            if (cart) ((EntityMinecartHopper) inventory).func_96112_aD();
+            else TileEntityHopper.func_145891_a((TileEntityHopper) inventory);
+            boolean allowed = x < 3;
+            if (item.field_70128_L != allowed || (inventory.func_70301_a(0) != null) != allowed)
+                throw new AssertionError("Hybrid world pickup at " + x + " cart=" + cart);
+            if (!allowed) item.func_70106_y();
+        }
+    }
+
+    private static void pickup(World world, IInventory target, int x, int y, boolean allowed) {
+        EntityItem drop = new EntityItem(world, x + 0.5, y + 1.1, 8.5, new ItemStack(Blocks.field_150348_b));
+        boolean moved = TileEntityHopper.func_145898_a(target, drop);
+        ItemStack slot = target.func_70301_a(0);
+        System.out.println("GP3D_DROP_PICKUP x=" + x + " cart=" + (target instanceof EntityMinecartHopper)
+                + " moved=" + moved);
+        if (moved != allowed || drop.field_70128_L != allowed || (slot != null) != allowed
+                || (allowed ? slot.field_77994_a : drop.func_92059_d().field_77994_a) != 1)
+            throw new AssertionError("Hybrid hopper drop pickup at " + x);
     }
 
     public static final class Machine extends TileEntity {

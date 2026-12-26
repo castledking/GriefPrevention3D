@@ -36,6 +36,7 @@ def exercise(owner, guest, console, restart, machine):
         guest.wait(lambda: len(guest.opened) > windows, "trusted chest open")
         guest.send(0x0d, guest.opened[-1][:1])  # Close Window
 
+    probe("hoppers-on" if isinstance(guest, FmlClient) else "hoppers-off")
     probe("setup")
     owner.wait(lambda: owner.loc[0] == 8.5, "owner teleport")
     guest.wait(lambda: guest.loc[0] == 9.5, "guest teleport")
@@ -65,6 +66,8 @@ def exercise(owner, guest, console, restart, machine):
         probe("hybrid")
         if machine:
             probe("machine")
+            for allowed in ("false", "true"):
+                console(None, "GP3D cached wrapper, overridden inventory and cart checks passed, allowed=" + allowed)
             result = console(None, "GP3D_MACHINE_RESULT")
             probe("readback")
             expected = "protectedWrite=false controlWrite=true protectedRead=-1 controlRead=1"
@@ -124,6 +127,19 @@ def run(java, root, port, restart):
         for name in ("ClaimOwner", "GuestTester"):
             clients.append(client(name, port))
         exercise(*clients, console, restart, (root / "mods/machine.jar").is_file())
+        # Verify the default was persisted. On restart, exercise an explicit
+        # override only after the protected inventories have been checked.
+        config = root / "plugins/GriefPreventionData/config.yml"
+        default, override = ("true", "false") if client is HybridClient else ("false", "true")
+        key = "HoppersRequireBuildTrust: "
+        contents = config.read_text()
+        if contents.count(key + default) != 1:
+            raise AssertionError("Unexpected generated hopper setting")
+        if restart:
+            config.write_text(contents.replace(key + default, key + override))
+            console("gpreload", "Configuration updated")
+            state = "off" if client is HybridClient else "on"
+            console("gp3dprobe hoppers-" + state, "GP3D_PROBE_OK hoppers-" + state)
     finally:
         for client in clients:
             client.close()
@@ -158,7 +174,6 @@ def main(java, server, plugin, probe, eula, libraries=None, machine=None, bridge
         data = root / "plugins/GriefPreventionData"
         data.mkdir(parents=True)
         (data / "config.yml").write_text("GriefPrevention:\n  Claims:\n    InitialBlocks: 5000\n"
-                                         "    HoppersRequireBuildTrust: true\n"
                                          "    AllowShapedClaims: true\n    AllowShapedSubClaims: true\n"
                                          "    AllowNestedSubClaims: true\n"
                                          "  PvP:\n    ProtectFreshSpawns: false\n"
