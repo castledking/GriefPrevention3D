@@ -40,6 +40,8 @@ import java.util.Random;
 @Mod(modid = "gp3dtest", name = "GP3D test fixture", version = "1", acceptableRemoteVersions = "*")
 public final class ForgeFixture
 {
+    // Keep the saved chest far outside spawn and all player view distances.
+    private static final int DISTANT_X = 16384 + 8;
     private static Block machine;
 
     @Mod.EventHandler public void init(FMLPreInitializationEvent event)
@@ -60,10 +62,24 @@ public final class ForgeFixture
         private MachineProbe foreign, localProbe;
         private HopperProbe.Retained retained;
         private IInventory foreignChest, localChest;
+        private boolean loadSavedChest;
 
         @Override public void func_145845_h()
         {
             super.func_145845_h();
+            if (loadSavedChest)
+            {
+                loadSavedChest = false;
+                World world = func_145831_w();
+                // Force Forge's Anvil loader to register the saved tile while this
+                // machine is active and the provider has not published the chunk.
+                check(!world.func_72899_e(DISTANT_X, 4, 8), "distant chunk already loaded");
+                check(world.func_147439_a(DISTANT_X, 4, 8) == Blocks.field_150486_ae, "saved chest block");
+                IInventory chest = (IInventory) world.func_147438_o(DISTANT_X, 4, 8);
+                check(chest != null && diamonds(chest) == 13, "saved chest contents after machine load");
+                check(world.func_147438_o(2, 4, 0) == null, "machine scope lost during chunk load");
+                System.out.println("GP3D machine loaded saved chest and retained claim protection");
+            }
             if (foreign == null) return;
             foreign.tick();
             localProbe.tick();
@@ -239,6 +255,13 @@ public final class ForgeFixture
                     check(w.func_147439_a(-3, 4, 4) == Blocks.field_150329_H, "preview plant");
                     break;
                 case "platform": w.func_147449_b(23, 5, 7, Blocks.field_150348_b); break;
+                case "seedDistantChest":
+                    w.func_147449_b(DISTANT_X, 4, 8, Blocks.field_150486_ae);
+                    ((IInventory) w.func_147438_o(DISTANT_X, 4, 8)).func_70299_a(0, new ItemStack(Items.field_151045_i, 13));
+                    break;
+                case "loadDistantChest":
+                    ((Machine) w.func_147438_o(6, 4, 2)).loadSavedChest = true;
+                    break;
                 case "rails":
                 case "reloadRails":
                     check(!blocked(w, owner, 21, 5, 5) && blocked(w, owner, 21, 6, 5), "rail floor");

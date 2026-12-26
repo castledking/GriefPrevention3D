@@ -14,9 +14,13 @@ public final class WorldHooks
     static boolean machine(MachineHooks.Origin source, World world, int x, int y, int z)
     {
         LegacyClaims claims = ForgeProtection.store;
-        if (claims == null || !safeChest(world, x, y, z)) return false;
-        if (source.world != world) return !claims.claimed(ForgeProtection.key(world), x, y, z);
-        return claims.canCross(ForgeProtection.key(world), source.x, source.y, source.z, x, y, z);
+        if (claims == null) return false;
+        String key = ForgeProtection.key(world);
+        // A forbidden operation must not load a chunk just to inspect its chests.
+        boolean allowed = source.world == world
+                ? claims.canCross(key, source.x, source.y, source.z, x, y, z)
+                : !claims.claimed(key, x, y, z);
+        return allowed && safeChest(world, x, y, z);
     }
 
     public static boolean piston(World world, int x, int y, int z, int action, int facing)

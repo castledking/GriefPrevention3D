@@ -40,6 +40,8 @@ public final class MachineHooks
         final int x, y, z;
         private final Origin previous;
         private TileEntity machine;
+        private Chunk restoringChunk;
+        private TileEntity restoringTile;
 
         private Origin(World world, int x, int y, int z)
         {
@@ -153,6 +155,45 @@ public final class MachineHooks
         {
             block.func_149674_a(world, x, y, z, random);
         }
+    }
+
+    // A machine (even a ticking vanilla chest) can synchronously load another chunk.
+    // Restoring that chunk's saved tiles is not a write by the machine. Looking up
+    // their blocks through the world here would start the same load all over again.
+    public static void restoreTile(Chunk target, TileEntity tile)
+    {
+        Origin source = MACHINE.get();
+        if (source == null)
+        {
+            target.func_150813_a(tile);
+            return;
+        }
+        source.restoringChunk = target;
+        source.restoringTile = tile;
+        try
+        {
+            target.func_150813_a(tile);
+        }
+        finally
+        {
+            source.restoringChunk = null;
+            source.restoringTile = null;
+        }
+    }
+
+    public static boolean setTile(Chunk target, int x, int y, int z, TileEntity tile)
+    {
+        Origin source = MACHINE.get();
+        if (source == null) return true;
+        if (source.restoringChunk == target && source.restoringTile == tile)
+        {
+            // Consume the exact registration before any callbacks, leaving other
+            // chunk writes and inventory accesses under the original policy.
+            source.restoringChunk = null;
+            source.restoringTile = null;
+            return true;
+        }
+        return chunk(target, x, y, z);
     }
 
     public static boolean chunk(Chunk target, int x, int y, int z)

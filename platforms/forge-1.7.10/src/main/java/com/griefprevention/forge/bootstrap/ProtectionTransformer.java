@@ -48,6 +48,7 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
         final boolean server = type.equals("net.minecraft.world.WorldServer");
         final boolean players = type.equals("net.minecraft.server.management.ServerConfigurationManager");
         final boolean chunk = type.equals("net.minecraft.world.chunk.Chunk");
+        final boolean anvil = type.equals("net.minecraft.world.chunk.storage.AnvilChunkLoader");
         final boolean hopper = type.equals("net.minecraft.tileentity.TileEntityHopper");
         final boolean chest = type.equals("net.minecraft.tileentity.TileEntityChest");
         final boolean inventory = chest
@@ -57,7 +58,7 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                 || type.equals("net.minecraft.tileentity.TileEntityFurnace")
                 || type.equals("net.minecraft.tileentity.TileEntityBrewingStand")
                 || type.equals("net.minecraft.tileentity.TileEntityBeacon");
-        final boolean machine = world || server || chunk || inventory;
+        final boolean machine = world || server || chunk || anvil || inventory;
         final boolean cart = type.equals("net.minecraft.entity.item.EntityMinecartHopper");
         final boolean piston = type.equals("net.minecraft.block.BlockPistonBase");
         final boolean fluid = type.equals("net.minecraft.block.BlockDynamicLiquid");
@@ -199,13 +200,29 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                 guard(method, MACHINE, "inventory", OBJECT, 0, 0, key.endsWith("V") ? RETURN : ARETURN);
                 changes++;
             }
+            if (anvil && key.equals("loadEntities(" + WORLD + "Lnet/minecraft/nbt/NBTTagCompound;" + CHUNK + ")V"))
+            {
+                // Forge registers saved tiles before the provider makes the chunk visible to World.getBlock.
+                MethodInsnNode add = requireCall(method, "net/minecraft/world/chunk/Chunk", "func_150813_a", "(" + TILE + ")V");
+                method.instructions.set(add, new MethodInsnNode(INVOKESTATIC, MACHINE, "restoreTile",
+                        "(" + CHUNK + TILE + ")V", false));
+                changes++;
+            }
             if (chunk)
             {
                 switch (key)
                 {
+                    case "func_150812_a(III" + TILE + ")V":
+                        InsnList prefix = new InsnList();
+                        prefix.add(new VarInsnNode(ALOAD, 0));
+                        for (int i = 1; i <= 3; ++i) prefix.add(new VarInsnNode(ILOAD, i));
+                        prefix.add(new VarInsnNode(ALOAD, 4));
+                        prefix.add(new MethodInsnNode(INVOKESTATIC, MACHINE, "setTile", "(" + CHUNK + "III" + TILE + ")Z", false));
+                        insertGuard(method, prefix, RETURN);
+                        changes++;
+                        break;
                     case "func_150807_a(IIILnet/minecraft/block/Block;I)Z":
                     case "func_76589_b(IIII)Z":
-                    case "func_150812_a(III" + TILE + ")V":
                     case "func_150805_f(III)V":
                     case "func_150806_e(III)" + TILE:
                         int result = key.endsWith("Z") ? IRETURN : key.endsWith("V") ? RETURN : ARETURN;

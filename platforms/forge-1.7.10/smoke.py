@@ -232,6 +232,8 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
         for label in ("claimkit", "claim tools", "gettools"):
             command(label, cooldown, visitor)
         print("Verified kit cooldown across restart and both custom aliases", flush=True)
+        probe("loadDistantChest")
+        wait("GP3D machine loaded saved chest and retained claim protection")
         probe("persisted")
         probe("reloadRails")
         command("claimslist", claim_list(-4, -4, 81))
@@ -358,6 +360,7 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
     wait("GP3D deferred block and chest checks passed")
     send("gp3dprobe persisted")
     wait("GP3D probe passed persisted")
+    probe("seedDistantChest")
     chest(False, check_message=True)
     # The second player's 3D claim supplies a persisted floor above the rails.
     probe("platform")
@@ -659,7 +662,7 @@ def run(root, java, port, restart, login_compat=None, *, vanilla=False, extra_mo
             for marker in markers:
                 if marker in line:
                     markers[marker] += 1
-            if any(s in line for s in ("NoSuchFieldError", "NoSuchMethodError", "VerifyError", "AssertionError",
+            if any(s in line for s in ("NoSuchFieldError", "NoSuchMethodError", "VerifyError", "AssertionError", "StackOverflowError",
                                        "NoClassDefFoundError", "Exception caught during firing", "Encountered an unexpected",
                                        "FMLIndexedMessageCodec exception", "HandshakeCompletionHandler exception",
                                        "Attempt to double complete", "NetworkDispatcher exception",
