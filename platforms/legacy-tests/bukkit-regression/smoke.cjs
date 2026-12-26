@@ -1,0 +1,196 @@
+// Two protocol clients, no test plugins. Usage and EULA prerequisites are in README.md.
+const assert = require('node:assert/strict')
+const { spawn } = require('node:child_process')
+const { once } = require('node:events')
+const fs = require('node:fs')
+const net = require('node:net')
+const { tmpdir } = require('node:os')
+const { join, resolve } = require('node:path')
+const { setTimeout: sleep } = require('node:timers/promises')
+const mc = require('minecraft-protocol')
+
+const [version, server, plugin, eula, java] = process.argv.slice(2)
+const old = version === '1.8.8'
+assert((old || version === '1.21.11') && java,
+  'Usage: node smoke.cjs <1.8.8|1.21.11> <server.jar> <plugin.jar> <accepted eula.txt> <java>')
+const host = '127.0.0.1'
+const accepted = fs.readFileSync(eula, 'utf8').split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith('#'))
+assert.deepEqual(accepted, ['eula=true'], 'Supply your existing accepted eula.txt')
+const dir = fs.mkdtempSync(join(tmpdir(), 'gp3d-bukkit-'))
+console.log('Temporary world and test logs:', dir)
+fs.mkdirSync(join(dir, 'plugins'))
+fs.copyFileSync(plugin, join(dir, 'plugins', 'gp3d.jar'))
+fs.copyFileSync(eula, join(dir, 'eula.txt'))
+const record = line => fs.appendFileSync(join(dir, 'clients.log'), line + '\n')
+let failure, child
+const fail = error => { failure ??= error }
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => fail(Error(signal)))
+
+async function until(label, check, timeout = 12000) {
+  const deadline = Date.now() + timeout
+  while (!check()) {
+    if (failure) throw failure
+    if (child.exitCode !== null || child.signalCode || Date.now() > deadline) throw Error('Failed: ' + label)
+    await sleep(50)
+  }
+  console.log('PASS', label)
+}
+
+function connect(username, port) {
+  const c = mc.createClient({ host, port, username, version, auth: 'offline' })
+  c.on('error', fail)
+  c.on('end', reason => { if (!c.closing) fail(Error(username + ' disconnected: ' + reason)) })
+  c.on('ping', p => c.write('pong', p))
+  c.on('cookie_request', p => c.write('cookie_response', { key: p.key }))
+  c.on('position', p => {
+    if (!old) {
+      c.write('teleport_confirm', { teleportId: p.teleportId })
+      if (!c.pos) c.write('player_loaded', {})
+    }
+    c.write('position_look', { ...p, onGround: true, flags: { onGround: true, hasHorizontalCollision: false } })
+    c.pos = p
+  })
+  c.windows = 0
+  c.on('set_slot', p => {
+    if (p.slot === 36) c.held = old ? p.item.blockId : p.item.itemId
+  })
+  c.on('open_window', p => {
+    record(username + ' opened ' + JSON.stringify(p.windowTitle))
+    c.windows++
+    c.write('close_window', { windowId: p.windowId })
+  })
+  for (const type of ['spawn_entity', 'spawn_entity_living']) c.on(type, p => {
+    if (old ? p.type === 78 || p.type === 30 : p.type === 5) c.stand = p.entityId
+  })
+  c.on('entity_equipment', p => {
+    if (p.entityId !== c.stand) return
+    const head = old ? (p.slot === 4 && p.item) : p.equipments.find(e => e.slot === 5)?.item
+    if (head) {
+      c.helmet = old ? head.blockId === 306 : head.itemCount > 0
+      record(username + ' stand helmet=' + c.helmet)
+    }
+  })
+  c.messages = []
+  c.on(old ? 'chat' : 'systemChat', p => {
+    const text = JSON.stringify(old ? JSON.parse(p.message) : p.formattedMessage)
+    c.messages.push(text)
+    record(username + ' ' + text)
+  })
+  c.expect = async (action, reply) => {
+    c.messages.length = 0
+    if (typeof action === 'string') c.chat(action)
+    else action()
+    await until(username + ' received ' + reply, () => c.messages.some(s => s.includes(reply)))
+  }
+  let sequence = 0
+  c.chest = () => c.write('block_place', {
+    location: { x: 102, y: 100, z: 100 }, direction: 4, hand: 0, heldItem: { blockId: -1 },
+    cursorX: 0, cursorY: old ? 8 : 0.5, cursorZ: old ? 8 : 0.5, insideBlock: false,
+    worldBorderHit: false, sequence: ++sequence
+  })
+  c.interact = () => c.write('use_entity', {
+    target: c.stand, mouse: 2, x: 0, y: 1.8, z: 0, hand: 0, sneaking: false
+  })
+  return c
+}
+
+async function exercise(owner, guest, restart) {
+  const commands = (...lines) => child.stdin.write(lines.join('\n') + '\n')
+  const open = async () => {
+    const prior = guest.windows
+    guest.chest()
+    await until('guest opened chest', () => guest.windows === prior + 1)
+  }
+  const denied = async () => {
+    const prior = guest.windows
+    await guest.expect(guest.interact, 'permission to build here')
+    await guest.expect(guest.chest, 'permission to use that')
+    assert.equal(guest.windows, prior)
+    assert(!guest.helmet)
+  }
+  await until('two clients joined', () => owner.pos && guest.pos)
+  if (!restart) {
+    commands('tp GpLandOwner 100.5 100 100.5', 'tp GpGuestTest 100.5 100 101.5')
+    await until('teleports', () => owner.pos.y === 100 && guest.pos.y === 100)
+    commands('fill 91 99 91 109 99 109 minecraft:stone', 'setblock 102 100 100 minecraft:chest',
+      'give GpGuestTest iron_helmet 1', 'adjustbonusclaimblocks GpLandOwner 500',
+      'summon ' + (old ? 'ArmorStand' : 'minecraft:armor_stand') + ' 100.5 100 102.5 {NoGravity:1b}')
+    await until('armor stand visible', () => guest.stand !== undefined)
+    await owner.expect('/claim create 5', 'Claim created!')
+    await denied()
+    await owner.expect('/containertrust GpGuestTest', 'permission to access containers')
+    guest.interact() // A repeated denial may be rate limited. Confirm the stand stays empty.
+    await open()
+    assert(!guest.helmet)
+    await owner.expect('/trust GpGuestTest', 'permission to build in this claim')
+    guest.interact()
+    await until('build trust permits equipping stand', () => guest.helmet && owner.helmet)
+  } else {
+    await until('helmet persisted', () => guest.helmet && owner.helmet)
+    await open()
+    guest.interact()
+    await until('persisted trust permits removing helmet', () => !guest.helmet && !owner.helmet)
+    await owner.expect('/untrust GpGuestTest', 'Revoked')
+    await denied()
+    commands('give GpLandOwner golden_shovel 1')
+    await until('golden shovel delivered', () => owner.held === (old ? 284 : 927))
+    await owner.expect('/extendclaim 2', '457 available claim blocks')
+    commands('clear GpLandOwner', 'give GpLandOwner stick 1')
+    await until('stick delivered', () => owner.held === (old ? 280 : 946))
+    await owner.expect(owner.chest, 'claimed by GpLandOwner')
+    await owner.expect('/abandonclaim', '600 available claim blocks')
+    await open()
+  }
+}
+
+async function run(port, restart) {
+  const file = join(dir, restart ? 'restart.log' : 'initial.log')
+  child = spawn(resolve(java), ['-XX:ActiveProcessorCount=3', '-Xmx1200M', '-Dterminal.jline=false',
+    '-Dterminal.ansi=false', '-jar', resolve(server), 'nogui'], { cwd: dir })
+  child.on('error', fail)
+  child.stdin.on('error', fail)
+  let log = ''
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', data => {
+    log += data
+    fs.appendFileSync(file, data)
+  })
+  const clients = []
+  try {
+    await until('dedicated server ready', () => log.includes('Done ('), 180000)
+    assert(log.includes('Starting Minecraft server on ' + host + ':' + port))
+    assert(log.includes('Claims Loaded: ' + Number(restart)))
+    clients.push(connect('GpLandOwner', port))
+    clients.push(connect('GpGuestTest', port))
+    await exercise(...clients, restart)
+  } finally {
+    for (const client of clients) {
+      client.closing = true
+      client.end()
+    }
+    if (child.pid && child.exitCode === null && !child.signalCode) {
+      const kill = setTimeout(() => child.kill('SIGKILL'), 30000)
+      child.stdin.write('stop\n')
+      try { await once(child, 'close') } finally { clearTimeout(kill) }
+    }
+  }
+  if (failure) throw failure
+  assert.equal(child.exitCode, 0)
+  assert(!/NoSuch(Method|Field)Error|NoClassDefFoundError|Could not pass event|\bERROR\]/.test(log), 'See ' + file)
+}
+
+async function main() {
+  const socket = net.createServer().listen(0, host)
+  await once(socket, 'listening')
+  const { port } = socket.address()
+  socket.close()
+  const properties = ['server-ip=' + host, 'server-port=' + port, 'online-mode=false', 'enforce-secure-profile=false',
+    'spawn-protection=0', 'allow-nether=false', 'view-distance=3', 'simulation-distance=3', 'level-type=flat',
+    'level-seed=1337442', 'generate-structures=false', 'difficulty=peaceful', 'spawn-animals=false']
+  if (!old) properties.push('generator-settings={"layers":[{"block":"minecraft:stone","height":4}],"biome":"minecraft:plains"}')
+  fs.writeFileSync(join(dir, 'server.properties'), properties.join('\n') + '\n')
+  await run(port, false)
+  await run(port, true)
+  console.log('PASS Bukkit ' + version)
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1 })

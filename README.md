@@ -192,6 +192,8 @@ the link from their own language file.
 ### Fabric support covers 1.14 - latest (requires Fabric API).
 ### NeoForge support covers 1.20.2 - 1.21.11 and 26.1.2 - latest (server-side only).
 
+**Experimental compatibility work** covers Beta 1.7.3, release 1.7.10, historical Fabric and Quilt, and selected modern Quilt releases. See the [test matrix, exact server builds and installation rules](platforms/LEGACY-PLATFORMS.md) before testing. These targets are outside the published support ranges.
+
 ## Download
 ### [⬇ Download the GriefPrevention3D.jar plugin here.](https://github.com/castledking/GriefPrevention3D/releases)
 

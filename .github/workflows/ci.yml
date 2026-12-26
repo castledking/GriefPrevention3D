@@ -22,3 +22,21 @@ jobs:
           cache: gradle
       - name: "Test"
         run: ./gradlew test
+
+  legacy:
+    name: "Experimental server artifacts and shared tests"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: 21
+          distribution: temurin
+          cache: gradle
+      - run: ./gradlew -Pjitpack=true -PlegacyPlatforms=true checkLegacyPlatforms
+      - name: "Retain the compatibility report only"
+        uses: actions/upload-artifact@v4
+        with:
+          name: legacy-compatibility
+          path: build/reports/legacy/artifacts.json
+          if-no-files-found: error

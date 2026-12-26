@@ -464,6 +464,11 @@ val checkUniversalJar = tasks.register("checkUniversalJar") {
             if (names.any { it.startsWith("org/yaml/snakeyaml/") }) {
                 throw GradleException("Universal jar exposes unrelocated SnakeYAML classes.")
             }
+            for (prefix in listOf("legacy", "forge", "historical", "poseidon", "fixture")) {
+                check(names.none { it.startsWith("com/griefprevention/$prefix/") }) {
+                    "Experimental $prefix classes must stay out of the universal jar."
+                }
+            }
 
             @Suppress("UNCHECKED_CAST")
             val metadata = JsonSlurper().parse(bytes(universal, "fabric.mod.json")) as Map<String, Any?>
@@ -676,7 +681,7 @@ fun writeServerSettings(serverDir: File) {
     File(serverDir, "eula.txt").writeText("eula=true\n")
     val port = java.net.ServerSocket(0).use { it.localPort }
     File(serverDir, "server.properties").writeText(
-        "level-type=flat\ngenerate-structures=false\nview-distance=3\nonline-mode=false\nserver-port=$port\n"
+        "server-ip=127.0.0.1\nlevel-type=flat\ngenerate-structures=false\nview-distance=3\nonline-mode=false\nserver-port=$port\n"
     )
 }
 
@@ -1012,6 +1017,35 @@ val checkUniversal = tasks.register("checkUniversal") {
         checkNeoForgeBoot,
         checkNeoForgeLinkage
     )
+}
+
+// Opt-in. Use the exact same target list, JVM and server installation as the linkage matrix.
+// The client test always copies that installation to a separate loopback world.
+if (findProject(":legacy-common") != null) {
+    val clients = tasks.register("checkModernClients") {
+        group = "verification"
+        description = "Create a claim and verify the persisted balance after restart on every universal mod target."
+    }
+    fun registerClient(family: String, minecraft: String, java: Int, server: File) {
+        val suffix = minecraft.replace('.', '_')
+        val launcher = toolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(java)) }
+        val task = tasks.register<Exec>("check${family}Client_$suffix") {
+            group = "verification"
+            dependsOn("check${family}Linkage_$suffix")
+            doFirst {
+                commandLine("python3", "-B", "platforms/legacy-tests/modern/smoke.py", minecraft,
+                    universalJar.get().archiveFile.get().asFile, "--platform", family.lowercase(),
+                    "--server-dir", server, "--java", launcher.get().executablePath.asFile)
+            }
+        }
+        clients.configure { dependsOn(task) }
+    }
+    fabricTargets.forEach {
+        registerClient("Fabric", it.minecraft, it.java, File(fabricServersRoot, "${it.minecraft}-loader${it.loaderVersion}"))
+    }
+    neoforgeTargets.forEach {
+        registerClient("NeoForge", it.minecraft, it.java, File(neoforgeServersRoot, "${it.minecraft}-${it.neoforge}"))
+    }
 }
 
 tasks.named("assemble") {
