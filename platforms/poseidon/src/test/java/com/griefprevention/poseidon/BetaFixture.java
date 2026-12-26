@@ -299,12 +299,17 @@ public final class BetaFixture extends JavaPlugin implements Listener
 
     private static int droppedDiamonds(World world)
     {
+        return droppedItems(world, 264);
+    }
+
+    private static int droppedItems(World world, int type)
+    {
         int count = 0;
         for (Entity entity : world.getEntities())
         {
             if (!(entity instanceof Item)) continue;
             ItemStack stack = ((Item) entity).getItemStack();
-            if (stack.getTypeId() == 264) count += stack.getAmount();
+            if (stack.getTypeId() == type) count += stack.getAmount();
         }
         return count;
     }
@@ -523,8 +528,12 @@ public final class BetaFixture extends JavaPlugin implements Listener
                 {
                     world.getBlockAt(104, 101, 103).setTypeId(0);
                     world.getBlockAt(104, 100, 103).setTypeId(0);
+                    // Breaking the uphill support first drops the powered rail. In Beta even
+                    // a loose item can physically stop the next cart before it reaches the edge.
+                    world.getBlockAt(103, 100, 102).setTypeId(0);
                     for (int x = 101; x <= 105; x++)
                         for (int y = 101; y >= 100; y--) world.getBlockAt(x, y, 102).setTypeId(0);
+                    if (droppedItems(world, 27) != 0) throw new AssertionError("Dropped powered rail after " + route);
                 }
                 break;
             case "emptyblock":

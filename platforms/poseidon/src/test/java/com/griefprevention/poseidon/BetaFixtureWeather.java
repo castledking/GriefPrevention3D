@@ -1,5 +1,7 @@
 package com.griefprevention.poseidon;
 
+import net.minecraft.server.BiomeBase;
+import net.minecraft.server.WorldChunkManager;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -10,10 +12,15 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockFadeEvent;
+import org.bukkit.event.block.BlockFormEvent;
+import org.bukkit.event.block.BlockFromToEvent;
 import org.bukkit.event.block.BlockIgniteEvent;
 import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.entity.PigZapEvent;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Random;
@@ -105,14 +112,18 @@ final class BetaFixtureWeather implements Listener
         plugin.getServer().getScheduler().scheduleSyncDelayedTask(plugin, () -> {
             checkLightning("later");
             checkPigs();
-            events.clear();
-            for (int x : new int[]{104, 114}) rain(x);
-            if (!events.equals(new HashSet<>(Arrays.asList("ignite-SPREAD:104=true", "ignite-SPREAD:114=false",
-                    "spread:114=false", "burn:104=true", "burn:114=false"))))
-                throw new AssertionError("Unexpected rain events " + events);
-            plugin.getServer().getLogger().info("[GP3DTestFixture] Roofed fire in rain " + events);
-            world.setStorm(false);
-            player.sendMessage("weather=lightning, pigs, rain and roofed fire");
+            try
+            {
+                checkFire("Roofed fire in rain", true);
+                monitorPrecipitation();
+                storm(BiomeBase.DESERT);
+                storm(BiomeBase.TUNDRA);
+            }
+            finally
+            {
+                world.setStorm(false);
+            }
+            player.sendMessage("weather=lightning, pigs, rain, tundra, desert, meltwater");
         }, 38);
     }
 
@@ -147,10 +158,19 @@ final class BetaFixtureWeather implements Listener
         plugin.getServer().getLogger().info("[GP3DTestFixture] " + phase + " lightning " + events);
     }
 
-    private void rain(int x)
+    private void checkFire(String climate, boolean rain)
     {
-        // Use the host's fire tick with favorable burn and spread rolls. The same rain
-        // falls on both lanes. A roof is the only change between spread attempts.
+        events.clear();
+        for (int x : new int[]{104, 114}) fire(x, rain);
+        if (!events.equals(new HashSet<>(Arrays.asList("ignite-SPREAD:104=true", "ignite-SPREAD:114=false",
+                "spread:114=false", "burn:104=true", "burn:114=false"))))
+            throw new AssertionError(climate + " events " + events);
+        plugin.getServer().getLogger().info("[GP3DTestFixture] " + climate + " " + events);
+    }
+
+    private void fire(int x, boolean rain)
+    {
+        // Use the host's fire tick with favorable burn and spread rolls.
         Random rolls = new Random() {
             @Override public int nextInt(int bound) { return 0; }
         };
@@ -160,30 +180,191 @@ final class BetaFixtureWeather implements Listener
         Block base = fire.getRelative(0, -1, 0);
         target.setTypeId(0);
         fuel.setTypeId(35);
+        target.getRelative(0, -1, 0).setTypeId(87);
         base.setTypeId(1);
         fire.setTypeId(51);
-        if (!level.s(x, 121, 100) || !level.s(x + 1, 121, 100) || fire.getTypeId() != 51)
-            throw new AssertionError("Missing rain or fire at " + x);
+        if (!level.v() || level.e(x, 100) != 121 || level.e(x + 1, 100) != 121
+                || level.s(x, 121, 100) != rain || level.s(x + 1, 121, 100) != rain || fire.getTypeId() != 51)
+            throw new AssertionError("Expected exposed fire with rain=" + rain + " at " + x);
         net.minecraft.server.Block.FIRE.a(level, x + 1, 121, 100, rolls);
-        if (fire.getTypeId() != 0) throw new AssertionError("Exposed fire did not go out at " + x);
+        if (fire.getTypeId() != (rain ? 0 : 51))
+            throw new AssertionError("Exposed fire on stone with rain=" + rain + " at " + x);
 
         base.setTypeId(87);
         fire.setTypeId(51);
-        int before = events.size();
+        if (rain)
+        {
+            int before = events.size();
+            net.minecraft.server.Block.FIRE.a(level, x + 1, 121, 100, rolls);
+            if (fire.getTypeId() != 51 || target.getTypeId() != 0 || events.size() != before)
+                throw new AssertionError("Expected rain to stop spread from exposed netherrack at " + x);
+            for (int i = x - 1; i <= x + 1; i++)
+                for (int z = 99; z <= 101; z++) world.getBlockAt(i, 123, z).setTypeId(1);
+        }
+        if (!level.v() || level.s(x, 121, 100) || level.s(x + 1, 121, 100))
+            throw new AssertionError("Expected dry fire during storm at " + x);
         net.minecraft.server.Block.FIRE.a(level, x + 1, 121, 100, rolls);
-        if (fire.getTypeId() != 51 || target.getTypeId() != 0 || events.size() != before)
-            throw new AssertionError("Expected rain to stop spread from exposed netherrack at " + x);
-
-        for (int i = x - 1; i <= x + 1; i++)
-            for (int z = 99; z <= 101; z++) world.getBlockAt(i, 123, z).setTypeId(1);
-        if (!level.v() || level.s(x, 121, 100)) throw new AssertionError("Missing rain shelter at " + x);
-        net.minecraft.server.Block.FIRE.a(level, x + 1, 121, 100, rolls);
-        if (target.getTypeId() != (x == 104 ? 0 : 51)) throw new AssertionError("Roofed spread at " + x);
+        if (target.getTypeId() != (x == 104 ? 0 : 51)) throw new AssertionError("Fire spread at " + x);
         target.setTypeId(35);
         net.minecraft.server.Block.FIRE.a(level, x + 1, 121, 100, rolls);
-        if (target.getTypeId() != (x == 104 ? 35 : 51)) throw new AssertionError("Roofed wool burn at " + x);
+        if (target.getTypeId() != (x == 104 ? 35 : 51)) throw new AssertionError("Wool burn at " + x);
         for (int i = x - 1; i <= x + 1; i++)
             for (int z = 99; z <= 103; z++)
                 for (int y = 120; y <= 123; y++) world.getBlockAt(i, y, z).setTypeId(0);
+    }
+
+    private void monitorPrecipitation()
+    {
+        plugin.getServer().getPluginManager().registerEvent(Event.Type.BLOCK_FORM, this, (listener, raw) -> {
+            BlockFormEvent event = (BlockFormEvent) raw;
+            if (lane(event.getBlock())) events.add("form:" + event.getBlock().getX() + "=" + event.isCancelled());
+        }, Event.Priority.Monitor, plugin);
+        plugin.getServer().getPluginManager().registerEvent(Event.Type.BLOCK_FADE, this, (listener, raw) -> {
+            BlockFadeEvent event = (BlockFadeEvent) raw;
+            if (lane(event.getBlock())) events.add("fade:" + event.getBlock().getX() + "=" + event.isCancelled());
+        }, Event.Priority.Monitor, plugin);
+        plugin.getServer().getPluginManager().registerEvent(Event.Type.BLOCK_FROMTO, this, (listener, raw) -> {
+            BlockFromToEvent event = (BlockFromToEvent) raw;
+            if (lane(event.getBlock()) && event.getToBlock().getX() == event.getBlock().getX() - 1)
+                events.add("flow:" + event.getToBlock().getX() + "=" + event.isCancelled());
+        }, Event.Priority.Monitor, plugin);
+    }
+
+    private boolean lane(Block block)
+    {
+        return block.getWorld() == world && block.getY() == 121 && block.getZ() == 98
+                && (block.getX() == 104 || block.getX() == 105 || block.getX() == 120 || block.getX() == 121);
+    }
+
+    private void storm(BiomeBase biome)
+    {
+        // Keep the original world and claim. Override biome lookup only on the two test sites
+        // during these synchronous ticks. The host decides precipitation and fire behavior.
+        WorldChunkManager original = level.worldProvider.b;
+        Set<Integer> sampled = new HashSet<>();
+        try
+        {
+            level.worldProvider.b = new WorldChunkManager(level) {
+                @Override public BiomeBase getBiome(int x, int z)
+                {
+                    if (x < 102 || x > 122 || z < 97 || z > 101) return original.getBiome(x, z);
+                    if (z == 98) sampled.add(x);
+                    return biome;
+                }
+            };
+            boolean cold = biome == BiomeBase.TUNDRA;
+            checkFire(cold ? "Open tundra fire" : "Open desert fire", false);
+            precipitation(cold, 0, false, sampled);
+            precipitation(cold, 0, true, sampled);
+            if (cold) precipitation(true, 1, true, sampled);
+        }
+        finally
+        {
+            level.worldProvider.b = original;
+        }
+    }
+
+    private void precipitation(boolean cold, int offset, boolean water, Set<Integer> sampled)
+    {
+        int left = 104 + offset, right = 120 + offset;
+        int[] columns = {left, right};
+        String label = (cold ? "Tundra" : "Desert") + (water ? " water" : " stone") + " at " + left + "," + right;
+        for (int x : columns)
+        {
+            for (int i = x - 1; i <= x + 1; i++)
+                for (int z = 97; z <= 99; z++)
+                {
+                    world.getBlockAt(i, 120, z).setTypeId(1);
+                    world.getBlockAt(i, 121, z).setTypeId(1);
+                }
+            world.getBlockAt(x, 121, 98).setTypeIdAndData(water ? 9 : 0, (byte) 0, false);
+        }
+        events.clear();
+        sampled.clear();
+        flushLighting();
+        precipitationTick(left);
+        if (!sampled.containsAll(Arrays.asList(left, right))) throw new AssertionError(label + " sampled " + sampled);
+        Set<String> expected = new HashSet<>();
+        for (int x : columns)
+        {
+            Block block = world.getBlockAt(x, 121, 98);
+            int id = water ? (cold ? 79 : 9) : (cold ? 78 : 0);
+            if (block.getTypeId() != id) throw new AssertionError(label + " became " + block.getTypeId() + " at " + x);
+            if (!cold) continue;
+            expected.add("form:" + x + "=false");
+            net.minecraft.server.Block.byId[id].a(level, x, 121, 98, level.random);
+            if (block.getTypeId() != id) throw new AssertionError(label + " premature thaw at " + x);
+            block.getRelative(1, 0, 0).setTypeId(89);
+            flushLighting();
+            net.minecraft.server.Block.byId[id].a(level, x, 121, 98, level.random);
+            expected.add("fade:" + x + "=false");
+            if (block.getTypeId() != (water ? 9 : 0))
+                throw new AssertionError(label + " thaw at " + x + " became " + block.getTypeId()
+                        + " block light=" + level.a(net.minecraft.server.EnumSkyBlock.BLOCK, x, 121, 98));
+            if (offset == 1)
+            {
+                Block gate = block.getRelative(-1, 0, 0);
+                gate.setTypeId(0);
+                if (block.getTypeId() != 8) throw new AssertionError("Meltwater did not start flowing at " + x);
+                net.minecraft.server.Block.WATER.a(level, x, 121, 98, level.random);
+                expected.add("flow:" + (x - 1) + "=" + (x == left));
+                if (gate.getTypeId() != (x == left ? 0 : 8))
+                    throw new AssertionError("Meltwater at " + x + " became " + gate.getTypeId());
+            }
+        }
+        if (!events.equals(expected)) throw new AssertionError(label + " events " + events);
+        plugin.getServer().getLogger().info("[GP3DTestFixture] " + label + " " + events);
+        for (int x : columns)
+            for (int i = x - 1; i <= x + 1; i++)
+                for (int z = 97; z <= 99; z++)
+                    for (int y = 121; y >= 120; y--) world.getBlockAt(i, y, z).setTypeId(0);
+    }
+
+    private void flushLighting()
+    {
+        // Beta defers block light updates, including extinguished fires from the previous lane.
+        for (int i = 0; i < 1000; i++) if (!level.doLighting()) return;
+        throw new AssertionError("Block light did not settle");
+    }
+
+    private void precipitationTick(int x)
+    {
+        // Beta checks one in 16 chunk ticks, then advances g = 3*g + 1013904223 and
+        // samples local X/Z from bits 2..5 and 10..13. Both lanes share local coordinates.
+        Random original = level.random;
+        try
+        {
+            Field seed = net.minecraft.server.World.class.getDeclaredField("g");
+            seed.setAccessible(true);
+            int saved = seed.getInt(level);
+            Method tick = net.minecraft.server.World.class.getDeclaredMethod("j");
+            tick.setAccessible(true);
+            int coords = ((x & 15) << 2) | ((98 & 15) << 10);
+            int previous = (coords - 1013904223) * 0xaaaaaaab; // inverse of 3 modulo 2^32
+            level.random = new Random(1) {
+                private boolean afterLightningRoll;
+
+                @Override public int nextInt(int bound)
+                {
+                    // Ignore unrelated nextInt(16) calls from random block ticks.
+                    boolean precipitation = afterLightningRoll && bound == 16;
+                    afterLightningRoll = bound == 100000;
+                    if (!precipitation) return super.nextInt(bound);
+                    try { seed.setInt(level, previous); }
+                    catch (IllegalAccessException failure) { throw new AssertionError(failure); }
+                    return 0;
+                }
+            };
+            try { tick.invoke(level); }
+            finally { seed.setInt(level, saved); }
+        }
+        catch (ReflectiveOperationException failure)
+        {
+            throw new AssertionError("Cannot drive Beta weather tick", failure);
+        }
+        finally
+        {
+            level.random = original;
+        }
     }
 }
