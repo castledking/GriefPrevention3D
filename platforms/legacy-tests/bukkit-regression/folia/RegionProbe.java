@@ -53,9 +53,13 @@ public final class RegionProbe extends JavaPlugin implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onTrust(TrustChangedEvent event) {
         Gate current = gate;
-        if (current != null && current.action.equals(event.isGiven() ? "grant" : "revoke")
+        if (current != null && (current.action.equals(event.isGiven() ? "grant" : "revoke")
+                || current.action.equals("revoke-first"))
                 && event.getClaims().size() == 1) {
-            current.arrive(event.getChanger(), event.getClaims().iterator().next().getID());
+            if (current.arrive(event.getChanger(), event.getClaims().iterator().next().getID())
+                    && current.action.equals("revoke-first")) {
+                current.revokeFirst(event);
+            }
         }
     }
 
@@ -64,6 +68,7 @@ public final class RegionProbe extends JavaPlugin implements Listener {
         final String sample, action;
         final Player owner, guest;
         final CountDownLatch ready = new CountDownLatch(2);
+        final CountDownLatch revoked = new CountDownLatch(1);
         final Set<Long> threads = ConcurrentHashMap.newKeySet();
         final Set<Long> claims = ConcurrentHashMap.newKeySet();
 
@@ -74,19 +79,35 @@ public final class RegionProbe extends JavaPlugin implements Listener {
             this.guest = guest;
         }
 
-        void arrive(Player player, Long claim) {
-            if (ready.getCount() == 0 || (player != owner && player != guest)) return;
+        boolean arrive(Player player, Long claim) {
+            if (ready.getCount() == 0 || (player != owner && player != guest)) return false;
             Player other = player == owner ? guest : owner;
-            if (!Bukkit.isOwnedByCurrentRegion(player) || Bukkit.isOwnedByCurrentRegion(other)) return;
+            if (!Bukkit.isOwnedByCurrentRegion(player) || Bukkit.isOwnedByCurrentRegion(other)) return false;
             threads.add(Thread.currentThread().threadId());
             if (claim != null) claims.add(claim);
             ready.countDown();
             try {
                 if (ready.await(1, TimeUnit.SECONDS) && threads.size() == 2) {
                     getLogger().info(sample + " " + player.getName() + " threads=2 claims=" + claims.size());
+                    return true;
                 } else {
                     getLogger().warning(sample + " did not meet on separate threads");
                 }
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+            return false;
+        }
+
+        // The next owner tick is necessarily after /untrust has returned. Keep
+        // the other region inside its pre-change event until that point.
+        void revokeFirst(TrustChangedEvent event) {
+            if (!event.isGiven()) {
+                event.getChanger().getScheduler().run(RegionProbe.this, task -> revoked.countDown(), null);
+                return;
+            }
+            try {
+                if (revoked.await(1, TimeUnit.SECONDS)) getLogger().info(sample + " revoke returned before grant");
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
             }

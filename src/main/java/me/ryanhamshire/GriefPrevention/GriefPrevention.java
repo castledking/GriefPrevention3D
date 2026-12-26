@@ -72,12 +72,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.UUID;
 import java.util.Vector;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.logging.Level;
@@ -88,6 +90,7 @@ import me.ryanhamshire.GriefPrevention.DataStore.NoTransferException;
 import me.ryanhamshire.GriefPrevention.compat.CompatUtil;
 import me.ryanhamshire.GriefPrevention.compat.LegacyRightClickAirHandler;
 import me.ryanhamshire.GriefPrevention.events.SaveTrappedPlayerEvent;
+import me.ryanhamshire.GriefPrevention.events.ClaimPermissionCheckEvent;
 import me.ryanhamshire.GriefPrevention.events.TrustChangedEvent;
 import me.ryanhamshire.GriefPrevention.integration.DiscordSRVSoftMuteBridge;
 import me.ryanhamshire.GriefPrevention.integration.PlaceholderAPICompat;
@@ -2581,237 +2584,7 @@ public class GriefPrevention extends JavaPlugin {
                 GriefPrevention.sendMessage(player, TextMode.Err, Messages.NoPermissionForCommand);
                 return true;
             }
-            // requires exactly one parameter, the other player's name
-            if (args.length != 1) return false;
-
-            PlayerData playerData = this.dataStore.getPlayerData(player.getUniqueId());
-
-            // determine which claim is selected or being stood in
-            Claim claim = getSelectedOrCurrentClaim(player, playerData, false);
-
-            // determine whether a single player or clearing permissions entirely
-            boolean clearPermissions = false;
-            OfflinePlayer otherPlayer = null;
-            if (args[0].equals("all")) {
-                if (claim == null || claim.checkPermission(player, ClaimPermission.Edit, null) == null) {
-                    clearPermissions = true;
-                } else {
-                    GriefPrevention.sendMessage(player, TextMode.Err, Messages.ClearPermsOwnerOnly);
-                    return true;
-                }
-            } else {
-                // validate player argument or group argument
-                if (!args[0].startsWith("[") || !args[0].endsWith("]")) {
-                    otherPlayer = this.resolvePlayerByName(args[0]);
-                    if (!clearPermissions && otherPlayer == null && !args[0].equals("public")) {
-                        // bracket any permissions - at this point it must be a permission without
-                        // brackets
-                        if (args[0].contains(".")) {
-                            args[0] = "[" + args[0] + "]";
-                        } else {
-                            GriefPrevention.sendMessage(player, TextMode.Err, Messages.PlayerNotFound2);
-                            return true;
-                        }
-                    }
-
-                    // correct to proper casing
-                    if (otherPlayer != null) args[0] = otherPlayer.getName();
-                }
-            }
-
-            // if no claim here, apply changes to all his claims
-            if (claim == null) {
-                String idToDrop = args[0];
-                if (otherPlayer != null) {
-                    idToDrop = otherPlayer.getUniqueId().toString();
-                }
-
-                // calling event
-                TrustChangedEvent event = new TrustChangedEvent(player, playerData.getClaims(), null, false, idToDrop);
-                Bukkit.getPluginManager().callEvent(event);
-
-                if (event.isCancelled()) {
-                    return true;
-                }
-
-                // dropping permissions
-                for (Claim targetClaim : event.getClaims()) {
-                    claim = targetClaim;
-
-                    // if untrusting "all" drop all permissions
-                    if (clearPermissions) {
-                        claim.clearPermissions();
-                    }
-                    // otherwise drop individual permissions
-                    else {
-                        claim.dropPermission(idToDrop);
-
-                        // Check if this claim has inherited permissions that need to be explicitly
-                        // removed
-                        if (claim.parent != null && !claim.getSubclaimRestrictions()) {
-                            // Get all permissions from parent that would be inherited
-                            ArrayList<String> parentBuilders = new ArrayList<>();
-                            ArrayList<String> parentContainers = new ArrayList<>();
-                            ArrayList<String> parentAccessors = new ArrayList<>();
-                            ArrayList<String> parentManagers = new ArrayList<>();
-                            claim.parent.getPermissions(
-                                parentBuilders,
-                                parentContainers,
-                                parentAccessors,
-                                parentManagers
-                            );
-
-                            // Check if the player being untrusted is in any of the parent's permission
-                            // lists
-                            String playerIdToCheck = idToDrop.toLowerCase();
-                            if (
-                                parentManagers.contains(playerIdToCheck) ||
-                                parentBuilders.contains(playerIdToCheck) ||
-                                parentContainers.contains(playerIdToCheck) ||
-                                parentAccessors.contains(playerIdToCheck)
-                            ) {
-                                // Remove the player from this claim's explicit permissions to override
-                                // inheritance
-                                claim.dropPermission(idToDrop);
-                            }
-                        }
-                    }
-
-                    // Propagate trust removal to child claims that inherit permissions
-                    List<Claim> modifiedClaims = new ArrayList<>();
-                    modifiedClaims.add(claim);
-                    propagateTrustToChildren(claim, idToDrop, null, false, modifiedClaims);
-
-                    // save changes in one batch so subdivisions aren't written one at a time
-                    this.dataStore.saveClaims(modifiedClaims);
-                }
-
-                // confirmation message
-                if (!clearPermissions) {
-                    GriefPrevention.sendMessage(player, TextMode.Success, Messages.UntrustIndividualAllClaims, args[0]);
-                } else {
-                    GriefPrevention.sendMessage(player, TextMode.Success, Messages.UntrustEveryoneAllClaims);
-                }
-            }
-            // otherwise, apply changes to only this claim
-            else if (claim.checkPermission(player, ClaimPermission.Manage, null) != null) {
-                GriefPrevention.sendMessage(player, TextMode.Err, Messages.NoManageTrust, claim.getOwnerName());
-                return true;
-            } else {
-                // if clearing all
-                if (clearPermissions) {
-                    // requires owner
-                    if (claim.checkPermission(player, ClaimPermission.Edit, null) != null) {
-                        GriefPrevention.sendMessage(player, TextMode.Err, Messages.UntrustAllOwnerOnly);
-                        return true;
-                    }
-
-                    // calling the event
-                    TrustChangedEvent event = new TrustChangedEvent(player, claim, null, false, args[0]);
-                    Bukkit.getPluginManager().callEvent(event);
-
-                    if (event.isCancelled()) {
-                        return true;
-                    }
-
-                    event.getClaims().forEach(Claim::clearPermissions);
-                    GriefPrevention.sendMessage(player, TextMode.Success, Messages.ClearPermissionsOneClaim);
-                }
-                // otherwise individual permission drop
-                else {
-                    String idToDrop = args[0];
-                    if (otherPlayer != null) {
-                        idToDrop = otherPlayer.getUniqueId().toString();
-                    }
-                    boolean targetIsManager = claim.isManager(idToDrop);
-                    // only claim owners can untrust managers
-                    if (
-                        targetIsManager &&
-                        claim.checkPermission(player, ClaimPermission.Edit, null) != null
-                    )
-                    {
-                        GriefPrevention.sendMessage(
-                            player,
-                            TextMode.Err,
-                            Messages.ManagersDontUntrustManagers,
-                            claim.getOwnerName()
-                        );
-                        return true;
-                    } else {
-                        // calling the event
-                        TrustChangedEvent event = new TrustChangedEvent(player, claim, null, false, idToDrop);
-                        Bukkit.getPluginManager().callEvent(event);
-
-                        if (event.isCancelled()) {
-                            return true;
-                        }
-
-                        // Check if the player being untrusted has inherited permissions from parent
-                        ArrayList<String> parentBuilders = new ArrayList<>();
-                        ArrayList<String> parentContainers = new ArrayList<>();
-                        ArrayList<String> parentAccessors = new ArrayList<>();
-                        ArrayList<String> parentManagers = new ArrayList<>();
-
-                        String normalizedIdentifier = Claim.normalizeIdentifier(event.getIdentifier());
-                        String normalizedIdToDrop = Claim.normalizeIdentifier(idToDrop);
-
-                        if (claim.parent != null && !claim.getSubclaimRestrictions()) {
-                            claim.parent.getPermissions(
-                                parentBuilders,
-                                parentContainers,
-                                parentAccessors,
-                                parentManagers
-                            );
-                        }
-
-                        boolean inheritsManager = parentManagers.contains(normalizedIdToDrop);
-                        boolean inheritsBuilder = parentBuilders.contains(normalizedIdToDrop);
-                        boolean inheritsContainer = parentContainers.contains(normalizedIdToDrop);
-                        boolean inheritsAccessor = parentAccessors.contains(normalizedIdToDrop);
-
-                        if (inheritsManager || inheritsBuilder || inheritsContainer || inheritsAccessor) {
-                            event.getClaims().forEach(targetClaim -> {
-                                // Record denials to block inherited trust without granting new permissions
-                                if (inheritsManager) {
-                                    targetClaim.denyPermission(normalizedIdToDrop + "#manage");
-                                }
-                                if (inheritsBuilder) {
-                                    targetClaim.denyPermission(normalizedIdToDrop + "#build");
-                                }
-                                if (inheritsContainer) {
-                                    targetClaim.denyPermission(normalizedIdToDrop + "#inventory");
-                                }
-                                if (inheritsAccessor) {
-                                    targetClaim.denyPermission(normalizedIdToDrop + "#access");
-                                }
-
-                                // Remove any explicit trust that might still exist
-                                targetClaim.dropPermission(normalizedIdentifier);
-                            });
-                        } else {
-                            // Normal case - just drop the explicit permission
-                            event.getClaims().forEach(targetClaim -> targetClaim.dropPermission(normalizedIdentifier));
-                        }
-
-                        // beautify for output
-                        if (args[0].equals("public")) {
-                            args[0] = "the public";
-                        }
-
-                        GriefPrevention.sendMessage(
-                            player,
-                            TextMode.Success,
-                            Messages.UntrustIndividualSingleClaim,
-                            args[0]
-                        );
-                    }
-                }
-
-                // save changes
-                this.dataStore.saveClaim(claim);
-            }
-
-            return true;
+            return this.handleUntrustCommand(player, args);
         }
         // accesstrust <player>
         else if (cmd.getName().equalsIgnoreCase("accesstrust") && player != null) {
@@ -4185,6 +3958,35 @@ public class GriefPrevention extends JavaPlugin {
         }
     }
 
+    // On Folia, another region can complete a trust change during a cancellable event.
+    // Preserve permission overrides from addons without firing their listeners under the
+    // data store lock. Recheck native authority under that lock immediately before writing.
+    private @Nullable BooleanSupplier checkTrustAuthority(Player player, Claim claim, ClaimPermission permission) {
+        UUID owner;
+        boolean nativeGrant;
+        ClaimPermissionCheckEvent check = null;
+        synchronized (this.dataStore) {
+            if (!claim.inDataStore) return null;
+            owner = claim.getOwnerID();
+            if (claim.getClass() == Claim.class && !claim.isWilderness()) {
+                check = new ClaimPermissionCheckEvent(player, claim, permission, null);
+                claim.preparePermissionCheck(check, null);
+                nativeGrant = !check.isCancelled();
+            } else {
+                // Keep the public checkPermission path for custom Claim implementations.
+                nativeGrant = claim.hasDefaultPermission(player, permission);
+            }
+        }
+        if (check != null) {
+            Bukkit.getPluginManager().callEvent(check);
+            if (check.isCancelled()) return null;
+        } else if (claim.checkPermission(player, permission, null) != null) {
+            return null;
+        }
+        return () -> claim.inDataStore && Objects.equals(owner, claim.getOwnerID()) &&
+            (!nativeGrant || claim.hasDefaultPermission(player, permission));
+    }
+
     // helper method keeps the trust commands consistent and eliminates duplicate
     // code
     public void handleTrustCommand(
@@ -4237,11 +4039,12 @@ public class GriefPrevention extends JavaPlugin {
         }
 
         List<Claim> targetClaims = new ArrayList<>();
+        BooleanSupplier authority = null;
         if (claim == null) {
             targetClaims.addAll(playerData.getClaims());
         } else {
-            // Check permission on the claim where trust will be applied
-            if (claim.checkPermission(player, ClaimPermission.Manage, null) != null) {
+            authority = checkTrustAuthority(player, claim, ClaimPermission.Manage);
+            if (authority == null) {
                 GriefPrevention.sendMessage(player, TextMode.Err, Messages.NoManageTrust, claim.getOwnerName());
                 return;
             }
@@ -4272,17 +4075,21 @@ public class GriefPrevention extends JavaPlugin {
             return;
         }
 
-        // apply changes
         for (Claim currentClaim : event.getClaims()) {
-            currentClaim.setPermission(identifierToAdd, permissionLevel);
-
-            // Propagate trust changes to child claims that inherit permissions
-            List<Claim> modifiedClaims = new ArrayList<>();
-            modifiedClaims.add(currentClaim);
-            propagateTrustToChildren(currentClaim, identifierToAdd, permissionLevel, true, modifiedClaims);
-
-            // save changes in one batch so subdivisions aren't written one at a time
-            this.dataStore.saveClaims(modifiedClaims);
+            synchronized (this.dataStore) {
+                if (claim == null && (!currentClaim.inDataStore ||
+                    !player.getUniqueId().equals(currentClaim.getOwnerID()))) continue;
+                if (authority == null || authority.getAsBoolean()) {
+                    currentClaim.setPermission(identifierToAdd, permissionLevel);
+                    List<Claim> modifiedClaims = new ArrayList<>();
+                    modifiedClaims.add(currentClaim);
+                    propagateTrustToChildren(currentClaim, identifierToAdd, permissionLevel, true, modifiedClaims);
+                    this.dataStore.saveClaims(modifiedClaims);
+                    continue;
+                }
+            }
+            GriefPrevention.sendMessage(player, TextMode.Err, Messages.NoManageTrust, currentClaim.getOwnerName());
+            return;
         }
 
         // notify player
@@ -5196,12 +5003,12 @@ public class GriefPrevention extends JavaPlugin {
         Claim claim = getSelectedOrCurrentClaim(player, playerData, false);
 
         // determine whether a single player or clearing permissions entirely
-        boolean clearPermissions = false;
+        boolean clearPermissions = args[0].equals("all");
+        BooleanSupplier mayEdit = null;
         OfflinePlayer otherPlayer = null;
-        if (args[0].equals("all")) {
-            if (claim == null || claim.checkPermission(player, ClaimPermission.Edit, null) == null) {
-                clearPermissions = true;
-            } else {
+        if (clearPermissions) {
+            if (claim != null) mayEdit = checkTrustAuthority(player, claim, ClaimPermission.Edit);
+            if (claim != null && mayEdit == null) {
                 GriefPrevention.sendMessage(player, TextMode.Err, Messages.ClearPermsOwnerOnly);
                 return true;
             }
@@ -5209,7 +5016,7 @@ public class GriefPrevention extends JavaPlugin {
             // validate player argument or group argument
             if (!args[0].startsWith("[") || !args[0].endsWith("]")) {
                 otherPlayer = this.resolvePlayerByName(args[0]);
-                if (!clearPermissions && otherPlayer == null && !args[0].equals("public")) {
+                if (otherPlayer == null && !args[0].equals("public")) {
                     // bracket any permissions - at this point it must be a permission without brackets
                     if (args[0].contains(".")) {
                         args[0] = "[" + args[0] + "]";
@@ -5224,181 +5031,98 @@ public class GriefPrevention extends JavaPlugin {
             }
         }
 
-        // if no claim here, apply changes to all player's claims
-        if (claim == null) {
-            String idToDrop = args[0];
-            if (otherPlayer != null) {
-                idToDrop = otherPlayer.getUniqueId().toString();
-            }
+        String idToDrop = otherPlayer == null ? args[0] : otherPlayer.getUniqueId().toString();
 
-            // calling event
+        // The no-claim form only affects the player's own claims.
+        if (claim == null) {
             TrustChangedEvent event = new TrustChangedEvent(player, playerData.getClaims(), null, false, idToDrop);
             Bukkit.getPluginManager().callEvent(event);
+            if (event.isCancelled()) return true;
 
-            if (event.isCancelled()) {
-                return true;
-            }
+            for (Claim target : event.getClaims()) {
+                synchronized (this.dataStore) {
+                    if (!target.inDataStore || !player.getUniqueId().equals(target.getOwnerID())) continue;
+                    if (clearPermissions) target.clearPermissions();
+                    else target.dropPermission(idToDrop);
 
-            // dropping permissions
-            for (Claim targetClaim : event.getClaims()) {
-                claim = targetClaim;
-
-                // if untrusting "all" drop all permissions
-                if (clearPermissions) {
-                    claim.clearPermissions();
+                    List<Claim> modifiedClaims = new ArrayList<>();
+                    modifiedClaims.add(target);
+                    propagateTrustToChildren(target, idToDrop, null, false, modifiedClaims);
+                    this.dataStore.saveClaims(modifiedClaims);
                 }
-                // otherwise drop individual permissions
-                else {
-                    claim.dropPermission(idToDrop);
-
-                    // Check if this claim has inherited permissions that need to be explicitly removed
-                    if (claim.parent != null && !claim.getSubclaimRestrictions()) {
-                        ArrayList<String> parentBuilders = new ArrayList<>();
-                        ArrayList<String> parentContainers = new ArrayList<>();
-                        ArrayList<String> parentAccessors = new ArrayList<>();
-                        ArrayList<String> parentManagers = new ArrayList<>();
-                        claim.parent.getPermissions(parentBuilders, parentContainers, parentAccessors, parentManagers);
-
-                        // Check if the player being untrusted is in any of the parent's permission lists
-                        String playerIdToCheck = idToDrop.toLowerCase();
-                        if (
-                            parentManagers.contains(playerIdToCheck) ||
-                            parentBuilders.contains(playerIdToCheck) ||
-                            parentContainers.contains(playerIdToCheck) ||
-                            parentAccessors.contains(playerIdToCheck)
-                        ) {
-                            // Remove the player from this claim's explicit permissions to override inheritance
-                            claim.dropPermission(idToDrop);
-                        }
-                    }
-                }
-
-                // Propagate trust removal to child claims that inherit permissions
-                List<Claim> modifiedClaims = new ArrayList<>();
-                modifiedClaims.add(claim);
-                propagateTrustToChildren(claim, idToDrop, null, false, modifiedClaims);
-
-                // save changes in one batch so subdivisions aren't written one at a time
-                this.dataStore.saveClaims(modifiedClaims);
             }
-
-            // confirmation message
-            if (!clearPermissions) {
-                GriefPrevention.sendMessage(player, TextMode.Success, Messages.UntrustIndividualAllClaims, args[0]);
-            } else {
+            if (clearPermissions) {
                 GriefPrevention.sendMessage(player, TextMode.Success, Messages.UntrustEveryoneAllClaims);
+            } else {
+                GriefPrevention.sendMessage(player, TextMode.Success, Messages.UntrustIndividualAllClaims, args[0]);
             }
+            return true;
         }
-        // otherwise, apply changes to only this claim
-        else if (claim.checkPermission(player, ClaimPermission.Manage, null) != null) {
+
+        BooleanSupplier mayManage = checkTrustAuthority(player, claim, ClaimPermission.Manage);
+        if (mayManage == null) {
             GriefPrevention.sendMessage(player, TextMode.Err, Messages.NoManageTrust, claim.getOwnerName());
             return true;
-        } else {
-            // if clearing all
-            if (clearPermissions) {
-                // requires owner
-                if (claim.checkPermission(player, ClaimPermission.Edit, null) != null) {
-                    GriefPrevention.sendMessage(player, TextMode.Err, Messages.UntrustAllOwnerOnly);
-                    return true;
-                }
-
-                // calling the event
-                TrustChangedEvent event = new TrustChangedEvent(player, claim, null, false, args[0]);
-                Bukkit.getPluginManager().callEvent(event);
-
-                if (event.isCancelled()) {
-                    return true;
-                }
-
-                event.getClaims().forEach(Claim::clearPermissions);
-                GriefPrevention.sendMessage(player, TextMode.Success, Messages.ClearPermissionsOneClaim);
+        }
+        boolean targetIsManager;
+        synchronized (this.dataStore) {
+            targetIsManager = claim.isManager(idToDrop);
+        }
+        if (!clearPermissions && targetIsManager) {
+            mayEdit = checkTrustAuthority(player, claim, ClaimPermission.Edit);
+            if (mayEdit == null) {
+                GriefPrevention.sendMessage(player, TextMode.Err, Messages.ManagersDontUntrustManagers, claim.getOwnerName());
+                return true;
             }
-            // otherwise individual permission drop
-            else {
-                String idToDrop = args[0];
-                if (otherPlayer != null) {
-                    idToDrop = otherPlayer.getUniqueId().toString();
-                }
-                boolean targetIsManager = claim.isManager(idToDrop);
-                if (targetIsManager && claim.checkPermission(player, ClaimPermission.Edit, null) != null) {
-                    // only claim owners can untrust managers
-                    GriefPrevention.sendMessage(
-                        player,
-                        TextMode.Err,
-                        Messages.ManagersDontUntrustManagers,
-                        claim.getOwnerName()
-                    );
-                    return true;
-                } else {
-                    // calling the event
-                    TrustChangedEvent event = new TrustChangedEvent(player, claim, null, false, idToDrop);
-                    Bukkit.getPluginManager().callEvent(event);
-
-                    if (event.isCancelled()) {
-                        return true;
-                    }
-
-                    // Check if the player being untrusted has inherited permissions from parent
-                    ArrayList<String> parentBuilders = new ArrayList<>();
-                    ArrayList<String> parentContainers = new ArrayList<>();
-                    ArrayList<String> parentAccessors = new ArrayList<>();
-                    ArrayList<String> parentManagers = new ArrayList<>();
-
-                    String normalizedIdentifier = Claim.normalizeIdentifier(event.getIdentifier());
-                    String normalizedIdToDrop = Claim.normalizeIdentifier(idToDrop);
-
-                    if (claim.parent != null && !claim.getSubclaimRestrictions()) {
-                        claim.parent.getPermissions(parentBuilders, parentContainers, parentAccessors, parentManagers);
-                    }
-
-                    boolean inheritsManager = parentManagers.contains(normalizedIdToDrop);
-                    boolean inheritsBuilder = parentBuilders.contains(normalizedIdToDrop);
-                    boolean inheritsContainer = parentContainers.contains(normalizedIdToDrop);
-                    boolean inheritsAccessor = parentAccessors.contains(normalizedIdToDrop);
-
-                    if (inheritsManager || inheritsBuilder || inheritsContainer || inheritsAccessor) {
-                        event.getClaims().forEach(targetClaim -> {
-                            // Record denials to block inherited trust without granting new permissions
-                            if (inheritsManager) {
-                                targetClaim.denyPermission(normalizedIdToDrop + "#manage");
-                            }
-                            if (inheritsBuilder) {
-                                targetClaim.denyPermission(normalizedIdToDrop + "#build");
-                            }
-                            if (inheritsContainer) {
-                                targetClaim.denyPermission(normalizedIdToDrop + "#inventory");
-                            }
-                            if (inheritsAccessor) {
-                                targetClaim.denyPermission(normalizedIdToDrop + "#access");
-                            }
-
-                            // Remove any explicit trust that might still exist
-                            targetClaim.dropPermission(normalizedIdentifier);
-                        });
-                    } else {
-                        // Normal case - just drop the explicit permission
-                        event.getClaims().forEach(targetClaim -> targetClaim.dropPermission(normalizedIdentifier));
-                    }
-
-                    // beautify for output
-                    if (args[0].equals("public")) {
-                        args[0] = "the public";
-                    }
-
-                    GriefPrevention.sendMessage(
-                        player,
-                        TextMode.Success,
-                        Messages.UntrustIndividualSingleClaim,
-                        args[0]
-                    );
-                }
-            }
-
-            // save changes
-            this.dataStore.saveClaim(claim);
         }
 
+        TrustChangedEvent event = new TrustChangedEvent(player, claim, null, false, idToDrop);
+        Bukkit.getPluginManager().callEvent(event);
+        if (event.isCancelled()) return true;
+
+        Messages denied = null;
+        synchronized (this.dataStore) {
+            if (!mayManage.getAsBoolean()) {
+                denied = Messages.NoManageTrust;
+            } else if (mayEdit != null && !mayEdit.getAsBoolean()) {
+                denied = clearPermissions ? Messages.UntrustAllOwnerOnly : Messages.ManagersDontUntrustManagers;
+            } else if (mayEdit == null && claim.isManager(idToDrop) && !claim.hasDefaultPermission(player, ClaimPermission.Edit)) {
+                // A second region promoted the recipient while the event was running.
+                denied = Messages.ManagersDontUntrustManagers;
+            } else {
+                for (Claim target : event.getClaims()) {
+                    if (clearPermissions) target.clearPermissions();
+                    else revokeSingleTrust(target, idToDrop);
+                }
+                this.dataStore.saveClaim(claim);
+            }
+        }
+        if (denied != null) {
+            GriefPrevention.sendMessage(player, TextMode.Err, denied, claim.getOwnerName());
+        } else if (clearPermissions) {
+            GriefPrevention.sendMessage(player, TextMode.Success, Messages.ClearPermissionsOneClaim);
+        } else {
+            GriefPrevention.sendMessage(player, TextMode.Success, Messages.UntrustIndividualSingleClaim,
+                args[0].equals("public") ? "the public" : args[0]);
+        }
         return true;
+    }
+
+    private static void revokeSingleTrust(Claim claim, String identifier) {
+        String id = Claim.normalizeIdentifier(identifier);
+        if (claim.parent != null && !claim.getSubclaimRestrictions()) {
+            ArrayList<String> builders = new ArrayList<>();
+            ArrayList<String> containers = new ArrayList<>();
+            ArrayList<String> accessors = new ArrayList<>();
+            ArrayList<String> managers = new ArrayList<>();
+            claim.parent.getPermissions(builders, containers, accessors, managers);
+            // Removing an explicit entry alone would leave inherited access intact.
+            if (managers.contains(id)) claim.denyPermission(id + "#manage");
+            if (builders.contains(id)) claim.denyPermission(id + "#build");
+            if (containers.contains(id)) claim.denyPermission(id + "#inventory");
+            if (accessors.contains(id)) claim.denyPermission(id + "#access");
+        }
+        claim.dropPermission(id);
     }
 
     public boolean handleTrustListCommand(CommandSender sender, String[] args) {

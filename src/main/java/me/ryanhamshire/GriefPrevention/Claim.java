@@ -932,6 +932,14 @@ public class Claim
              @NotNull ClaimPermissionCheckEvent event,
              @Nullable Supplier<String> denialOverride)
      {
+         preparePermissionCheck(event, denialOverride);
+         Bukkit.getPluginManager().callEvent(event);
+         return event.getDenialReason();
+     }
+
+     // Trust commands need the native decision before listeners can override it.
+     void preparePermissionCheck(@NotNull ClaimPermissionCheckEvent event, @Nullable Supplier<String> denialOverride)
+     {
          // Set denial message (if any) using default behavior.
          Supplier<String> defaultDenial = getDefaultDenial(event.getCheckedPlayer(), event.getCheckedUUID(),
                  event.getRequiredPermission(), event.getTriggeringEvent());
@@ -942,8 +950,6 @@ public class Claim
          }
  
          event.setDenialReason(defaultDenial);
-         Bukkit.getPluginManager().callEvent(event);
-         return event.getDenialReason();
      }
  
      /**

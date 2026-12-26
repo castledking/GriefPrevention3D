@@ -4,7 +4,9 @@ let winner // The second boot must preserve the exact owner from the first boot.
 
 module.exports = async function concurrent({ owner, guest, commands, logged, until, open, restart, regions }) {
   const players = [owner, guest]
-  const offset = 2048
+  const radius = 2048
+  const offset = radius * 2
+  const corner = 100 + radius
   const pair = async (tag, action, claimCount, work) => {
     commands(`gp3dregions ${tag} ${action}`)
     await until(tag + ' armed', () => logged(`[RegionProbe] ${tag} armed ${action}`))
@@ -23,7 +25,7 @@ module.exports = async function concurrent({ owner, guest, commands, logged, unt
       const x = 100 + delta
       commands(`fill ${x - 3} 99 ${x - 3} ${x + 6} 99 ${x + 6} minecraft:stone`,
         `setblock ${x + 2} 100 ${x} minecraft:chest`,
-        `adjustbonusclaimblocks ${player.username} 5000000`)
+        `adjustbonusclaimblocks ${player.username} 20000000`)
       await until(player.username + ' chest ready', () => logged(`Changed the block at ${x + 2}, 100, ${x}`))
       await open(player, delta)
     }
@@ -36,7 +38,7 @@ module.exports = async function concurrent({ owner, guest, commands, logged, unt
     await pair('abandon', '/abandonclaim', 0, player => player.expect('/abandonclaim', 'available claim blocks'))
     await pair('overlap', '/claim', 0, player => {
       player.messages.length = 0
-      player.chat('/claim create 1024')
+      player.chat(`/claim create ${radius}`)
     })
     const count = text => players.filter(player => player.messages.some(line => line.includes(text))).length
     await until('overlap decisions', () => count('Claim created!') + count('overlaps an existing claim') === 2)
@@ -44,24 +46,63 @@ module.exports = async function concurrent({ owner, guest, commands, logged, unt
     assert.equal(count('overlaps an existing claim'), 1)
     winner = players.findIndex(player => player.messages.some(line => line.includes('Claim created!')))
 
-    // The two 2049x2049 squares share exactly one block column, (1124,1124).
+    // The two squares share exactly one block column at their common corner.
     for (const player of players) {
-      commands(`tp ${player.username} 1122.5 100 1124.5`)
-      await until(player.username + ' at shared corner', () => player.pos.x === 1122.5 && player.pos.z === 1124.5)
+      commands(`tp ${player.username} ${corner - 1.5} 100 ${corner + 0.5}`)
+      await until(player.username + ' at shared corner', () => player.pos.x === corner - 1.5 && player.pos.z === corner + 0.5)
     }
-    commands('fill 1120 99 1122 1126 99 1126 minecraft:stone', 'setblock 1124 100 1124 minecraft:chest')
-    await until('shared corner chest ready', () => logged('Changed the block at 1124, 100, 1124'))
+    commands(`fill ${corner - 4} 99 ${corner - 2} ${corner + 2} 99 ${corner + 2} minecraft:stone`,
+      `setblock ${corner} 100 ${corner} minecraft:chest`)
+    await until('shared corner chest ready', () => logged(`Changed the block at ${corner}, 100, ${corner}`))
   }
   await regions.verify(true)
+  const landlord = players[winner]
   const rejected = players[1 - winner]
-  await open(players[winner], 1022, 1024)
-  const prior = rejected.windows
-  await rejected.expect(() => rejected.chest(1022, 1024), 'permission to use that')
-  assert.equal(rejected.windows, prior)
+  const denied = async () => {
+    const prior = rejected.windows
+    rejected.messages.length = 0
+    rejected.chest(radius - 2, radius)
+    await until('shared chest decision', () => rejected.windows !== prior ||
+      rejected.messages.some(line => line.includes('permission to use that')))
+    assert.equal(rejected.windows, prior, 'untrusted player opened shared chest')
+  }
+  await open(landlord, radius - 2, radius)
+  await denied()
   if (restart) {
     // /abandonclaim uses the player's feet. Stand inside the winning square.
-    await move(players[winner], winner ? 1025 : 1023)
-    await players[winner].expect('/abandonclaim', 'available claim blocks')
-    await open(rejected, 1022, 1024)
+    await move(landlord, winner ? radius + 1 : radius - 1)
+    await landlord.expect('/trustlist', '>public')
+    assert(!landlord.messages.some(line => line.includes('>' + rejected.username)))
+    await landlord.expect('/abandonclaim', 'available claim blocks')
+    await open(rejected, radius - 2, radius)
+  } else {
+    // One claim now spans two regions. A manager starts a container grant
+    // while the owner removes that same manager's trust.
+    await move(rejected, winner ? radius + 1 : radius - 1)
+    await move(landlord, winner * offset)
+    await regions.verify(false)
+    await landlord.expect('/managetrust ' + rejected.username, 'permission to manage permissions')
+    await open(rejected, radius - 2, radius)
+    await pair('shared-grants', 'grant', 1, player => player === landlord
+      ? player.expect('/accesstrust public', 'permission to use buttons and levers')
+      : player.expect('/containertrust ' + rejected.username, 'permission to access containers'))
+    await landlord.expect('/trustlist', '>public')
+    // The manager and container entries must both be present. Public
+    // access to buttons survives demotion without granting chest access.
+    assert.equal(landlord.messages.filter(line => line.includes('>' + rejected.username)).length, 2)
+    await pair('demotion', 'revoke-first', 1, player => player === landlord
+      ? player.expect('/untrust ' + rejected.username, 'Revoked')
+      : player.expect('/containertrust ' + rejected.username, 'permission to'))
+    await until('owner revocation completed first', () => logged('[RegionProbe] demotion revoke returned before grant'))
+    const prior = rejected.windows
+    const grantDenied = rejected.messages.some(line => line.includes('permission to manage permissions here'))
+    rejected.chest(radius - 2, radius)
+    // The repeated chest denial is rate limited. A reply to the next
+    // command on this connection confirms that the click was processed.
+    await rejected.expect('/containertrust public', 'permission to manage permissions here')
+    assert.equal(rejected.windows, prior, 'demoted manager opened shared chest')
+    assert(grantDenied, 'pending grant succeeded after manager revocation')
+    await move(landlord, winner ? radius - 1 : radius + 1)
+    await regions.verify(true)
   }
 }

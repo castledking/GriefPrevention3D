@@ -2,6 +2,8 @@ package me.ryanhamshire.GriefPrevention;
 
 import com.griefprevention.claims.ClaimTrustCommandPermissions;
 import com.griefprevention.test.ServerMocks;
+import me.ryanhamshire.GriefPrevention.events.ClaimPermissionCheckEvent;
+import me.ryanhamshire.GriefPrevention.events.TrustChangedEvent;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.OfflinePlayer;
@@ -17,13 +19,16 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.UUID;
+import java.util.Vector;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -39,7 +44,7 @@ class TrustCommandPermissionTest
     private static final UUID CLAIM_OWNER = UUID.fromString("22222222-3333-4444-5555-666666666666");
     private static final UUID RECIPIENT = UUID.fromString("33333333-4444-5555-6666-777777777777");
     private static Server server;
-    private static PluginManager pluginManager;
+    private PluginManager pluginManager;
 
     private GriefPrevention plugin;
     private DataStore dataStore;
@@ -50,8 +55,6 @@ class TrustCommandPermissionTest
     static void beforeAll()
     {
         server = ServerMocks.newServer();
-        pluginManager = mock(PluginManager.class);
-        doReturn(pluginManager).when(server).getPluginManager();
         Bukkit.setServer(server);
     }
 
@@ -65,6 +68,8 @@ class TrustCommandPermissionTest
     @BeforeEach
     void setUp()
     {
+        pluginManager = mock(PluginManager.class);
+        doReturn(pluginManager).when(server).getPluginManager();
         this.plugin = mock(GriefPrevention.class);
         this.dataStore = mock(DataStore.class);
         this.player = mock(Player.class);
@@ -84,6 +89,7 @@ class TrustCommandPermissionTest
                 1L,
                 true
         );
+        this.claim.inDataStore = true;
 
         this.plugin.dataStore = this.dataStore;
         GriefPrevention.instance = this.plugin;
@@ -146,6 +152,112 @@ class TrustCommandPermissionTest
     }
 
     @Test
+    void managerLosingTrustDuringEventCannotFinishGrant()
+    {
+        configureManagerClaimAndRecipient();
+        doAnswer(call -> {
+            this.claim.dropPermission(OWNER.toString());
+            return null;
+        }).when(pluginManager).callEvent(any(TrustChangedEvent.class));
+
+        this.plugin.handleTrustCommand(this.player, ClaimPermission.Container, "Linkondorf", false);
+
+        assertNull(this.claim.getPermission(RECIPIENT.toString()));
+        verify(this.dataStore, never()).saveClaims(anyList());
+    }
+
+    @Test
+    void detachedClaimCannotBeSavedThroughPendingGrant()
+    {
+        configureManagerClaimAndRecipient();
+        this.claim.inDataStore = false;
+
+        this.plugin.handleTrustCommand(this.player, ClaimPermission.Container, "Linkondorf", false);
+
+        assertNull(this.claim.getPermission(RECIPIENT.toString()));
+        verify(this.dataStore, never()).saveClaims(anyList());
+    }
+
+    @Test
+    void managerLosingTrustDuringEventCannotFinishRevocation()
+    {
+        configureManagerClaimAndRecipient();
+        this.claim.setPermission(RECIPIENT.toString(), ClaimPermission.Container);
+        doAnswer(call -> {
+            this.claim.dropPermission(OWNER.toString());
+            return null;
+        }).when(pluginManager).callEvent(any(TrustChangedEvent.class));
+        String[] args = { "Linkondorf" };
+        doCallRealMethod().when(this.plugin).handleUntrustCommand(this.player, args);
+
+        this.plugin.handleUntrustCommand(this.player, args);
+
+        assertEquals(ClaimPermission.Container, this.claim.getPermission(RECIPIENT.toString()));
+        verify(this.dataStore, never()).saveClaim(this.claim);
+    }
+
+    @Test
+    void managerCannotDemoteRecipientPromotedDuringRevocation()
+    {
+        configureManagerClaimAndRecipient();
+        doAnswer(call -> {
+            this.claim.addManager(RECIPIENT.toString());
+            return null;
+        }).when(pluginManager).callEvent(any(TrustChangedEvent.class));
+        String[] args = { "Linkondorf" };
+        doCallRealMethod().when(this.plugin).handleUntrustCommand(this.player, args);
+
+        this.plugin.handleUntrustCommand(this.player, args);
+
+        assertTrue(this.claim.isManager(RECIPIENT.toString()));
+        verify(this.dataStore, never()).saveClaim(this.claim);
+    }
+
+    @Test
+    void globalGrantSkipsClaimTransferredDuringEvent()
+    {
+        PlayerData data = mock(PlayerData.class);
+        when(data.getClaims()).thenReturn(new Vector<>(Collections.singletonList(this.claim)));
+        when(this.dataStore.getPlayerData(OWNER)).thenReturn(data);
+        when(this.dataStore.getClaimAt(any(Location.class), anyBoolean(), any())).thenReturn(null);
+        doAnswer(call -> {
+            TrustChangedEvent event = call.getArgument(0);
+            assertTrue(event.getClaims().contains(this.claim));
+            this.claim.setOwnerID(CLAIM_OWNER);
+            return null;
+        }).when(pluginManager).callEvent(any(TrustChangedEvent.class));
+
+        this.plugin.handleTrustCommand(this.player, ClaimPermission.Container, "public", false);
+
+        assertNull(this.claim.getPermission("public"));
+        verify(this.dataStore, never()).saveClaims(anyList());
+    }
+
+    @Test
+    void addonCanStillGrantAuthorityWithoutBeingCalledTwiceOrUnderLock()
+    {
+        configureManagerClaimAndRecipient();
+        this.claim.dropManager(OWNER.toString());
+        doAnswer(call -> {
+            ClaimPermissionCheckEvent event = call.getArgument(0);
+            assertFalse(Thread.holdsLock(this.dataStore));
+            assertTrue(event.isCancelled());
+            event.setDenialReason(null);
+            return null;
+        }).when(pluginManager).callEvent(any(ClaimPermissionCheckEvent.class));
+        doAnswer(call -> {
+            assertFalse(Thread.holdsLock(this.dataStore));
+            return null;
+        }).when(pluginManager).callEvent(any(TrustChangedEvent.class));
+
+        this.plugin.handleTrustCommand(this.player, ClaimPermission.Container, "Linkondorf", false);
+
+        assertEquals(ClaimPermission.Container, this.claim.getPermission(RECIPIENT.toString()));
+        verify(pluginManager).callEvent(any(ClaimPermissionCheckEvent.class));
+        verify(pluginManager).callEvent(any(TrustChangedEvent.class));
+    }
+
+    @Test
     void managerCanGrantManageTrustToAnotherPlayer()
     {
         configureManagerClaimAndRecipient();
@@ -171,6 +283,10 @@ class TrustCommandPermissionTest
 
     private void configureManagerClaimAndRecipient()
     {
+        OfflinePlayer owner = mock(OfflinePlayer.class);
+        when(owner.getUniqueId()).thenReturn(CLAIM_OWNER);
+        when(owner.getName()).thenReturn("ClaimOwner");
+        when(server.getOfflinePlayer(CLAIM_OWNER)).thenReturn(owner);
         World world = this.player.getLocation().getWorld();
         this.claim = new Claim(
                 new Location(world, 0, 60, 0),
@@ -184,6 +300,7 @@ class TrustCommandPermissionTest
                 2L,
                 true
         );
+        this.claim.inDataStore = true;
         when(this.dataStore.getClaimAt(any(Location.class), anyBoolean(), any())).thenReturn(this.claim);
 
         configureRecipient();
