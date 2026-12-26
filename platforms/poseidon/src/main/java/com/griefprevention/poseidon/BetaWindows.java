@@ -19,6 +19,7 @@ import org.bukkit.craftbukkit.entity.CraftEntity;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.StorageMinecart;
+import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.vehicle.VehicleMoveEvent;
 
 import java.lang.invoke.MethodHandles;
@@ -149,14 +150,31 @@ final class BetaWindows
         }
     }
 
+    void teleport(PlayerTeleportEvent event)
+    {
+        // Original CraftBukkit keeps old-world menus alive across a dimension
+        // change and has no PlayerChangedWorldEvent. Close before the transfer.
+        if (event.isCancelled() || event.getTo() == null || event.getTo().getWorld() == event.getPlayer().getWorld()) return;
+        EntityPlayer viewer = ((CraftPlayer) event.getPlayer()).getHandle();
+        if (storage(viewer.activeContainer)) close(viewer);
+    }
+
+    private static boolean storage(Container open)
+    {
+        return open instanceof ContainerChest || open instanceof ContainerFurnace || open instanceof ContainerDispenser;
+    }
+
     void moved(VehicleMoveEvent move, Map<Player, UUID> players)
     {
         if (!(move.getVehicle() instanceof StorageMinecart)) return;
         Location from = move.getFrom();
         Location to = move.getTo();
-        if (from.getWorld() == to.getWorld() && from.getBlockX() == to.getBlockX()
-                && from.getBlockY() == to.getBlockY() && from.getBlockZ() == to.getBlockZ()) return;
-        if (!claims.claimed(to.getWorld().getName(), to.getBlockX(), to.getBlockY(), to.getBlockZ())) return;
+        if (from.getWorld() == to.getWorld())
+        {
+            if (from.getBlockX() == to.getBlockX() && from.getBlockY() == to.getBlockY()
+                    && from.getBlockZ() == to.getBlockZ()) return;
+            if (!claims.claimed(to.getWorld().getName(), to.getBlockX(), to.getBlockY(), to.getBlockZ())) return;
+        }
 
         // Beta does not expose a viewer list. Only inspect the permissions of
         // players whose current menu is backed by this exact moving cart.
@@ -173,13 +191,12 @@ final class BetaWindows
     {
         EntityPlayer handle = ((CraftPlayer) player).getHandle();
         Container open = handle.activeContainer;
-        if (!(open instanceof ContainerChest || open instanceof ContainerFurnace || open instanceof ContainerDispenser))
-            return;
+        if (!storage(open)) return;
         // In each of these Beta menus slot zero belongs to the opened inventory.
         IInventory inventory = open.b(0).inventory;
         if (cart != null && inventory != cart) return;
         if (!(inventory instanceof Entity) && allowed(inventory, actor, false)) return;
-        if (!allowed(inventory, actor, true))
+        if (!canTransact(handle, open, inventory, actor))
         {
             close(handle);
             return;
@@ -193,7 +210,7 @@ final class BetaWindows
             if (!(original instanceof TransactionGuard))
                 blocked.set(open, new TransactionGuard(original, () -> {
                     if (handle.activeContainer != open) return false;
-                    if (allowed(inventory, actor, true)) return true;
+                    if (canTransact(handle, open, inventory, actor)) return true;
                     close(handle);
                     return false;
                 }));
@@ -203,6 +220,15 @@ final class BetaWindows
             close(handle);
             throw new IllegalStateException(error);
         }
+    }
+
+    private boolean canTransact(EntityPlayer viewer, Container open, IInventory inventory, UUID actor)
+    {
+        // Beta checks a cart's life and reach on the next tick, which can be
+        // after a click. Its distance check also ignores the world entirely.
+        if (inventory instanceof Entity && (((Entity) inventory).world != viewer.world || !open.b(viewer)))
+            return false;
+        return allowed(inventory, actor, true);
     }
 
     private static void close(EntityPlayer handle)

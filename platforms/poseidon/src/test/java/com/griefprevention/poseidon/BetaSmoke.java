@@ -683,15 +683,25 @@ public final class BetaSmoke implements Closeable
                 new int[][]{{98,98}, {104,98}, {104,99}, {100,99}, {100,104}, {98,104}},
                 new int[][]{{99,98}, {103,98}, {103,99}, {101,99}, {100,100}, {100,103},
                         {99,104}, {98,103}, {98,99}}), guest);
-        owner.command("/gpfixture nether 100", "ready=nether");
+        owner.nether(100);
         owner.command("/claim 2", "§aClaim created!");
         guest.bed(owner, 105, false);
         guest.bed(owner, 124, true);
     }
 
+    private void nether(int x) throws IOException
+    {
+        // waitFor acknowledges the server position. Only then stage the test in the new world.
+        send(new Packet3Chat("/gpfixture nether " + x));
+        waitFor(p -> p instanceof Packet13PlayerLookMove
+                && ((Packet13PlayerLookMove) p).x == (x == 100 ? 100.5 : x - 2.5)
+                && ((Packet13PlayerLookMove) p).z == 100.5, "Nether position for X=" + x);
+        command("/gpfixture landed " + x, "ready=landed");
+    }
+
     private void bed(BetaSmoke owner, int x, boolean explode) throws IOException
     {
-        command("/gpfixture nether " + x, "ready=nether");
+        nether(x);
         hold(0);
         click(x, 90, 100);
         Packet3Chat result = (Packet3Chat) owner.waitFor(p -> p instanceof Packet3Chat
@@ -859,12 +869,72 @@ public final class BetaSmoke implements Closeable
         verifyClosed(0, 3, "window block", "3 player=0 cursor=0");
     }
 
-    private void storageCart(BetaSmoke owner) throws IOException
+    private int spawnCart() throws IOException
     {
         send(new Packet3Chat("/gpfixture cart"));
         Packet3Chat id = (Packet3Chat) waitFor(p -> p instanceof Packet3Chat
                 && ((Packet3Chat) p).message.startsWith("cart="), "storage cart spawned");
-        int cart = Integer.parseInt(id.message.substring(5));
+        return Integer.parseInt(id.message.substring(5));
+    }
+
+    private void teleportedStorage(BetaSmoke owner) throws IOException
+    {
+        int cart = spawnCart();
+        openCart(cart, true);
+        owner.checkResult("staffclick " + windowId + " near", "staffclick=", "12 player=3 cursor=0 closed=false");
+        for (String destination : new String[]{"nether", "far"})
+        {
+            owner.checkResult("staffclick " + windowId + " " + destination + " 1", "staffclick=",
+                    "12 player=3 cursor=0 closed=true");
+            verifyClosed(1, 5, "cartstate", "12 player=3 cursor=0 x=104");
+            openCart(cart, true);
+        }
+        slot(1, 5, true);
+        // Poseidon V1 and UberBukkit close in the teleport event constructor,
+        // before plugins can return the cursor. Account for the actual dropped stack.
+        owner.send(new Packet3Chat("/gpfixture staffclick " + windowId + " viewer 2"));
+        Packet3Chat response = (Packet3Chat) owner.waitFor(p -> p instanceof Packet3Chat
+                && ((Packet3Chat) p).message.startsWith("staffclick="), "cart viewer changed worlds");
+        boolean early = response.message.contains("early=1");
+        int kept = early ? 3 : 8;
+        if (!response.message.equals("staffclick=7 player=" + kept + " cursor=0 closed=true "
+                + (early ? "early=1 drop=5" : "early=0 drop=0"))) throw new AssertionError(response.message);
+        System.out.println("PASS viewer teleport " + response.message);
+        command("/gpfixture back", "ready=back");
+        verifyClosed(2, 7, "cartstate", "7 player=" + kept + " cursor=0 x=104");
+        openCart(cart, true);
+        owner.checkResult("staffclick " + windowId + " remove 2", "staffclick=",
+                "7 player=" + kept + " cursor=0 closed=true");
+        verifyClosed(2, 7, "cartstate", "7 player=" + kept + " cursor=0 x=104");
+        command("/gpfixture clearcart", "ready=clearcart");
+        if (early)
+        {
+            command("/gpfixture return", "ready=return");
+            owner.checkResult("collect teleport", "collected=", "5 dropped=0");
+            owner.command("/gpfixture return", "ready=return");
+        }
+
+        // This chest has ordinary container trust, so no cart or staff click guard.
+        owner.command("/containertrust GuestTest", "§aGranted GuestTest permission to access containers");
+        for (String action : new String[]{"local", "cancel", "viewer"})
+        {
+            command("/gpfixture seedblock 54", "ready=seedblock");
+            openWindow(102, 100, 27);
+            boolean closed = "viewer".equals(action) || early && "cancel".equals(action);
+            owner.checkResult("staffclick " + windowId + " " + action, "staffclick=",
+                    closed ? "3 player=0 cursor=0 closed=true" : "0 player=3 cursor=0 closed=false");
+            if ("viewer".equals(action)) command("/gpfixture back", "ready=back");
+            if (closed) verifyClosed(0, 3, "window block", "3 player=0 cursor=0");
+            else send(new Packet101CloseWindow(windowId));
+        }
+        owner.command("/untrust GuestTest", "§aRevoked GuestTest");
+        command("/gpfixture emptyblock", "ready=emptyblock");
+    }
+
+    private void storageCart(BetaSmoke owner) throws IOException
+    {
+        teleportedStorage(owner);
+        int cart = spawnCart();
         owner.command("/gpfixture blockmenus true", "ready=blockmenus");
         openCart(cart, false);
         owner.command("/gpfixture blockmenus false", "ready=blockmenus");
@@ -893,6 +963,30 @@ public final class BetaSmoke implements Closeable
         owner.command("/untrust GuestTest", "§aRevoked GuestTest");
         verifyClosed(2, 7, "cartstate", "7 player=8 cursor=0 x=103");
         command("/gpfixture clearcart", "ready=clearcart");
+
+        for (boolean trusted : new boolean[]{false, true})
+        {
+            cart = spawnCart();
+            if (trusted) owner.command("/containertrust GuestTest", "§aGranted GuestTest permission to access containers");
+            openCart(cart, true);
+            slot(0, 3, true);
+            owner.command("/gpfixture uphill " + trusted, "cart crossed 103 to 102");
+            if (trusted)
+            {
+                owner.checkResult("cartstate", "diamonds=", "12 player=0 cursor=3 x=102");
+                slot(27, 0, true);
+                slot(1, 5, true);
+                slot(28, 0, true);
+                owner.command("/untrust GuestTest", "§aRevoked GuestTest");
+                verifyClosed(2, 7, "cartstate", "7 player=8 cursor=0 x=102");
+            }
+            else
+            {
+                verifyClosed(1, 5, "cartstate", "12 player=3 cursor=0 x=102");
+                openCart(cart, false);
+            }
+            command("/gpfixture clearcart", "ready=clearcart");
+        }
     }
 
     private void openCart(int cart, boolean allowed) throws IOException

@@ -13,6 +13,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerLoginEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.vehicle.VehicleMoveEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -54,6 +55,9 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
 
             getServer().getPluginManager().registerEvent(Event.Type.VEHICLE_MOVE, this,
                     (listener, event) -> windows.moved((VehicleMoveEvent) event, players), Event.Priority.Highest, this);
+            for (Event.Type type : new Event.Type[]{Event.Type.PLAYER_TELEPORT, Event.Type.PLAYER_PORTAL})
+                getServer().getPluginManager().registerEvent(type, this,
+                        (listener, event) -> windows.teleport((PlayerTeleportEvent) event), Event.Priority.Monitor, this);
             getServer().getPluginManager().registerEvent(Event.Type.PLAYER_JOIN, this,
                     (listener, event) -> join(((PlayerJoinEvent) event).getPlayer()), Event.Priority.Lowest, this);
             getServer().getPluginManager().registerEvent(Event.Type.PLAYER_QUIT, this,

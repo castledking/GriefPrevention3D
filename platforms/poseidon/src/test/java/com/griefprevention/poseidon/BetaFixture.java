@@ -38,6 +38,7 @@ import org.bukkit.event.entity.ExplosionPrimeEvent;
 import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.player.PlayerEggThrowEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.vehicle.VehicleDamageEvent;
 import org.bukkit.event.vehicle.VehicleMoveEvent;
 import org.bukkit.inventory.ItemStack;
@@ -61,6 +62,9 @@ public final class BetaFixture extends JavaPlugin implements Listener
     private PermissionAttachment trustDeny, staffDeny, staffGrant;
     private boolean blockMenus;
     private StorageMinecart cart;
+    private boolean uphill, uphillTrusted, cancelTeleport;
+    private boolean closedBeforeTeleport;
+    private Location returnFromNether;
     private int targetX;
     private Boolean boatCancelled, meleeCancelled, arrowCancelled, shooterlessCancelled, dispenseCancelled;
     private Boolean hatched;
@@ -77,9 +81,34 @@ public final class BetaFixture extends JavaPlugin implements Listener
             getServer().getPluginManager().registerEvent(type, this, (listener, raw) -> {
                 if (blockMenus) ((Cancellable) raw).setCancelled(true);
             }, Event.Priority.High, this);
+        getServer().getPluginManager().registerEvent(Event.Type.PLAYER_TELEPORT, this, (listener, raw) -> {
+            PlayerTeleportEvent teleport = (PlayerTeleportEvent) raw;
+            if (teleport.getTo().getWorld().getEnvironment() == World.Environment.NETHER)
+            {
+                EntityPlayer viewer = ((CraftPlayer) teleport.getPlayer()).getHandle();
+                closedBeforeTeleport = viewer.activeContainer == viewer.defaultContainer;
+            }
+            if (cancelTeleport) teleport.setCancelled(true);
+        }, Event.Priority.High, this);
         getServer().getPluginManager().registerEvent(Event.Type.VEHICLE_MOVE, this, (listener, raw) -> {
             VehicleMoveEvent move = (VehicleMoveEvent) raw;
             if (move.getVehicle() != cart || move.getFrom().getBlockX() == move.getTo().getBlockX()) return;
+            if (uphill)
+            {
+                // Let the host carry the cart across the border and up to the landing.
+                if (move.getTo().getBlockX() == 103)
+                {
+                    EntityPlayer viewer = ((CraftPlayer) getServer().getPlayer("GuestTest")).getHandle();
+                    if ((viewer.activeContainer != viewer.defaultContainer) != uphillTrusted)
+                        throw new AssertionError("Wrong menu state on the first claimed rail");
+                    return;
+                }
+                Block rail = cart.getWorld().getBlockAt(104, 100, 102);
+                Block slope = cart.getWorld().getBlockAt(103, 100, 102);
+                if (rail.getTypeId() != 27 || rail.getData() != 9 || slope.getTypeId() != 27 || slope.getData() != 11
+                        || move.getFrom().getBlockX() != 103 || move.getTo().getBlockX() != 102 || move.getTo().getBlockY() != 101)
+                    throw new AssertionError("Unexpected powered ascent to " + move.getTo());
+            }
             cart.setVelocity(new Vector());
             getServer().getPlayer("LandOwner").sendMessage("cart crossed " + move.getFrom().getBlockX()
                     + " to " + move.getTo().getBlockX());
@@ -290,24 +319,12 @@ public final class BetaFixture extends JavaPlugin implements Listener
                 if (count == 0) throw new AssertionError("Missing initial stack");
                 click.e = new net.minecraft.server.ItemStack(264, count, 0);
                 click.f = true;
-                if ("warp".equals(args[2]))
-                {
-                    if (source != ((CraftEntity) cart).getHandle() || cart.getLocation().getBlockX() != 104)
-                        throw new AssertionError("Expected the open cart in wilderness");
-                    cart.teleport(new Location(world, 103.5, 100.1, 102.5));
-                    if (cart.getLocation().getBlockX() != 103) throw new AssertionError("Cart did not teleport");
-                }
-                else if (!"allow".equals(args[2]))
-                {
-                    String node = "griefprevention." + args[2];
-                    if (!viewer.hasPermission(node)) throw new AssertionError("Missing starting permission");
-                    staffDeny = viewer.addAttachment(this, node, false);
-                    if (viewer.hasPermission(node)) throw new AssertionError("Permission still granted");
-                }
-                handle.netServerHandler.a(click);
+                clickAfterChange(viewer, handle, click, source, args[2]);
                 player.sendMessage("staffclick=" + diamonds(source)
                         + " player=" + diamonds(handle.inventory) + " cursor=" + diamonds(handle.inventory.j())
-                        + " closed=" + (handle.activeContainer == handle.defaultContainer));
+                        + " closed=" + (handle.activeContainer == handle.defaultContainer)
+                        + ("viewer".equals(args[2]) && source instanceof net.minecraft.server.Entity
+                        ? " early=" + (closedBeforeTeleport ? 1 : 0) + " drop=" + droppedDiamonds(world) : ""));
                 return true;
             case "denystaff":
                 staffDeny = player.addAttachment(this, "griefprevention.deleteclaims", false);
@@ -393,10 +410,31 @@ public final class BetaFixture extends JavaPlugin implements Listener
             case "roll":
                 cart.setVelocity(new Vector("west".equals(args[1]) ? -0.35 : 0.35, 0, 0));
                 return true;
+            case "uphill":
+                // A powered rail against stone starts the cart from rest without setVelocity().
+                uphill = true;
+                uphillTrusted = Boolean.parseBoolean(args[1]);
+                for (int x = 101; x <= 102; x++)
+                {
+                    world.getBlockAt(x, 100, 102).setTypeIdAndData(1, (byte) 0, false);
+                    world.getBlockAt(x, 101, 102).setTypeIdAndData(66, (byte) 1, false);
+                }
+                world.getBlockAt(105, 100, 102).setTypeIdAndData(1, (byte) 0, false);
+                world.getBlockAt(103, 100, 102).setTypeIdAndData(27, (byte) 3, false);
+                world.getBlockAt(104, 100, 102).setTypeIdAndData(27, (byte) 1, false);
+                world.getBlockAt(104, 100, 103).setTypeIdAndData(76, (byte) 5, true);
+                return true;
             case "clearcart":
                 cart.getInventory().clear();
                 cart.remove();
                 cart = null;
+                if (uphill)
+                {
+                    world.getBlockAt(104, 100, 103).setTypeId(0);
+                    for (int x = 101; x <= 102; x++) world.getBlockAt(x, 101, 102).setTypeId(0);
+                    for (int x = 101; x <= 105; x++) world.getBlockAt(x, 100, 102).setTypeId(0);
+                    uphill = false;
+                }
                 break;
             case "emptyblock":
                 inventory(world, 102, 100).setItem(0, null);
@@ -428,8 +466,13 @@ public final class BetaFixture extends JavaPlugin implements Listener
                     {
                         if (entity instanceof Item && ((Item) entity).getItemStack().getTypeId() == 264)
                         {
+                            IInventory collector = ((CraftPlayer) player).getHandle().inventory;
+                            int before = diamonds(collector);
                             player.teleport(entity.getLocation());
-                            player.sendMessage("ready=collect");
+                            if (args.length == 1) player.sendMessage("ready=collect");
+                            else getServer().getScheduler().scheduleSyncDelayedTask(this, () ->
+                                    player.sendMessage("collected=" + (diamonds(collector) - before)
+                                            + " dropped=" + droppedDiamonds(world)), 10);
                             return;
                         }
                     }
@@ -518,6 +561,15 @@ public final class BetaFixture extends JavaPlugin implements Listener
                 break;
             case "nether":
                 prepareNether(player, Integer.parseInt(args[1]));
+                return true; // Client waits for the native position packet.
+            case "landed":
+                verifyNetherArrival(player, Integer.parseInt(args[1]));
+                break;
+            case "back":
+                if (player.getWorld().getEnvironment() != World.Environment.NETHER
+                        || returnFromNether == null || !player.teleport(returnFromNether))
+                    throw new AssertionError("Guest did not return from the Nether");
+                returnFromNether = null;
                 break;
             case "sync":
                 break;
@@ -878,29 +930,102 @@ public final class BetaFixture extends JavaPlugin implements Listener
             throw new AssertionError(weapon + " cancelled=" + cancelled + " health=" + health);
     }
 
-    private void prepareNether(Player player, int x)
+    private void clickAfterChange(Player viewer, EntityPlayer handle, Packet102WindowClick click,
+                                  IInventory source, String change)
+    {
+        Entity moving = cart;
+        Location target;
+        World origin = viewer.getWorld();
+        switch (change)
+        {
+            case "viewer":
+            case "cancel":
+            case "local":
+                moving = viewer;
+                Location at = viewer.getLocation();
+                target = "local".equals(change) ? new Location(origin, 103.5, 100, 100.5)
+                        : new Location(nether(), at.getX(), at.getY(), at.getZ());
+                break;
+            case "warp": target = new Location(origin, 103.5, 100.1, 102.5); break;
+            case "near": target = new Location(origin, 105.5, 100.1, 102.5); break;
+            case "far": target = new Location(origin, 116.5, 100.1, 102.5); break;
+            case "nether": target = new Location(nether(), 104.5, 100.1, 102.5); break;
+            case "remove":
+                if (source != ((CraftEntity) cart).getHandle()) throw new AssertionError("Expected an open cart");
+                cart.remove();
+                if (!cart.isDead()) throw new AssertionError("Cart still live");
+                handle.netServerHandler.a(click);
+                return;
+            default:
+                if (!"allow".equals(change))
+                {
+                    String node = "griefprevention." + change;
+                    if (!viewer.hasPermission(node)) throw new AssertionError("Missing starting permission");
+                    staffDeny = viewer.addAttachment(this, node, false);
+                    if (viewer.hasPermission(node)) throw new AssertionError("Permission still granted");
+                }
+                handle.netServerHandler.a(click);
+                return;
+        }
+        if (moving == cart && (source != ((CraftEntity) cart).getHandle() || cart.getLocation().getBlockX() != 104))
+            throw new AssertionError("Expected the open cart in wilderness");
+        Location restore = moving.getLocation();
+        cancelTeleport = "cancel".equals(change);
+        try
+        {
+            boolean moved = moving.teleport(target);
+            Location expected = cancelTeleport ? restore : target;
+            if (moved == cancelTeleport || moving.getWorld() != expected.getWorld()
+                    || moving.getLocation().getBlockX() != expected.getBlockX())
+                throw new AssertionError("Unexpected teleport result for " + change);
+            handle.netServerHandler.a(click);
+        }
+        finally
+        {
+            cancelTeleport = false;
+            // CraftEntity changes worlds without updating the chunk's entity list.
+            // Restore before the next physics tick. Keep the local warp for the rail test.
+            if ("viewer".equals(change)) returnFromNether = restore;
+            else if (!"warp".equals(change) && !"cancel".equals(change) && !moving.teleport(restore))
+                throw new AssertionError("Did not return from " + change);
+        }
+    }
+
+    private World nether()
     {
         for (World world : getServer().getWorlds())
-        {
-            if (world.getEnvironment() != World.Environment.NETHER) continue;
-            for (int i = x - 3; i <= x + 1; i++)
-            {
-                for (int z = 99; z <= 103; z++)
-                {
-                    world.getBlockAt(i, 89, z).setTypeId(49);
-                    for (int y = 90; y <= 93; y++) world.getBlockAt(i, y, z).setTypeId(0);
-                }
-            }
-            if (x != 100)
-            {
-                world.getBlockAt(x, 90, 100).setTypeIdAndData(26, (byte) 0, false);
-                world.getBlockAt(x, 90, 101).setTypeIdAndData(26, (byte) 8, false);
-            }
-            bedExplosions = 0;
-            player.teleport(new Location(world, x == 100 ? 100.5 : x - 2.5, 90, 100.5));
-            return;
-        }
+            if (world.getEnvironment() == World.Environment.NETHER) return world;
         throw new AssertionError("Missing Nether");
+    }
+
+    private void prepareNether(Player player, int x)
+    {
+        World world = nether();
+        for (int i = x - 3; i <= x + 1; i++)
+        {
+            for (int z = 99; z <= 103; z++)
+            {
+                world.getBlockAt(i, 89, z).setTypeId(49);
+                for (int y = 90; y <= 93; y++) world.getBlockAt(i, y, z).setTypeId(0);
+            }
+        }
+        Location destination = new Location(world, x == 100 ? 100.5 : x - 2.5, 90, 100.5);
+        if (!player.teleport(destination)) throw new AssertionError("Nether teleport failed");
+    }
+
+    private void verifyNetherArrival(Player player, int x)
+    {
+        World world = nether();
+        Location here = player.getLocation();
+        if (here.getWorld() != world || here.getBlockX() != (x == 100 ? x : x - 3)
+                || here.getBlockY() != 90 || here.getBlockZ() != 100 || player.isDead())
+            throw new AssertionError("Invalid Nether arrival for X=" + x + " at " + here);
+        if (x == 100) return; // Claim owner
+        bedExplosions = 0;
+        world.getBlockAt(x, 90, 100).setTypeIdAndData(26, (byte) 0, false);
+        world.getBlockAt(x, 90, 101).setTypeIdAndData(26, (byte) 8, false);
+        if (world.getBlockTypeIdAt(x, 90, 100) != 26 || world.getBlockTypeIdAt(x, 90, 101) != 26)
+            throw new AssertionError("Missing bed at X=" + x);
     }
 
     private void check(Event event)
