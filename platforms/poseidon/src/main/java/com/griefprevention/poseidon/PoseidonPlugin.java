@@ -61,6 +61,9 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
             getServer().getScheduler().scheduleSyncRepeatingTask(this, () -> {
                 for (UUID id : players.values()) claims.accrue(id);
             }, 1200L, 1200L);
+            getServer().getScheduler().scheduleSyncRepeatingTask(this, () -> {
+                if (claims.recheckIgnoring()) players.forEach(windows::recheck);
+            }, 1L, 1L);
             ready = true;
             getServer().getLogger().info("[GP3D] Beta protection active (identity " + identity + ")");
             if (identity == BetaIdentity.NAME)
@@ -89,8 +92,11 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
         try
         {
             UUID id = identity.resolve(player);
-            claims.join(id, player.getName());
+            players.values().removeIf(id::equals);
             players.put(player, id);
+            claims.join(id, player.getName(),
+                    () -> id.equals(actor(player)) && player.hasPermission("griefprevention.ignoreclaims"),
+                    () -> id.equals(actor(player)) && player.hasPermission("griefprevention.adminclaims"));
         }
         catch (IllegalArgumentException invalid)
         {
@@ -135,7 +141,7 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
         switch (action[0])
         {
             case "claim": case "3d": return "createclaims";
-            case "admin": return "adminclaims";
+            case "basicmode": return "basicclaims";
             case "shape": return "shapedclaims";
             case "sub": return action.length == 3 ? "3dsubdivideclaims" : "subdivideclaims";
             case "subshape": return "shapedsubdivideclaims";
@@ -162,14 +168,19 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
     {
         UUID id = actor(player);
         if (!ready || id == null || !player.hasPermission("griefprevention.claims")) return;
-        if (!player.hasPermission("griefprevention." + permission(args)))
+        String staffPermission = LegacyCommands.staffPermission(args);
+        String required = staffPermission == null ? permission(args) : staffPermission;
+        if (!player.hasPermission("griefprevention." + required))
         {
             send(player, "You lack permission to use this command.");
             return;
         }
         World world = at.getWorld();
         Map<BlockPoint, LegacyMarker> points = new LinkedHashMap<>();
-        boolean success = claims.commandWithMarkers(id, player.hasPermission("griefprevention.adminclaims"),
+        // Standalone staff commands may be delegated individually. Only adminclaims
+        // grants administrative ownership during ordinary claim and trust edits.
+        boolean authorized = staffPermission != null || player.hasPermission("griefprevention.adminclaims");
+        boolean success = claims.commandWithMarkers(id, authorized,
                 world.getName(), at.getBlockX(), at.getBlockY(), at.getBlockZ(), args,
                 message -> send(player, message), points::put, (x, y, z) -> solid(world, x, y, z));
         // A previously accessible inventory can become protected on creation,

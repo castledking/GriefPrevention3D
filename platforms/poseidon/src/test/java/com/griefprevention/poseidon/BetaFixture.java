@@ -28,6 +28,7 @@ import org.bukkit.event.block.BlockFromToEvent;
 import org.bukkit.event.block.BlockIgniteEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
+import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
@@ -55,7 +56,7 @@ import java.util.Set;
 public final class BetaFixture extends JavaPlugin implements Listener
 {
     private Boat boat;
-    private PermissionAttachment trustDeny;
+    private PermissionAttachment trustDeny, staffDeny;
     private StorageMinecart cart;
     private int targetX;
     private Boolean boatCancelled, meleeCancelled, arrowCancelled, shooterlessCancelled, dispenseCancelled;
@@ -137,6 +138,7 @@ public final class BetaFixture extends JavaPlugin implements Listener
     @Override
     public void onDisable()
     {
+        if (restoreFireOdds != null) restoreFireOdds.run();
         getServer().getLogger().info("[GP3DTestFixture] Online at shutdown: " + getServer().getOnlinePlayers().length);
     }
 
@@ -214,6 +216,20 @@ public final class BetaFixture extends JavaPlugin implements Listener
     {
         if (!(sender instanceof Player))
         {
+            // Console only, in the disposable loopback test server.
+            if (args.length == 1 && ("staff".equals(args[0]) || "ordinary".equals(args[0])))
+            {
+                Player subject = getServer().getPlayer("GuestTest");
+                boolean operator = "staff".equals(args[0]);
+                // The 2011 CraftPlayer.setOp(false) still executes the grant path.
+                // Use the host's console commands and assert the resulting permission.
+                if (subject.isOp() != operator) throw new AssertionError("Operator status did not change");
+                subject.recalculatePermissions();
+                if (subject.hasPermission("griefprevention.ignoreclaims") != operator)
+                    throw new AssertionError("Operator permission did not change");
+                getServer().getPlayer("LandOwner").sendMessage("role=" + args[0]);
+                return true;
+            }
             if (args.length != 1 || !"disconnect".equals(args[0])) return false;
             for (Player online : getServer().getOnlinePlayers()) online.kickPlayer("Fixture complete");
             return true;
@@ -230,12 +246,23 @@ public final class BetaFixture extends JavaPlugin implements Listener
                         "managetrust", "untrust", "abandonclaim", "extendclaim", "restrictsubclaim", "claimpvp",
                         "claimslist", "trustlist", "mergeclaims", "create", "ct", "tr", "ut", "at", "mt",
                         "claimlist", "listclaims", "unclaim", "declaim", "removeclaim", "disclaim", "rsc",
-                        "expandclaim", "resizeclaim", "mergeclaim"})
+                        "expandclaim", "resizeclaim", "mergeclaim", "ignoreclaims", "ic", "adminclaims", "ac",
+                        "aclaims", "basicclaims", "bc", "adminclaimslist", "adjustbonusclaimblocks", "acb",
+                        "setaccruedclaimblocks", "scb", "deleteclaim", "makeadmin", "makebasic",
+                        "transferclaim", "giveclaim"})
                 {
                     PluginCommand mapped = getServer().getPluginCommand(alias);
                     if (mapped == null || mapped.getPlugin() != claims)
                         throw new AssertionError("Missing GP3D command /" + alias);
                 }
+                break;
+            case "denystaff":
+                staffDeny = player.addAttachment(this, "griefprevention.deleteclaims", false);
+                staffDeny.setPermission("griefprevention.adjustclaimblocks", false);
+                break;
+            case "allowstaff":
+                player.removeAttachment(staffDeny);
+                staffDeny = null;
                 break;
             case "denyct":
                 trustDeny = player.addAttachment(this, "griefprevention.containertrust", false);
@@ -298,6 +325,9 @@ public final class BetaFixture extends JavaPlugin implements Listener
                 cart.remove();
                 cart = null;
                 break;
+            case "emptyblock":
+                inventory(world, 102, 100).setItem(0, null);
+                break;
             case "seedblock":
                 player.getInventory().clear();
                 // Replacing a container normally spills its contents into the next test.
@@ -358,6 +388,9 @@ public final class BetaFixture extends JavaPlugin implements Listener
                 return true;
             case "fire":
                 player.sendMessage("fire=" + world.getBlockTypeIdAt(104, 100, 101));
+                return true;
+            case "wildfire":
+                unattendedFire(player, world);
                 return true;
             case "build":
                 Block block = world.getBlockAt(Integer.parseInt(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]));
@@ -640,6 +673,88 @@ public final class BetaFixture extends JavaPlugin implements Listener
                     throw new AssertionError("fire at " + x + "," + z + " became " + id);
             }
         }
+    }
+
+    private Runnable restoreFireOdds;
+
+    private static int[] fireOdds(String name)
+    {
+        try
+        {
+            Field table = net.minecraft.server.BlockFire.class.getDeclaredField(name);
+            table.setAccessible(true);
+            return (int[]) table.get(net.minecraft.server.Block.FIRE);
+        }
+        catch (ReflectiveOperationException failure)
+        {
+            throw new AssertionError("Missing fire table " + name, failure);
+        }
+    }
+
+    private void unattendedFire(Player player, World world)
+    {
+        // The host must schedule and execute the fire ticks itself. In the disposable
+        // server, force only bookshelf ignition and burn rolls, leaving world RNG alone.
+        if (restoreFireOdds != null) throw new AssertionError("Fire test already active");
+        int[] spread = fireOdds("a"), burn = fireOdds("b");
+        int oldSpread = spread[47], oldBurn = burn[47];
+        Set<String> events = new HashSet<>();
+        getServer().getPluginManager().registerEvent(Event.Type.BLOCK_BURN, this, (listener, raw) -> {
+            BlockBurnEvent event = (BlockBurnEvent) raw;
+            Block b = event.getBlock();
+            if (restoreFireOdds != null && b.getY() == 78 && b.getZ() == 97 && b.getTypeId() == 47)
+                events.add("burn" + b.getX() + "=" + event.isCancelled());
+        }, Event.Priority.Monitor, this);
+        getServer().getPluginManager().registerEvent(Event.Type.BLOCK_IGNITE, this, (listener, raw) -> {
+            BlockIgniteEvent event = (BlockIgniteEvent) raw;
+            Block b = event.getBlock();
+            if (restoreFireOdds != null && b.getY() == 78 && b.getZ() == 103 && event.getPlayer() == null
+                    && event.getCause() == BlockIgniteEvent.IgniteCause.SPREAD)
+                events.add("ignite" + b.getX() + "=" + event.isCancelled());
+        }, Event.Priority.Monitor, this);
+        getServer().getPluginManager().registerEvent(Event.Type.BLOCK_SPREAD, this, (listener, raw) -> {
+            BlockSpreadEvent event = (BlockSpreadEvent) raw;
+            Block b = event.getBlock();
+            if (restoreFireOdds != null && b.getY() == 78 && b.getZ() == 103 && event.getNewState().getTypeId() == 51
+                    && event.getSource().getX() == b.getX() + 1)
+                events.add("spread" + b.getX() + "=" + event.isCancelled());
+        }, Event.Priority.Monitor, this);
+
+        world.setStorm(false);
+        restoreFireOdds = () -> {
+            spread[47] = oldSpread;
+            burn[47] = oldBurn;
+        };
+        // Same-level fire rolls nextInt(100) <= (encouragement + 40) / (age + 30).
+        // Against a directly adjacent block it rolls nextInt(300) < burn chance.
+        spread[47] = 5000;
+        burn[47] = 300;
+        for (int x : new int[]{104, 114})
+            for (int z : new int[]{97, 103})
+            {
+                // Seal each lane in stone. The source is always in wilderness.
+                for (int i = x - 2; i <= x + 2; i++)
+                    for (int j = 77; j <= 79; j++)
+                        for (int k = z - 1; k <= z + 1; k++)
+                            world.getBlockAt(i, j, k).setTypeIdAndData(1, (byte) 0, false);
+                world.getBlockAt(x, 77, z).setTypeId(87);
+                world.getBlockAt(x + 1, 77, z).setTypeId(87);
+                world.getBlockAt(x, 78, z).setTypeId(0);
+                world.getBlockAt(z == 97 ? x : x - 1, 78, z).setTypeId(47);
+                world.getBlockAt(x + 1, 78, z).setTypeId(51);
+            }
+        getServer().getScheduler().scheduleSyncDelayedTask(this, () -> {
+            restoreFireOdds.run();
+            restoreFireOdds = null;
+            int consumed = world.getBlockTypeIdAt(114, 78, 97);
+            if (!events.equals(new HashSet<>(Arrays.asList("burn104=true", "burn114=false", "ignite104=true",
+                    "ignite114=false", "spread114=false"))) || world.getBlockTypeIdAt(104, 78, 97) != 47
+                    || world.getBlockTypeIdAt(104, 78, 103) != 0 || (consumed != 0 && consumed != 51)
+                    || world.getBlockTypeIdAt(114, 78, 103) != 51)
+                throw new AssertionError("Unattended fire outcome: " + events + ", burn control=" + consumed);
+            getServer().getLogger().info("[GP3DTestFixture] Unattended fire " + events);
+            player.sendMessage("wildfire=protected shelf/air, wilderness consumed/fire");
+        }, 45);
     }
 
     private void prepareCombat(Player guest, int x)

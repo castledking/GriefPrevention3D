@@ -8,8 +8,8 @@ commands:
     usage: /claim help
     permission: griefprevention.claims
   aclaim:
-    description: Create administrative claims
-    usage: /aclaim create [radius]
+    description: Manage administrative claims and staff actions
+    usage: /aclaim help
     permission: griefprevention.adminclaims
   create:
     description: Create a claim
@@ -46,7 +46,7 @@ commands:
     permission: griefprevention.trustlist
   claimslist:
     description: List your claims and remaining claim blocks
-    usage: /claimslist
+    usage: /claimslist [player]
     permission: griefprevention.claimslist
     aliases: [claimlist, listclaims]
   abandonclaim:
@@ -73,6 +73,52 @@ commands:
     usage: /mergeclaims <id>
     permission: griefprevention.mergeclaims
     aliases: [mergeclaim]
+  ignoreclaims:
+    description: Toggle temporary access to protected blocks and containers
+    usage: /ignoreclaims
+    permission: griefprevention.ignoreclaims
+    aliases: [ic]
+  adminclaims:
+    description: Create administrative claims for this session
+    usage: /adminclaims
+    permission: griefprevention.adminclaims
+    aliases: [ac, aclaims]
+  basicclaims:
+    description: Return to personal claim creation
+    usage: /basicclaims
+    permission: griefprevention.basicclaims
+    aliases: [bc]
+  adminclaimslist:
+    description: List administrative claims
+    usage: /adminclaimslist
+    permission: griefprevention.adminclaimslist
+  adjustbonusclaimblocks:
+    description: Add or subtract bonus claim blocks
+    usage: /adjustbonusclaimblocks <player> <amount>
+    permission: griefprevention.adjustclaimblocks
+    aliases: [acb]
+  setaccruedclaimblocks:
+    description: Set accrued claim blocks
+    usage: /setaccruedclaimblocks <player> <amount>
+    permission: griefprevention.adjustclaimblocks
+    aliases: [scb]
+  deleteclaim:
+    description: Delete the current claim if it has no children
+    usage: /deleteclaim
+    permission: griefprevention.deleteclaims
+  makeadmin:
+    description: Convert the current top-level claim to administrative ownership
+    usage: /makeadmin
+    permission: griefprevention.adminclaims.convert
+  makebasic:
+    description: Take ownership of an administrative claim
+    usage: /makebasic
+    permission: griefprevention.adminclaims.convert
+  transferclaim:
+    description: Transfer the current top-level claim to a player
+    usage: /transferclaim <player> [confirm]
+    permission: griefprevention.transferclaim.others
+    aliases: [giveclaim]
 permissions:
   griefprevention.claims:
     default: true
@@ -112,3 +158,19 @@ permissions:
     default: true
   griefprevention.shapedsubdivideclaims:
     default: true
+  griefprevention.ignoreclaims:
+    default: op
+  griefprevention.basicclaims:
+    default: true
+  griefprevention.adminclaimslist:
+    default: op
+  griefprevention.adjustclaimblocks:
+    default: op
+  griefprevention.deleteclaims:
+    default: op
+  griefprevention.adminclaims.convert:
+    default: op
+  griefprevention.transferclaim.others:
+    default: op
+  griefprevention.claimslistother:
+    default: op

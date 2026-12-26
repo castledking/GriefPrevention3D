@@ -155,7 +155,7 @@ public final class BetaSmoke implements Closeable
                     {
                         owner.command("/gpfixture prepare", "ready=prepare");
                         guest.command("/gpfixture prepare", "ready=prepare");
-                        if (pass == 0) first(owner, guest);
+                        if (pass == 0) first(process, owner, guest);
                         else restart(owner, guest);
                         // The 2011 server closes both streams on a client quit even if the writer
                         // is flushing queued chunks. Ask the host to finish both sessions first.
@@ -216,13 +216,82 @@ public final class BetaSmoke implements Closeable
         return new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
     }
 
-    private static void first(BetaSmoke owner, BetaSmoke guest) throws IOException
+    private void role(Process process, String role) throws IOException
+    {
+        console(process, ("staff".equals(role) ? "op" : "deop") + " GuestTest");
+        console(process, "gpfixture " + role);
+        waitFor(packet -> packet instanceof Packet3Chat && ((Packet3Chat) packet).message.equals("role=" + role), role);
+    }
+
+    private static void staff(Process process, BetaSmoke owner, BetaSmoke guest) throws IOException
+    {
+        guest.command("/claim list LandOwner", "You lack permission");
+        guest.send(new Packet3Chat("/deleteclaim"));
+        guest.send(new Packet3Chat("/ic"));
+        guest.send(new Packet3Chat("/acb LandOwner 200"));
+        guest.build("100 100 100", false);
+        owner.command("/claim blocks", "Remaining claim blocks: 19");
+        owner.role(process, "staff");
+        guest.command("/aclaim help", "/aclaim create");
+        guest.command("/claimslist LandOwner", "(96, 96) 81");
+        guest.command("/gpfixture denystaff", "ready=denystaff");
+        guest.command("/aclaim delete", "You lack permission");
+        guest.command("/aclaim blocks bonus LandOwner 200", "You lack permission");
+        guest.command("/gpfixture allowstaff", "ready=allowstaff");
+        guest.command("/acb LandOwner 7", "Bonus claim blocks for LandOwner: 7");
+        guest.command("/aclaim blocks accrued LandOwner 120", "Accrued claim blocks for LandOwner: 120");
+        owner.command("/claim blocks", "Remaining claim blocks: 46");
+
+        guest.build("100 100 100", false);
+        guest.command("/ic", "Ignoring claims enabled");
+        guest.build("100 100 100", true);
+        guest.command("/claim resize 1", "You lack permission");
+        guest.command("/trust GuestTest", "You lack permission");
+        guest.command("/aclaim ignore", "Ignoring claims disabled");
+        guest.chest(102, 100, 0);
+        guest.command("/ignoreclaims", "Ignoring claims enabled");
+        guest.command("/gpfixture seedblock 54", "ready=seedblock");
+        guest.openWindow(102, 100, 27);
+        owner.role(process, "ordinary");
+        guest.waitFor(packet -> guest.closedId == guest.windowId, "revoked staff window closed");
+        guest.verifyClosed(0, 3, "window block", "3 player=0 cursor=0");
+        guest.build("100 100 100", false);
+        owner.role(process, "staff");
+        guest.chest(102, 100, 0);
+        guest.command("/makeadmin", "Updated claim #");
+        guest.command("/aclaim list", "Administrative claims");
+        owner.build("100 100 100", false);
+        guest.build("100 100 100", true);
+        guest.command("/aclaim makebasic", "Updated claim #");
+        guest.command("/transferclaim LandOwner", "Repeat /transferclaim");
+        guest.command("/aclaim transfer LandOwner confirm", "Updated claim #");
+        guest.build("100 100 100", false);
+        owner.build("100 100 100", true);
+        guest.command("/deleteclaim", "Deleted claim #");
+        guest.command("/ac", "Administrative claim mode enabled");
+        guest.command("/claim create 4", "Created claim #");
+        guest.command("/bc", "Basic claim mode enabled");
+        guest.command("/adminclaimslist", "(96, 96) 81");
+        guest.openWindow(102, 100, 27);
+        owner.role(process, "ordinary");
+        guest.waitFor(packet -> guest.closedId == guest.windowId, "revoked administrative window closed");
+        guest.verifyClosed(0, 3, "window block", "3 player=0 cursor=0");
+        guest.build("100 100 100", false);
+        owner.role(process, "staff");
+        guest.command("/gpfixture emptyblock", "ready=emptyblock");
+        guest.command("/aclaim delete", "Deleted claim #");
+        owner.role(process, "ordinary");
+        owner.command("/claim create 4", "Created claim #");
+    }
+
+    private static void first(Process process, BetaSmoke owner, BetaSmoke guest) throws IOException
     {
         owner.command("/gpfixture commands", "ready=commands");
         owner.command("/claim help", "/claim create");
         owner.command("/claim blocks", "Remaining claim blocks");
         owner.command("/claim create 4", "Created claim #");
         owner.command("/claimslist", "Remaining claim blocks");
+        staff(process, owner, guest);
         owner.terrainPreview(guest);
         owner.build("100 100 100", true);
         guest.build("104 100 100", false);
@@ -240,6 +309,7 @@ public final class BetaSmoke implements Closeable
         guest.command("/gpfixture physics", "ready=physics");
         guest.ignite(false);
         owner.ignite(true);
+        guest.checkResult("wildfire", "wildfire=", "protected shelf/air, wilderness consumed/fire");
         guest.chest(102, 100, 0);
         guest.torch(false);
         owner.torch(true);
@@ -362,6 +432,7 @@ public final class BetaSmoke implements Closeable
 
     private static void restart(BetaSmoke owner, BetaSmoke guest) throws IOException
     {
+        owner.command("/claim blocks", "Remaining claim blocks: 78");
         guest.build("100 100 100", true);
         owner.command("/untrust GuestTest", "Updated claim #");
         guest.build("103 100 100", false);
