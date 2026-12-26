@@ -26,8 +26,8 @@ val rootSourceSets = the<SourceSetContainer>()
 val projectVersion = project.version.toString()
 val fabricLoaderVersion = providers.gradleProperty("fabricLoaderVersion").get()
 val fabricInstallerVersion = "1.1.2"
-// The universal jar must stay small enough for every download host the project publishes to. This is
-// the size of the largest one SpigotMC is known to have taken.
+// Historical one-file upload limit. The 20.x distributions have a separate 5,000,000-byte
+// limit per file, checked against the exact split artifacts in platforms/legacy-tests/split.py.
 val universalJarSizeLimit = 5_639_043L
 
 /** What the build task [name] of [path] writes, which is one jar. Depends on that task. */
@@ -329,7 +329,7 @@ val generateUniversalNeoForgeMetadata = tasks.register("generateUniversalNeoForg
 
 val universalJar = tasks.register<Jar>("universalJar") {
     group = "build"
-    description = "Assembles one Bukkit, Fabric and NeoForge distribution jar covering every supported release."
+    description = "Assembles the combined reference jar for the Bukkit, Fabric and NeoForge checks."
     dependsOn(
         bukkitJar,
         bootstrapJar,
@@ -378,9 +378,9 @@ val universalJar = tasks.register<Jar>("universalJar") {
     }
 }
 
-val checkUniversalJar = tasks.register("checkUniversalJar") {
+val checkUniversalContents = tasks.register("checkUniversalContents") {
     group = "verification"
-    description = "Verifies the universal jar's metadata, adapter isolation, contents and size."
+    description = "Verifies the combined reference jar's metadata, adapter isolation and contents."
     dependsOn(universalJar)
     inputs.file(universalJar.flatMap { it.archiveFile })
     inputs.file(bukkitJar.flatMap { it.archiveFile })
@@ -390,12 +390,6 @@ val checkUniversalJar = tasks.register("checkUniversalJar") {
 
     doLast {
         val universalFile = universalJar.get().archiveFile.get().asFile
-        if (universalFile.length() > universalJarSizeLimit) {
-            throw GradleException(
-                "Universal jar is ${universalFile.length()} bytes, over the $universalJarSizeLimit byte limit."
-            )
-        }
-
         fun bytes(archive: ZipFile, name: String): ByteArray {
             val entry = archive.getEntry(name) ?: throw GradleException("Missing $name in ${archive.name}")
             return archive.getInputStream(entry).use { it.readBytes() }
@@ -604,6 +598,23 @@ val checkUniversalJar = tasks.register("checkUniversalJar") {
             }
         }
         logger.lifecycle("Universal jar ${universalFile.name} is ${universalFile.length() / 1024} KiB.")
+    }
+}
+
+// Keep the original check for anyone explicitly verifying a one-file distribution.
+// A reference archive over the host limit must still pass every content check before splitting.
+tasks.register("checkUniversalJar") {
+    group = "verification"
+    description = "Verify the combined jar for a legacy single-file upload, including the host size limit."
+    dependsOn(checkUniversalContents)
+    inputs.file(universalJar.flatMap { it.archiveFile })
+    doLast {
+        val universalFile = universalJar.get().archiveFile.get().asFile
+        if (universalFile.length() > universalJarSizeLimit) {
+            throw GradleException(
+                "Universal jar is ${universalFile.length()} bytes, over the $universalJarSizeLimit byte limit. Use checkSplitJars for 20.x."
+            )
+        }
     }
 }
 
@@ -1008,9 +1019,9 @@ val checkNeoForgeLinkage = tasks.register("checkNeoForgeLinkage") {
 
 val checkUniversal = tasks.register("checkUniversal") {
     group = "verification"
-    description = "Runs universal-jar structure, legacy isolation, Fabric and NeoForge boot and linkage checks."
+    description = "Checks the split distributions, reference jar, Java 8 isolation, server startup and adapter linkage."
     dependsOn(
-        checkUniversalJar,
+        "checkSplitJars",
         checkUniversalLegacyClassLoading,
         checkFabricBoot,
         checkFabricLinkage,
@@ -1019,9 +1030,8 @@ val checkUniversal = tasks.register("checkUniversal") {
     )
 }
 
-if (findProject(":legacy-common") != null) {
-    // Opt-in candidates for hosts with a decimal 5 MB limit. Keep them outside
-    // build/libs and reuse the verified adapters, bootstrap and metadata verbatim.
+// The split modern distributions require only the core and the adapters assembled above.
+run {
     val coreJar = project(":gp3d-core").tasks.named<Jar>("shadowJar").flatMap { it.archiveFile }
     val splitDirectory = layout.buildDirectory.dir("experimental/split")
     fun modJar(loader: String) = tasks.register<Jar>("split${loader}Jar") {
@@ -1052,7 +1062,7 @@ if (findProject(":legacy-common") != null) {
     tasks.register<Exec>("checkSplitJars") {
         group = "verification"
         description = "Verify the separate Bukkit, Fabric and NeoForge candidates against Universal and the 5 MB limit."
-        dependsOn(checkUniversalJar, splitJars)
+        dependsOn(checkUniversalContents, splitJars)
         doFirst {
             commandLine("python3", "platforms/legacy-tests/split.py", projectVersion,
                 universalJar.get().archiveFile.get().asFile, bukkitJar.get().archiveFile.get().asFile,
@@ -1060,7 +1070,9 @@ if (findProject(":legacy-common") != null) {
                 fabricTargets.joinToString(",") { it.minecraft }, neoforgeTargets.joinToString(",") { it.minecraft })
         }
     }
+}
 
+if (findProject(":legacy-common") != null) {
     // Use the exact same target list, JVM and server installation as the linkage matrix.
     // The client test always copies that installation to a separate loopback world.
     val clients = tasks.register("checkModernClients") {
