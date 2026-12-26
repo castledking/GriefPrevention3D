@@ -1,4 +1,5 @@
 """Forge 1614 integration test. Isolated, local-only and never installs into an existing server."""
+import argparse
 import hashlib
 import queue
 import shutil
@@ -13,16 +14,16 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "legacy-tests"))
-from protocol5 import FmlClient, check_status
+from protocol5 import FmlClient, check_status, join_fml_pair
 
 
-def dependencies(root):
+def dependencies(root, offline=False):
     for line in Path("libraries.sha256").read_text().splitlines():
         digest, relative = line.split()
         target = Path("build/runtime") / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != digest:
-            if "--offline" in sys.argv:
+            if offline:
                 raise RuntimeError("No verified local copy of " + relative)
             artifact = relative[len("libraries/"):]
             if artifact.startswith(("org/scala-lang/scala-xml_", "org/scala-lang/scala-swing_",
@@ -402,19 +403,24 @@ def queued_updates(staff, member, command, send, wait):
             print("Verified live callbacks after shrinking claim with two pending ticks", flush=True)
 
 
-def run(root, java, port, restart):
+def run(root, java, port, restart, login_compat=None):
     process = subprocess.Popen([java, "-Xmx896m", "-XX:ActiveProcessorCount=2",
                                 "-Dlog4j2.formatMsgNoLookups=true", "-jar", "forge.jar", "nogui"],
                                cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True)
     output = queue.Queue()
     errors = []
+    activated = []
 
     def read():
         for line in process.stdout:
             print(line.rstrip(), flush=True)
+            if "[GP3D] FML login compatibility active for " in line:
+                activated.append(line)
             if any(s in line for s in ("NoSuchFieldError", "NoSuchMethodError", "VerifyError", "AssertionError",
-                                       "NoClassDefFoundError", "Exception caught during firing", "Encountered an unexpected")):
+                                       "NoClassDefFoundError", "Exception caught during firing", "Encountered an unexpected",
+                                       "FMLIndexedMessageCodec exception", "HandshakeCompletionHandler exception",
+                                       "Attempt to double complete")):
                 errors.append(line)
             output.put(line)
         output.put(None)
@@ -440,8 +446,12 @@ def run(root, java, port, restart):
         send("list")
         wait("players online")
         check_status(port)
-        for name in ("ForgeOwner", "ForgeVisitor"):
-            clients.append(FmlClient(name, port))
+        names = ("ForgeOwner", "ForgeVisitor")
+        if login_compat:
+            join_fml_pair(port, clients, FmlClient, names)
+        else:
+            for name in names:
+                clients.append(FmlClient(name, port))
         exercise(*clients, send, wait, restart)
         staff_checks(clients, port, send, wait, restart)
     finally:
@@ -458,18 +468,28 @@ def run(root, java, port, restart):
         thread.join(5)
     if process.returncode or errors:
         raise AssertionError(f"Forge exit {process.returncode}: {errors}")
+    if login_compat and len(activated) != 1:
+        raise AssertionError(f"Expected one FML login compatibility marker, got {len(activated)}")
 
 
 def main():
-    java, plugin, fixture, eula = sys.argv[1:5]
+    parser = argparse.ArgumentParser(description=__doc__)
+    for arg in ("java", "plugin", "fixture", "eula"):
+        parser.add_argument(arg)
+    parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--login-compat", help="Load the experimental FML companion and synchronize player logins")
+    args = parser.parse_args()
+    java, plugin, fixture, eula = args.java, args.plugin, args.fixture, args.eula
     if "eula=true" not in Path(eula).read_text().splitlines():
         raise RuntimeError("Supply the EULA file from your existing server")
     with tempfile.TemporaryDirectory(prefix="forge-", dir="build") as tmp:
         root = Path(tmp)
-        dependencies(root)
+        dependencies(root, args.offline)
         shutil.copyfile("build/toolchain/forge.jar", root / "forge.jar")
         shutil.copyfile("build/toolchain/minecraft.jar", root / "minecraft_server.1.7.10.jar")
         (root / "mods").mkdir()
+        if args.login_compat:
+            shutil.copy(args.login_compat, root / "mods")
         for jar in (plugin, fixture):
             shutil.copy(jar, root / "mods")
         shutil.copyfile(eula, root / "eula.txt")
@@ -479,8 +499,8 @@ def main():
         (root / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nlevel-type=FLAT\nallow-flight=true\n"
             "view-distance=3\nspawn-protection=0\nonline-mode=false\ngenerate-structures=false\ngamemode=1\n")
-        run(root, java, port, False)
-        run(root, java, port, True)
+        run(root, java, port, False, args.login_compat)
+        run(root, java, port, True, args.login_compat)
         print("Forge 1614 two-player, modded automation and restart checks passed.")
 
 

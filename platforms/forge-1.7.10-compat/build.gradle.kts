@@ -1,0 +1,58 @@
+import java.util.jar.JarFile
+
+plugins { java }
+
+group = rootProject.group
+version = rootProject.version
+
+// Share the verified 1614 toolchain. The diagnostic JAR is never part of the protection mods.
+val forge = evaluationDependsOn(":forge-1.7.10")
+val tools = forge.layout.buildDirectory.dir("toolchain")
+dependencies {
+    compileOnly(files(forge.tasks.named("mapForge"), forge.tasks.named("mapMinecraft"),
+        tools.map { it.file("launchwrapper.jar") }, tools.map { it.file("asm.jar") }))
+}
+tasks.compileJava {
+    options.release.set(8)
+    options.compilerArgs.add("-Xlint:-options")
+}
+tasks.jar {
+    archiveBaseName.set("GriefPrevention3D-FML-LoginCompat-1.7.10")
+    destinationDirectory.set(layout.buildDirectory.dir("experimental"))
+    manifest.attributes("FMLCorePlugin" to "com.griefprevention.login.bootstrap.LoginPlugin")
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}
+
+val verifyLoginCompanion by tasks.registering {
+    group = "verification"
+    val companion = tasks.jar.flatMap { it.archiveFile }
+    val production = listOf("jar", "crucibleJar").map { forge.tasks.named<Jar>(it).flatMap { jar -> jar.archiveFile } }
+    inputs.files(companion, production)
+    doLast {
+        val file = companion.get().asFile
+        check(file.length() <= 5_000_000)
+        val prefix = "com/griefprevention/login/"
+        val expected = setOf("DeferredCompletion", "bootstrap/LoginPlugin", "bootstrap/LoginTransformer")
+            .map { "$prefix$it.class" } + "META-INF/MANIFEST.MF"
+        JarFile(file).use { jar ->
+            check(jar.manifest.mainAttributes.getValue("FMLCorePlugin") ==
+                "com.griefprevention.login.bootstrap.LoginPlugin")
+            val entries = jar.entries().asSequence().filterNot { it.isDirectory }.map { it.name }.toList()
+            check(entries.sorted() == expected.sorted()) { "Unexpected FML companion payload $entries" }
+            for (entry in entries.filter { it.endsWith(".class") }) {
+                jar.getInputStream(jar.getJarEntry(entry)).use { input ->
+                    check(input.readNBytes(8)[7].toInt() == 52) { "Expected Java 8 bytecode for $entry" }
+                }
+            }
+        }
+        for (artifact in production) {
+            JarFile(artifact.get().asFile).use { jar ->
+                check(jar.entries().asSequence().none { it.name.startsWith(prefix) }) {
+                    "Experimental FML login handling leaked into ${jar.name}"
+                }
+            }
+        }
+    }
+}
+tasks.check { dependsOn(verifyLoginCompanion) }

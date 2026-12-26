@@ -4,6 +4,7 @@ This client speaks vanilla protocol 5. It deliberately cannot authenticate, nego
 a modpack or connect anywhere except the loopback interface. Actions are asynchronous.
 """
 
+from concurrent.futures import ThreadPoolExecutor
 import io
 import json
 import socket
@@ -220,3 +221,53 @@ class FmlClient(Client):
             self._custom_payload("FML|HS", bytes([255, data[0]]))
         elif data[0] == 255 and data[1] in (2, 3):
             self._custom_payload("FML|HS", bytes([255, data[1] + 2]))
+
+
+class InterruptedLogin(Exception):
+    """Raised only at the requested point in the test handshake."""
+
+
+def join_fml_pair(port, clients, client_type, names, *, parallel=True, sync_registry=True, interrupt=False):
+    """Keep the requested player order even when the second client finishes first."""
+    if len(names) != 2 or (sync_registry and not parallel) or (interrupt and not sync_registry):
+        raise ValueError("Expected a pair and compatible FML handshake options")
+    gate = threading.Barrier(len(names)) if parallel else None
+
+    class PairedClient(client_type):
+        acknowledged = False
+
+        def _custom_payload(self, channel, data):
+            # Server state COMPLETE handles this acknowledgement by issuing
+            # the internal completion. Both peers must have read the registry.
+            if channel == "FML|HS" and data == bytes((255, 3)):
+                if self.acknowledged:
+                    raise AssertionError("Duplicate registry acknowledgement")
+                self.acknowledged = True
+                if sync_registry:
+                    gate.wait(timeout=5)
+                if interrupt and self.name == names[0]:
+                    raise InterruptedLogin()
+            super()._custom_payload(channel, data)
+
+    def connect(name):
+        if gate:
+            gate.wait(timeout=5)
+        return PairedClient(name, port)
+
+    with ThreadPoolExecutor(max_workers=len(names) if parallel else 1) as pool:
+        attempts = [pool.submit(connect, name) for name in names]
+    # Preserve every successful connection for cleanup even if its peer failed.
+    clients.extend(f.result() for f in attempts if f.exception() is None)
+    for i, attempt in enumerate(attempts):
+        if interrupt and i == 0:
+            if not isinstance(attempt.exception(), InterruptedLogin):
+                raise AssertionError("Expected interruption at registry ack") from attempt.exception()
+        else:
+            attempt.result()
+    if sync_registry:
+        print("Verified both clients reached the registry barrier", flush=True)
+    if interrupt:
+        # A new connection must still complete after its peer's successful login.
+        clients.insert(0, client_type(names[0], port))
+    if {client.name for client in clients} != set(names):
+        raise AssertionError("Incomplete FML pair")

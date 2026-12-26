@@ -1,5 +1,6 @@
 """Disposable 1.7.10 CraftBukkit/Spigot server test. See README.md for inputs and scope."""
 
+import argparse
 from contextlib import contextmanager
 from pathlib import Path
 import queue
@@ -14,7 +15,7 @@ import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "legacy-tests"))
-from protocol5 import Client, FmlClient, check_status
+from protocol5 import Client, FmlClient, check_status, join_fml_pair
 
 
 class HybridClient(FmlClient):
@@ -208,15 +209,20 @@ def exercise(owner, guest, console, restart, machine):
 
 
 @contextmanager
-def server_process(java, root):
+def server_process(java, root, required_log=None):
     lines = queue.Queue()
     errors = []
+    matches = []
 
     def read():
         for line in process.stdout:
             print(line.rstrip(), flush=True)
+            if required_log and required_log in line:
+                matches.append(line)
             if any(marker in line for marker in (" ERROR]", "SEVERE]", "NoSuchMethodError", "AssertionError",
-                                                  "NoClassDefFoundError", "NMS packet failed", "generated an exception")):
+                                                  "NoClassDefFoundError", "NMS packet failed", "generated an exception",
+                                                  "FMLIndexedMessageCodec exception", "HandshakeCompletionHandler exception",
+                                                  "Attempt to double complete", "NetworkDispatcher exception")):
                 errors.append(line)
             lines.put(line)
         lines.put(None)
@@ -261,16 +267,23 @@ def server_process(java, root):
         reader.join(timeout=2)
     if process.returncode or errors:
         raise AssertionError(f"Server exited {process.returncode} with errors: {errors}")
+    if required_log and len(matches) != 1:
+        raise AssertionError(f"Expected exactly one {required_log!r} marker, got {len(matches)}")
 
 
-def run(java, root, port, restart):
-    with server_process(java, root) as (console, clients):
+def run(java, root, port, restart, login_compat=None):
+    marker = "[GP3D] FML login compatibility active for " if login_compat else None
+    with server_process(java, root, marker) as (console, clients):
         client = HybridClient if (root / "libraries").exists() else Client
         if client is HybridClient:
             console("gp3dprobe ready", "GP3D_PROBE_OK ready")
             check_status(port)
-        for name in ("ClaimOwner", "GuestTester"):
-            clients.append(client(name, port))
+        names = ("ClaimOwner", "GuestTester")
+        if login_compat:
+            join_fml_pair(port, clients, client, names)
+        else:
+            for name in names:
+                clients.append(client(name, port))
         exercise(*clients, console, restart, (root / "mods/machine.jar").is_file())
         # Verify the default was persisted. On restart, exercise an explicit
         # override only after the protected inventories have been checked.
@@ -310,7 +323,7 @@ def loopback(java_server, eula, libraries):
         yield root, port
 
 
-def main(java, server, plugin, probe, eula, libraries=None, machine=None, bridge=None):
+def main(java, server, plugin, probe, eula, libraries=None, machine=None, bridge=None, login_compat=None):
     with loopback(server, eula, libraries) as (root, port):
         data = root / "plugins/GriefPreventionData"
         data.mkdir(parents=True)
@@ -323,17 +336,28 @@ def main(java, server, plugin, probe, eula, libraries=None, machine=None, bridge
                                          "    ProtectPlayersInLandClaims:\n      PlayerOwnedClaims: true\n")
         (root / "plugins/bStats").mkdir()
         (root / "plugins/bStats/config.yml").write_text("enabled: false\n")
-        if machine:
+        if machine or bridge or login_compat:
             (root / "mods").mkdir()
+        if login_compat:
+            if not libraries:
+                raise ValueError("The FML login companion requires a hybrid server")
+            shutil.copy(login_compat, root / "mods")
+        if machine:
             shutil.copyfile(machine, root / "mods/machine.jar")
         if bridge:
             shutil.copyfile(bridge, root / "mods/bridge.jar")
         shutil.copyfile(plugin, root / "plugins/GriefPrevention3D.jar")
         shutil.copyfile(probe, root / "plugins/LegacyProtectionProbe.jar")
-        run(java, root, port, False)
-        run(java, root, port, True)
+        run(java, root, port, False, login_compat)
+        run(java, root, port, True, login_compat)
         print("GP3D 1.7.10 client, event and restart checks passed")
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:])
+    parser = argparse.ArgumentParser(description=__doc__)
+    for arg in ("java", "server", "plugin", "probe", "eula"):
+        parser.add_argument(arg)
+    for arg in ("libraries", "machine", "bridge"):
+        parser.add_argument(arg, nargs="?")
+    parser.add_argument("--login-compat", help="Load the experimental FML companion and synchronize player logins")
+    main(**vars(parser.parse_args()))

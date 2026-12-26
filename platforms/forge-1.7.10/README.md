@@ -2,6 +2,8 @@
 
 **Experimental, dedicated server only.** Use a disposable copy of the world. These builds cover selected Forge operations. A successful startup or one machine test cannot establish compatibility with a modpack.
 
+Simultaneous FML handshakes can fail on an unmodified server. The [login experiment](../forge-1.7.10-compat/README.md) documents a separate opt-in test component and the remaining limits.
+
 | Host | Installation | Claim authority |
 | --- | --- | --- |
 | [Forge 10.13.4.1614](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.7.10.html) | Put `GriefPrevention3D-Forge-1.7.10-<version>.jar` in `mods/` | Shared file store in `config/GriefPrevention3D/`, [legacy commands](../LEGACY-PLATFORMS.md#commands-and-data) |

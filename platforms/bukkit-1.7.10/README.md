@@ -224,6 +224,8 @@ python3 -B hybrid_logins.py /path/to/java /path/to/server.jar /path/to/libraries
 python3 -B hybrid_logins.py /path/to/java /path/to/server.jar /path/to/libraries /path/to/eula.txt --parallel
 ```
 
+A [separate FML experiment](../forge-1.7.10-compat/README.md) reproduces the overlapping completion failure on native Forge as well. The runner now accepts `--sync-registry` to align the registry acknowledgements, `--interrupt` to drop one player and reconnect, and `--compat` to test the isolated workaround. The clean control still fails with synchronized acknowledgements.
+
 The clients implement a minimal FML handshake with an empty mod list. These results do not establish how full Forge clients or real modpacks behave. Interrupted logins, proxies, online authentication and other coremods still need testing.
 
 The [companion](../forge-1.7.10/README.md) shares the native Forge tile hooks and uses Bukkit for the actual claim lookup. Never install the native Forge protection mod at the same time. The companion remains experimental. More machines, inventory wrappers and modpacks need individual tests.
