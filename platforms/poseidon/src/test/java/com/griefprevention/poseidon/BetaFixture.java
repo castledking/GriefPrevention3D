@@ -62,7 +62,9 @@ public final class BetaFixture extends JavaPlugin implements Listener
     private PermissionAttachment trustDeny, staffDeny, staffGrant;
     private boolean blockMenus;
     private StorageMinecart cart;
-    private boolean uphill, uphillTrusted, cancelTeleport;
+    private enum Route { STRAIGHT, UPHILL, DOWNHILL, NORTH, SOUTH }
+    private Route route;
+    private boolean railTrusted, midpoint, cancelTeleport;
     private boolean closedBeforeTeleport;
     private Location returnFromNether;
     private int targetX;
@@ -90,29 +92,8 @@ public final class BetaFixture extends JavaPlugin implements Listener
             }
             if (cancelTeleport) teleport.setCancelled(true);
         }, Event.Priority.High, this);
-        getServer().getPluginManager().registerEvent(Event.Type.VEHICLE_MOVE, this, (listener, raw) -> {
-            VehicleMoveEvent move = (VehicleMoveEvent) raw;
-            if (move.getVehicle() != cart || move.getFrom().getBlockX() == move.getTo().getBlockX()) return;
-            if (uphill)
-            {
-                // Let the host carry the cart across the border and up to the landing.
-                if (move.getTo().getBlockX() == 103)
-                {
-                    EntityPlayer viewer = ((CraftPlayer) getServer().getPlayer("GuestTest")).getHandle();
-                    if ((viewer.activeContainer != viewer.defaultContainer) != uphillTrusted)
-                        throw new AssertionError("Wrong menu state on the first claimed rail");
-                    return;
-                }
-                Block rail = cart.getWorld().getBlockAt(104, 100, 102);
-                Block slope = cart.getWorld().getBlockAt(103, 100, 102);
-                if (rail.getTypeId() != 27 || rail.getData() != 9 || slope.getTypeId() != 27 || slope.getData() != 11
-                        || move.getFrom().getBlockX() != 103 || move.getTo().getBlockX() != 102 || move.getTo().getBlockY() != 101)
-                    throw new AssertionError("Unexpected powered ascent to " + move.getTo());
-            }
-            cart.setVelocity(new Vector());
-            getServer().getPlayer("LandOwner").sendMessage("cart crossed " + move.getFrom().getBlockX()
-                    + " to " + move.getTo().getBlockX());
-        }, Event.Priority.Monitor, this);
+        getServer().getPluginManager().registerEvent(Event.Type.VEHICLE_MOVE, this,
+                (listener, raw) -> cartMoved((VehicleMoveEvent) raw), Event.Priority.Monitor, this);
         // Monitor the real hits so a miss, spawn immunity or a disabled game mechanic cannot pass.
         getServer().getPluginManager().registerEvent(Event.Type.ENTITY_DAMAGE, this, (listener, raw) -> {
             if (!(raw instanceof EntityDamageByEntityEvent)) return;
@@ -177,6 +158,126 @@ public final class BetaFixture extends JavaPlugin implements Listener
     {
         if (restoreFireOdds != null) restoreFireOdds.run();
         getServer().getLogger().info("[GP3DTestFixture] Online at shutdown: " + getServer().getOnlinePlayers().length);
+    }
+
+    private boolean junction()
+    {
+        return route == Route.NORTH || route == Route.SOUTH;
+    }
+
+    private void prepareCart(Player player)
+    {
+        World world = player.getWorld();
+        player.getInventory().clear();
+        midpoint = false;
+        if (junction())
+        {
+            // Enter a T from the west in wilderness. A torch at the east side switches
+            // the exit between the claimed north rail and the unclaimed south rail.
+            player.teleport(new Location(world, 102.5, 100, 102.5));
+            world.getBlockAt(102, 100, 104).setTypeIdAndData(66, (byte) 1, false);
+            for (int z = 103; z <= 105; z++)
+                world.getBlockAt(103, 100, z).setTypeIdAndData(66, (byte) 0, false);
+            cart = world.spawn(new Location(world, 102.5, 100, 104.5), StorageMinecart.class);
+        }
+        else
+        {
+            player.teleport(new Location(world, 104.5, 100, 100.5));
+            for (int x = 101; x <= 105; x++)
+                world.getBlockAt(x, 100, 102).setTypeIdAndData(66, (byte) 1, false);
+            if (route == Route.DOWNHILL)
+            {
+                world.getBlockAt(104, 100, 102).setTypeIdAndData(1, (byte) 0, false);
+                world.getBlockAt(104, 101, 102).setTypeIdAndData(66, (byte) 1, false);
+            }
+            int y = route == Route.DOWNHILL ? 101 : 100;
+            cart = world.spawn(new Location(world, 104.5, y, 102.5), StorageMinecart.class);
+        }
+        cart.getInventory().setItem(0, new ItemStack(264, 3));
+        cart.getInventory().setItem(1, new ItemStack(264, 5));
+        cart.getInventory().setItem(2, new ItemStack(264, 7));
+        player.sendMessage("cart=" + cart.getEntityId());
+    }
+
+    private void launch(World world)
+    {
+        if (junction())
+        {
+            Block torch = world.getBlockAt(104, 100, 104);
+            torch.setTypeIdAndData(76, (byte) 5, true);
+            if (route == Route.SOUTH) torch.setTypeId(0);
+            cart.setVelocity(new Vector(0.30, 0, 0));
+            return;
+        }
+        // A powered rail against stone starts the cart from rest on either slope.
+        int y = route == Route.DOWNHILL ? 101 : 100;
+        if (route == Route.UPHILL)
+            for (int x = 101; x <= 102; x++)
+            {
+                world.getBlockAt(x, 100, 102).setTypeIdAndData(1, (byte) 0, false);
+                world.getBlockAt(x, 101, 102).setTypeIdAndData(66, (byte) 1, false);
+            }
+        else world.getBlockAt(104, 100, 103).setTypeIdAndData(1, (byte) 0, false);
+        world.getBlockAt(105, y, 102).setTypeIdAndData(1, (byte) 0, false);
+        world.getBlockAt(103, 100, 102).setTypeIdAndData(27, (byte) (route == Route.UPHILL ? 3 : 2), false);
+        world.getBlockAt(104, y, 102).setTypeIdAndData(27, (byte) 1, false);
+        world.getBlockAt(104, y, 103).setTypeIdAndData(76, (byte) 5, true);
+    }
+
+    private void checkMenu(boolean open)
+    {
+        EntityPlayer viewer = ((CraftPlayer) getServer().getPlayer("GuestTest")).getHandle();
+        IInventory contents = (IInventory) ((CraftEntity) cart).getHandle();
+        if ((viewer.activeContainer != viewer.defaultContainer) != open
+                || open && viewer.activeContainer.b(0).inventory != contents)
+            throw new AssertionError("Unexpected cart menu on " + route + " at " + cart.getLocation());
+        if (diamonds(contents) != 12 || diamonds(viewer.inventory) != (open ? 0 : 3)
+                || diamonds(viewer.inventory.j()) != (open ? 3 : 0))
+            throw new AssertionError("Unexpected diamonds on " + route + " at " + cart.getLocation());
+    }
+
+    private void cartMoved(VehicleMoveEvent move)
+    {
+        if (move.getVehicle() != cart) return;
+        Location from = move.getFrom(), to = move.getTo();
+        if (from.getBlockX() == to.getBlockX() && from.getBlockZ() == to.getBlockZ()) return;
+        if (junction())
+        {
+            if (to.getBlockX() == 103 && to.getBlockZ() == 104)
+            {
+                checkMenu(true);
+                midpoint = true;
+                return;
+            }
+            Block track = cart.getWorld().getBlockAt(103, 100, 104);
+            boolean north = route == Route.NORTH;
+            if (!midpoint || track.getTypeId() != 66 || track.getData() != (north ? 8 : 7)
+                    || to.getBlockX() != 103 || to.getBlockZ() != (north ? 103 : 105))
+                throw new AssertionError("Unexpected " + route + " exit " + to + " rail=" + track.getData());
+            checkMenu(!north || railTrusted);
+        }
+        else if (route != Route.STRAIGHT)
+        {
+            if (to.getBlockX() == 103)
+            {
+                checkMenu(railTrusted);
+                midpoint = true;
+                return;
+            }
+            boolean uphill = route == Route.UPHILL;
+            Block rail = cart.getWorld().getBlockAt(104, uphill ? 100 : 101, 102);
+            Block slope = cart.getWorld().getBlockAt(103, 100, 102);
+            if (!midpoint || rail.getTypeId() != 27 || rail.getData() != 9
+                    || slope.getTypeId() != 27 || slope.getData() != (uphill ? 11 : 10)
+                    || from.getBlockX() != 103 || to.getBlockX() != 102 || to.getBlockY() != (uphill ? 101 : 100))
+                throw new AssertionError("Unexpected " + route + " landing " + to + " rail=" + rail.getData()
+                        + " slope=" + slope.getData());
+            checkMenu(railTrusted);
+        }
+        cart.setVelocity(new Vector());
+        int start = junction() ? from.getBlockZ() : from.getBlockX();
+        int end = junction() ? to.getBlockZ() : to.getBlockX();
+        getServer().getPlayer("LandOwner").sendMessage("cart crossed " + start + " to " + end);
     }
 
     private static IInventory inventory(World world, int x, int z)
@@ -397,43 +498,33 @@ public final class BetaFixture extends JavaPlugin implements Listener
                 player.sendMessage("block=" + world.getBlockTypeIdAt(100, 100, 102));
                 return true;
             case "cart":
-                player.getInventory().clear();
-                player.teleport(new Location(world, 104.5, 100, 100.5));
-                for (int x = 101; x <= 105; x++)
-                    world.getBlockAt(x, 100, 102).setTypeIdAndData(66, (byte) 1, false);
-                cart = world.spawn(new Location(world, 104.5, 100, 102.5), StorageMinecart.class);
-                cart.getInventory().setItem(0, new ItemStack(264, 3));
-                cart.getInventory().setItem(1, new ItemStack(264, 5));
-                cart.getInventory().setItem(2, new ItemStack(264, 7));
-                player.sendMessage("cart=" + cart.getEntityId());
+                route = args.length == 1 ? Route.STRAIGHT : Route.valueOf(args[1].toUpperCase(java.util.Locale.ROOT));
+                prepareCart(player);
                 return true;
             case "roll":
                 cart.setVelocity(new Vector("west".equals(args[1]) ? -0.35 : 0.35, 0, 0));
                 return true;
-            case "uphill":
-                // A powered rail against stone starts the cart from rest without setVelocity().
-                uphill = true;
-                uphillTrusted = Boolean.parseBoolean(args[1]);
-                for (int x = 101; x <= 102; x++)
-                {
-                    world.getBlockAt(x, 100, 102).setTypeIdAndData(1, (byte) 0, false);
-                    world.getBlockAt(x, 101, 102).setTypeIdAndData(66, (byte) 1, false);
-                }
-                world.getBlockAt(105, 100, 102).setTypeIdAndData(1, (byte) 0, false);
-                world.getBlockAt(103, 100, 102).setTypeIdAndData(27, (byte) 3, false);
-                world.getBlockAt(104, 100, 102).setTypeIdAndData(27, (byte) 1, false);
-                world.getBlockAt(104, 100, 103).setTypeIdAndData(76, (byte) 5, true);
+            case "launch":
+                if (!route.name().equalsIgnoreCase(args[1])) throw new AssertionError("Wrong cart route");
+                railTrusted = Boolean.parseBoolean(args[2]);
+                launch(world);
                 return true;
             case "clearcart":
                 cart.getInventory().clear();
                 cart.remove();
                 cart = null;
-                if (uphill)
+                if (junction())
                 {
+                    world.getBlockAt(104, 100, 104).setTypeId(0);
+                    world.getBlockAt(102, 100, 104).setTypeId(0);
+                    for (int z = 103; z <= 105; z++) world.getBlockAt(103, 100, z).setTypeId(0);
+                }
+                else
+                {
+                    world.getBlockAt(104, 101, 103).setTypeId(0);
                     world.getBlockAt(104, 100, 103).setTypeId(0);
-                    for (int x = 101; x <= 102; x++) world.getBlockAt(x, 101, 102).setTypeId(0);
-                    for (int x = 101; x <= 105; x++) world.getBlockAt(x, 100, 102).setTypeId(0);
-                    uphill = false;
+                    for (int x = 101; x <= 105; x++)
+                        for (int y = 101; y >= 100; y--) world.getBlockAt(x, y, 102).setTypeId(0);
                 }
                 break;
             case "emptyblock":
@@ -486,8 +577,12 @@ public final class BetaFixture extends JavaPlugin implements Listener
                 if ("cartstate".equals(args[0]))
                 {
                     IInventory contents = (IInventory) ((CraftEntity) cart).getHandle();
+                    Location at = cart.getLocation();
+                    // Keep the reply short enough for hosts that wrap Beta chat.
+                    String position = route == Route.STRAIGHT ? " x=" + at.getBlockX()
+                            : " at=" + at.getBlockX() + "," + at.getBlockY() + "," + at.getBlockZ() + " drop=" + droppedDiamonds(world);
                     player.sendMessage("diamonds=" + diamonds(contents) + " player=" + diamonds(carried)
-                            + " cursor=" + diamonds(carried.j()) + " x=" + cart.getLocation().getBlockX());
+                            + " cursor=" + diamonds(carried.j()) + position);
                     return true;
                 }
                 String stored = args.length == 2 ? String.valueOf(diamonds(inventory(world, 102, 100)))

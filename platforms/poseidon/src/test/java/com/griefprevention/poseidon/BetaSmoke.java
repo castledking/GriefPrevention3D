@@ -871,7 +871,12 @@ public final class BetaSmoke implements Closeable
 
     private int spawnCart() throws IOException
     {
-        send(new Packet3Chat("/gpfixture cart"));
+        return spawnCart("");
+    }
+
+    private int spawnCart(String route) throws IOException
+    {
+        send(new Packet3Chat("/gpfixture cart" + (route.isEmpty() ? "" : " " + route)));
         Packet3Chat id = (Packet3Chat) waitFor(p -> p instanceof Packet3Chat
                 && ((Packet3Chat) p).message.startsWith("cart="), "storage cart spawned");
         return Integer.parseInt(id.message.substring(5));
@@ -964,29 +969,51 @@ public final class BetaSmoke implements Closeable
         verifyClosed(2, 7, "cartstate", "7 player=8 cursor=0 x=103");
         command("/gpfixture clearcart", "ready=clearcart");
 
-        for (boolean trusted : new boolean[]{false, true})
+        railRoutes(owner);
+    }
+
+    private void railRoutes(BetaSmoke owner) throws IOException
+    {
+        for (String route : new String[]{"uphill", "downhill", "north", "south"})
         {
-            cart = spawnCart();
-            if (trusted) owner.command("/containertrust GuestTest", "§aGranted GuestTest permission to access containers");
-            openCart(cart, true);
-            slot(0, 3, true);
-            owner.command("/gpfixture uphill " + trusted, "cart crossed 103 to 102");
+            railRoute(owner, route, false);
+            if (!"south".equals(route)) railRoute(owner, route, true);
+        }
+    }
+
+    private void railRoute(BetaSmoke owner, String route, boolean trusted) throws IOException
+    {
+        boolean wilderness = "south".equals(route);
+        boolean junction = wilderness || "north".equals(route);
+        int cart = spawnCart(route);
+        if (trusted) owner.command("/containertrust GuestTest", "§aGranted GuestTest permission to access containers");
+        openCart(cart, true);
+        slot(0, 3, true);
+        String crossing = junction ? "104 to " + (wilderness ? 105 : 103) : "103 to 102";
+        String landing = junction ? " at=103,100," + (wilderness ? 105 : 103)
+                : " at=102," + ("uphill".equals(route) ? 101 : 100) + ",102";
+        landing += " drop=0";
+        owner.command("/gpfixture launch " + route + " " + trusted, "cart crossed " + crossing);
+        if (trusted || wilderness)
+        {
+            owner.checkResult("cartstate", "diamonds=", "12 player=0 cursor=3" + landing);
+            slot(27, 0, true);
+            slot(1, 5, true);
+            slot(28, 0, true);
+            owner.checkResult("cartstate", "diamonds=", "7 player=8 cursor=0" + landing);
             if (trusted)
             {
-                owner.checkResult("cartstate", "diamonds=", "12 player=0 cursor=3 x=102");
-                slot(27, 0, true);
-                slot(1, 5, true);
-                slot(28, 0, true);
                 owner.command("/untrust GuestTest", "§aRevoked GuestTest");
-                verifyClosed(2, 7, "cartstate", "7 player=8 cursor=0 x=102");
+                verifyClosed(2, 7, "cartstate", "7 player=8 cursor=0" + landing);
             }
-            else
-            {
-                verifyClosed(1, 5, "cartstate", "12 player=3 cursor=0 x=102");
-                openCart(cart, false);
-            }
-            command("/gpfixture clearcart", "ready=clearcart");
+            else send(new Packet101CloseWindow(windowId));
         }
+        else
+        {
+            verifyClosed(1, 5, "cartstate", "12 player=3 cursor=0" + landing);
+            openCart(cart, false);
+        }
+        command("/gpfixture clearcart", "ready=clearcart");
     }
 
     private void openCart(int cart, boolean allowed) throws IOException
