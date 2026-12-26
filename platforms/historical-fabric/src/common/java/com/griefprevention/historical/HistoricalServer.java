@@ -8,6 +8,7 @@ import com.griefprevention.protection.BlockPoint;
 import net.minecraft.block.DispenserBlock;
 import net.minecraft.block.FireBlock;
 import net.minecraft.block.FlowingLiquidBlock;
+import net.minecraft.block.LiquidSourceBlock;
 import net.minecraft.block.PistonBaseBlock;
 import net.minecraft.block.entity.ChestBlockEntity;
 import net.minecraft.block.entity.DispenserBlockEntity;
@@ -16,6 +17,9 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.global.LightningBoltEntity;
 import net.minecraft.entity.living.player.PlayerEntity;
 import net.minecraft.entity.projectile.ArrowEntity;
+import net.minecraft.entity.projectile.EggEntity;
+import net.minecraft.entity.projectile.FireballEntity;
+import net.minecraft.entity.projectile.SnowballEntity;
 import net.minecraft.inventory.DoubleInventory;
 import net.minecraft.inventory.slot.InventorySlot;
 import net.minecraft.item.BedItem;
@@ -63,7 +67,8 @@ public final class HistoricalServer
         Class<?>[] targets = {PlayerManager.class, ServerPlayerInteractionManager.class,
                 ServerPlayerEntity.class, ServerPlayNetworkHandler.class, PistonBaseBlock.class,
                 FireBlock.class, FlowingLiquidBlock.class, Explosion.class, BucketItem.class, DispenserBlock.class,
-                ArrowEntity.class, LightningBoltEntity.class, World.class, WorldChunk.class, ChestBlockEntity.class,
+                LiquidSourceBlock.class, ArrowEntity.class, EggEntity.class, SnowballEntity.class, FireballEntity.class,
+                LightningBoltEntity.class, World.class, WorldChunk.class, ChestBlockEntity.class,
                 DispenserBlockEntity.class, FurnaceBlockEntity.class, DoubleInventory.class, InventorySlot.class};
         Path folder = Paths.get("config", "GriefPrevention3D");
         authenticated = Game.authenticated(server);
@@ -275,6 +280,18 @@ public final class HistoricalServer
     public static boolean mayInteract(ServerPlayerEntity player, Entity target)
     {
         return target == null || mayHit(player, target);
+    }
+
+    public static boolean hatch(Entity source, World level, Entity chick)
+    {
+        // The block struck by the egg may be across the claim edge from the hatch.
+        return mayBuild(source, level, floor(chick.x), floor(chick.y), floor(chick.z)) && level.addEntity(chick);
+    }
+
+    public static boolean mayBuild(Entity source, World level, int x, int y, int z)
+    {
+        UUID id = source instanceof PlayerEntity ? actor((PlayerEntity) source) : null;
+        return claims.canBuild(id, world(level), x, y, z);
     }
 
     public static boolean mayHit(Entity source, Entity target)

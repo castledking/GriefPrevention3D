@@ -70,10 +70,21 @@ public final class TestWorld
                 check(world.isAir(10, 104, 108), "synthetic owner placement");
                 shootBoat(world, null, 11, false);
                 shootBoat(world, null, 23, true);
+                ImpactProbe impacts = new ImpactProbe();
+                impacts.lava(world, 11, 119, 107, true);
+                impacts.lava(world, 23, 119, 107, false);
+                impacts.projectiles(world, null, 11, false);
+                impacts.projectiles(world, null, 23, true);
+                impacts.hatch(world, null, false);
+                impacts.hatch(world, synthetic, false);
+                impacts.verify();
                 lightning(world, 11, true);
                 lightning(world, 23, false);
                 environment(world, 12, true);
                 environment(world, 24, false);
+                longPush(world, 24, 106, 12, false); // Only the empty destination is claimed.
+                longPush(world, 25, 108, 12, true);
+                longPush(world, 26, 110, 13, false); // The vanilla push limit still applies.
                 TestMachine.install(player);
                 return;
             case "machine":
@@ -97,13 +108,15 @@ public final class TestWorld
                 break;
             case "moveCart":
                 check(cart.x >= 12 && cart.x < 12.5, "cart outside");
-                verifyWindow(player, (Inventory) cart, 63, action);
+                // Keep the three blocks returned when chest trust was revoked.
+                // Vanilla may have put them in any slot, including a partial stack.
+                verifyWindow(player, (Inventory) cart, 63, 3, action);
                 // Cross the boundary without a command that changes the claim.
                 cart.setPosition(11.75, cart.y, cart.z);
                 break;
             case "movedCart":
                 check(cart.x >= 11.5 && cart.x < 12, "cart inside");
-                verifyWindow(player, (Inventory) cart, 0, action);
+                verifyWindow(player, (Inventory) cart, 0, 6, action);
                 ((Inventory) cart).setItem(1, null);
                 cart.remove();
                 cart = null;
@@ -121,12 +134,16 @@ public final class TestWorld
             case "carried":
             case "retained":
                 boolean open = action.equals("carried");
-                verifyWindow(player, (Inventory) world.getBlockEntity(8, 104, 109), open ? 90 : 0, action);
+                verifyWindow(player, (Inventory) world.getBlockEntity(8, 104, 109), open ? 90 : 0, open ? 0 : 3, action);
                 if (!open) put(world, 9, 104, 109, 0, 0);
                 break;
             case "denied":
             case "allowed":
                 boolean allowed = action.equals("allowed");
+                ImpactProbe shots = new ImpactProbe();
+                shots.projectiles(world, player, 11, allowed);
+                shots.hatch(world, player, allowed);
+                shots.verify();
                 shootBoat(world, player, 11, allowed);
                 mine(player, 10, 104, 108, allowed);
                 put(world, 10, 104, 108, 0, 0);
@@ -155,12 +172,20 @@ public final class TestWorld
                 mine(player, 10, 104, 108, false);
                 mine(player, 10, 107, 108, false);
                 mine(player, 10, 108, 108, true);
+                ImpactProbe vertical = new ImpactProbe();
+                vertical.lava(world, 10, 104, 107, true);
+                vertical.lava(world, 10, 108, 107, false);
+                vertical.verify();
                 Blocks.hopper(world);
                 break;
             case "shape":
                 mine(player, 10, 104, 108, false);
                 mine(player, 8, 104, 110, false);
                 mine(player, 10, 104, 110, true);
+                ImpactProbe notch = new ImpactProbe();
+                notch.lava(world, 9, 106, 110, true);
+                notch.lava(world, 10, 106, 110, false);
+                notch.verify();
                 break;
             default:
                 throw new AssertionError(action);
@@ -174,19 +199,21 @@ public final class TestWorld
         inventory.setItem(1, new ItemStack(byId(57), 5));
     }
 
-    private static void verifyWindow(ServerPlayerEntity player, Inventory inventory, int slots, String action)
+    private static void verifyWindow(ServerPlayerEntity player, Inventory inventory, int slots, int expected, String action)
     {
         boolean open = slots != 0;
         ItemStack cursor = player.inventory.getCursorItem();
+        ItemStack block = new ItemStack(byId(57));
         int count = 0;
         for (ItemStack stack : player.inventory.items)
-            if (stack != null && stack.getItem() == new ItemStack(byId(57)).getItem()) count += stack.size;
+            if (stack != null && stack.getItem() == block.getItem()) count += stack.size;
         check(open ? player.menu.slots.size() == slots : player.menu == player.playerMenu, "window " + action);
-        check(open ? cursor != null && cursor.size == 3 : cursor == null, "cursor " + action);
-        check(count == (open ? 0 : 3), "player inventory " + action);
-        check(inventory.getItem(0) == null && inventory.getItem(1) != null && inventory.getItem(1).size == 5,
+        check(open ? cursor != null && cursor.getItem() == block.getItem() && cursor.size == 3 : cursor == null,
+                "cursor " + action);
+        check(count == expected, "player inventory " + action + " expected " + expected + " got " + count);
+        ItemStack stored = inventory.getItem(1);
+        check(inventory.getItem(0) == null && stored != null && stored.getItem() == block.getItem() && stored.size == 5,
                 "stored stack " + action);
-        if (!open) player.inventory.items[player.inventory.selectedSlot] = null;
     }
 
     private static void mine(ServerPlayerEntity player, int x, int y, int z, boolean allowed)
@@ -255,6 +282,21 @@ public final class TestWorld
             put(world, i, 121, 108, 0, 0);
             put(world, i, 120, 108, 0, 0);
         }
+    }
+
+    private static void longPush(World world, int x, int z, int length, boolean moves)
+    {
+        int y = 99;
+        int end = x - length - 1;
+        put(world, end, y, z, 0, 0);
+        for (int i = end + 1; i < x; i++) put(world, i, y, z, 1, 0);
+        put(world, x, y, z, 33, 4);
+        put(world, x + 1, y - 1, z, 1, 0);
+        put(world, x + 1, y, z, 76, 5);
+        byId(33).doEvent(world, x, y, z, 0, 4);
+        check(get(world, end, y, z) == (moves ? 36 : 0), "piston destination at " + end + "," + z);
+        for (int i = end + 1; i < x; i++)
+            check(get(world, i, y, z) == (moves ? 36 : 1), "piston segment at " + i + "," + z);
     }
 
     private static void retract(World world, int x, int z, boolean sticky, boolean blocked)

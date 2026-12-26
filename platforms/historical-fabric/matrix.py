@@ -37,6 +37,17 @@ MATRIX = [
 ]
 
 
+def check_server_log(contents, log):
+    # A throwing shutdown hook or failed Netty write can still leave exit code zero.
+    # Both clients now wait for the server's final disconnect packet.
+    failures = ("Exception stopping the server", "NoClassDefFoundError", "NoSuchFieldError",
+                "NoSuchMethodError", "MixinApplyError", "java.nio.channels.ClosedChannelException",
+                "java.lang.AssertionError")
+    for line in contents.splitlines():
+        if "exception in thread" in line.lower() or any(error in line for error in failures):
+            raise AssertionError(f"Server error: {line.strip()}, see {log}")
+
+
 def check_mod_list(contents, requested, log):
     # Fabric prints a dependency tree. Quilt prints an indexed table. A path
     # or a warning mentioning an ID is insufficient evidence of a loaded mod.
@@ -87,10 +98,33 @@ class ReleaseClient(Client):
     handshake_delay = .1
 
 
-def release_clients(port, restart):
+@contextlib.contextmanager
+def release_session(name, port, log):
+    with contextlib.closing(ReleaseClient(name, port)) as player:
+        yield player
+        # 1.7.10 ticks the play handler after processing incoming commands.
+        # Let its periodic keepalive finish before requesting the fixture kick
+        # so the same tick cannot queue that write behind the disconnect.
+        previous_ping = player.keep_alives
+        player.wait(lambda: player.keep_alives > previous_ping, "keepalive before disconnect")
+        # Netty can deliver the kick before the next server tick removes the
+        # player. Don't overlap the leave broadcast with another disconnect,
+        # a staff rejoin or server shutdown. Staff can log out twice per boot.
+        departed = f"{name} left the game"
+        previous = log.read_text(errors="replace").count(departed)
+        player.chat("/fixture disconnect")
+        player.expect_disconnect("Fixture complete")
+        deadline = time.monotonic() + 5
+        while log.read_text(errors="replace").count(departed) == previous:
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"Server did not record {name} leaving, see {log}")
+            time.sleep(.025)
+
+
+def release_clients(port, restart, log):
     # A "Done" log alone doesn't exercise the server's protocol pipeline.
     check_status(port)
-    with contextlib.closing(ReleaseClient("ClaimOwner", port)) as owner, contextlib.closing(ReleaseClient("GuestTester", port)) as guest:
+    with release_session("ClaimOwner", port, log) as owner, release_session("GuestTester", port, log) as guest:
         def command(player, action, expected):
             time.sleep(.4)  # Respect vanilla chat spam limits while exercising multiple edits.
             before = len(player.chats)
@@ -139,7 +173,7 @@ def release_clients(port, restart):
             player.send(0x0E, window + struct.pack(">hbhbhbhh", slot, 0, slot + 1, 0, 57, count, 0, -1))
 
         def staff_accounts():
-            with contextlib.closing(ReleaseClient("StaffTester", port)) as staff:
+            with release_session("StaffTester", port, log) as staff:
                 fixture(staff, "prepare")
                 command(staff, "/claimslist ClaimOwner", "(5, 105) 49")
                 command(staff, "/adjustbonusclaimblocks ClaimOwner 12", "Bonus claim blocks for ClaimOwner: 12")
@@ -153,7 +187,7 @@ def release_clients(port, restart):
         def staff_access():
             command(owner, "/claim 3", "Created claim #")
             command(owner, "/claim blocks", "Remaining claim blocks: 161")
-            with contextlib.closing(ReleaseClient("StaffTester", port)) as staff:
+            with release_session("StaffTester", port, log) as staff:
                 fixture(staff, "prepare")
                 command(staff, "/deleteclaim", "Deleted claim #")
                 command(staff, "/aclaim create 2", "Created claim #")
@@ -169,7 +203,7 @@ def release_clients(port, restart):
                 chest(False, player=staff)
                 command(staff, "/ignoreclaims", "Ignoring claims enabled")
             # Rejoin with operator permission intact. The previous session's override must be gone.
-            with contextlib.closing(ReleaseClient("StaffTester", port)) as staff:
+            with release_session("StaffTester", port, log) as staff:
                 fixture(staff, "prepare")
                 chest(False, player=staff)
                 command(staff, "/aclaim ignore", "Ignoring claims enabled")
@@ -306,6 +340,8 @@ def check(args, loader, platform, game):
     paths.append(str(server))
     main = ("org.quiltmc" if quilt else "net.fabricmc") + ".loader.impl.launch.knot.KnotServer"
     flags = ["-Dgp3d.integrationTest=true"]
+    if args.delay_release_activation:
+        flags.append("-Dgp3d.delayReleaseActivation=true")
     if args.quilt_copy_networking:
         # Beta interrupts its network reader. Avoid a first interruptible read
         # of OSL's packet handlers from Quilt's virtual filesystem on that thread.
@@ -404,7 +440,7 @@ def check(args, loader, platform, game):
                 subprocess.run([args.java, *client_flags, "-cp", client, "com.griefprevention.fixture.BetaClient", str(port), str(attempt)],
                                cwd=folder, check=True, timeout=40)
             else:
-                release_clients(port, attempt)
+                release_clients(port, attempt, log)
         finally:
             if process.poll() is None:
                 try:
@@ -416,13 +452,13 @@ def check(args, loader, platform, game):
                         process.wait()
             process.stdin.close()
         contents = log.read_text(errors="replace")
-        # Log4j prefixes uncaught exceptions with "Uncaught exception in thread".
-        # A throwing shutdown hook can leave the process exit code at zero.
-        for line in contents.splitlines():
-            if ("exception in thread" in line.lower() or "Exception stopping the server" in line
-                    or any(s in line for s in ("NoClassDefFoundError", "NoSuchFieldError",
-                                               "NoSuchMethodError", "MixinApplyError"))):
-                raise AssertionError(f"Server error: {line.strip()}, see {log}")
+        if args.delay_release_activation:
+            # A status query, owner, guest and staff. Staff also rejoins after restart.
+            delayed = contents.count("[GP3D test] Network tick before channel activation")
+            if delayed < 4 + attempt:
+                raise AssertionError(f"Only {delayed} connections crossed a network tick, see {log}")
+            print(f"Verified {delayed} connections with delayed activation", flush=True)
+        check_server_log(contents, log)
         if process.returncode:
             raise AssertionError(f"Server exited with {process.returncode}, see {log}")
     print(f"PASS {loader} {target} including restart", flush=True)
@@ -437,6 +473,8 @@ if __name__ == "__main__":
                         help="Quilt loader for the dedicated Ornithe Gen2 Beta profile only")
     parser.add_argument("--delay-beta-handshake", action="store_true",
                         help="Wait 100 ms after connecting before the first packet on Ornithe Gen2 Beta")
+    parser.add_argument("--delay-release-activation", action="store_true",
+                        help="Hold each 1.7.10 channel open across a full network tick before activation")
     parser.add_argument("--quilt-copy-networking", action="store_true",
                         help="Use Quilt's local JAR copy for the Beta OSL 0.18.0 networking module")
     parser.add_argument("--eula", type=Path, help="Path to an existing accepted eula.txt for 1.7.10")
@@ -452,6 +490,8 @@ if __name__ == "__main__":
         parser.error("Select --target quilt-Ornithe-b1.7.3 for --quilt-beta-loader")
     if options.delay_beta_handshake and (len(selected) != 1 or selected[0][1:] != ("Ornithe", "b1.7.3")):
         parser.error("Select one Ornithe Gen2 Beta target for --delay-beta-handshake")
+    if options.delay_release_activation and any(game != "1.7.10" for _, _, game in selected):
+        parser.error("Select only 1.7.10 targets for --delay-release-activation")
     if options.quilt_copy_networking and (selected != [("quilt", "Ornithe", "b1.7.3")]
                                           or options.profile != "osl-0.18.0"):
         parser.error("Use --target quilt-Ornithe-b1.7.3 --profile osl-0.18.0 for --quilt-copy-networking")

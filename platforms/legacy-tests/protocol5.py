@@ -92,6 +92,8 @@ class Client:
         self.blocks = []
         self.opened = []
         self.error = None
+        self.disconnect_reason = None
+        self.keep_alives = 0
         self._lock = threading.Lock()
         self._socket = socket.create_connection(("127.0.0.1", port), timeout=timeout)
         self._socket.settimeout(None)
@@ -130,6 +132,7 @@ class Client:
                         play = True
                     elif kind == 0:
                         self.send(0, body)  # KeepAlive
+                        self.keep_alives += 1
                     elif kind == 2:
                         data = io.BytesIO(body)
                         self.chats.append(_text(json.loads(data.read(_read_varint(data)))))
@@ -145,7 +148,9 @@ class Client:
                     elif kind == 0x3f:
                         self._plugin_message(body)
                     elif kind == 0x40:
-                        raise EOFError(f"Disconnected: {body!r}")
+                        data = io.BytesIO(body)
+                        self.disconnect_reason = _text(json.loads(data.read(_read_varint(data))))
+                        raise EOFError(f"Disconnected: {self.disconnect_reason}")
         except Exception as error:
             self.error = error
 
@@ -175,6 +180,11 @@ class Client:
 
     def dig(self, x, y, z, status=0):
         self.send(7, struct.pack(">BiBiB", status, x, y, z, 1))
+
+    def expect_disconnect(self, reason, timeout=5):
+        self._reader.join(timeout)
+        if self.disconnect_reason != reason:
+            raise AssertionError(f"{self.name} expected disconnect {reason!r}, got {self.disconnect_reason!r}") from self.error
 
     def close(self):
         try:

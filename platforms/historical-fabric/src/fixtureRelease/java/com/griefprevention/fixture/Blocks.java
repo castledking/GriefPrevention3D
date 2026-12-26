@@ -8,8 +8,10 @@ import net.minecraft.block.entity.DropperBlockEntity;
 import net.minecraft.block.entity.HopperBlockEntity;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.global.LightningBoltEntity;
+import net.minecraft.entity.living.mob.passive.animal.ChickenEntity;
 import net.minecraft.entity.living.mob.passive.animal.PigEntity;
 import net.minecraft.entity.projectile.ArrowEntity;
+import net.minecraft.entity.projectile.SmallFireballEntity;
 import net.minecraft.entity.vehicle.BoatEntity;
 import net.minecraft.entity.vehicle.ChestMinecartEntity;
 import net.minecraft.entity.vehicle.HopperMinecartEntity;
@@ -209,6 +211,29 @@ final class Blocks
     static void checkFire(BoatEntity boat, boolean expected)
     {
         if (boat.isOnFire() != expected) throw new AssertionError("Arrow ignition");
+    }
+
+    static final Class<?> CHICKEN = ChickenEntity.class;
+    static final int MIN_LAVA_STEPS = 0;
+
+    static void smallFireball(ImpactProbe test, World world, ServerPlayerEntity shooter, int x, boolean allowed)
+    {
+        SmallFireballEntity shot = new SmallFireballEntity(world);
+        shot.shooter = shooter;
+        test.painting(world, shot, x, 119, allowed, "small fireball");
+        put(world, x - 1, 115, 111, 1, 0);
+        put(world, x, 114, 111, 87, 0);
+        put(world, x, 115, 111, 0, 0);
+        SmallFireballEntity spark = new SmallFireballEntity(world);
+        spark.shooter = shooter;
+        spark.setPosition(x + 1.5, 115.5, 111.5);
+        spark.velocityX = -2.25;
+        spark.tick();
+        int result = get(world, x, 115, 111);
+        test.expect(spark.removed && result == (allowed ? 51 : 0), "small fireball ignition x=" + x + " block=" + result);
+        put(world, x, 115, 111, 0, 0);
+        put(world, x - 1, 115, 111, 0, 0);
+        put(world, x, 114, 111, 0, 0);
     }
 
     static PigEntity pig(World world) { return new PigEntity(world); }

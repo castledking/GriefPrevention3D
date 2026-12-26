@@ -13,6 +13,7 @@ import net.minecraft.block.entity.HopperBlockEntity;
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.ItemEntity;
+import net.minecraft.entity.projectile.SmallFireballEntity;
 import net.minecraft.entity.vehicle.HopperMinecartEntity;
 import net.minecraft.entity.vehicle.InventoryMinecartEntity;
 import net.minecraft.inventory.DoubleInventory;
@@ -41,7 +42,7 @@ public final class Game
 
     static final int MAX_Y = 255;
     static final Class<?>[] TARGETS = {ServerWorld.class, BlockUpdateS2CPacket.class, HopperBlockEntity.class, DropperBlock.class,
-            BrewingStandBlockEntity.class, HopperMinecartEntity.class, InventoryMinecartEntity.class};
+            BrewingStandBlockEntity.class, HopperMinecartEntity.class, InventoryMinecartEntity.class, SmallFireballEntity.class};
 
     public static boolean inventory(Inventory target)
     {

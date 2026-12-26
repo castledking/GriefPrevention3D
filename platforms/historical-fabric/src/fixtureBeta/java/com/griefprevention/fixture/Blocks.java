@@ -3,6 +3,7 @@ package com.griefprevention.fixture;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.global.LightningBoltEntity;
+import net.minecraft.entity.mob.animal.ChickenEntity;
 import net.minecraft.entity.mob.animal.PigEntity;
 import net.minecraft.entity.projectile.ArrowEntity;
 import net.minecraft.entity.vehicle.BoatEntity;
@@ -64,6 +65,14 @@ final class Blocks
     static void checkFire(BoatEntity boat, boolean expected)
     {
         /* Beta arrows cannot ignite entities. */
+    }
+
+    static final Class<?> CHICKEN = ChickenEntity.class;
+    static final int MIN_LAVA_STEPS = 1;
+
+    static void smallFireball(ImpactProbe test, World world, ServerPlayerEntity shooter, int x, boolean allowed)
+    {
+        // Beta has no blaze fireballs.
     }
 
     static PigEntity pig(World world) { return new PigEntity(world); }

@@ -7,7 +7,8 @@
     "ServerMixin", "PlayersMixin", "CommandMixin", "WindowMixin", "MiningMixin", "UseMixin",
     "InventorySlotAccessor", "DoubleInventoryAccessor",
     "MachineMixin", "ScheduledTickMixin", "ChunkMachineMixin", "WorldWriteMixin", "ChunkWriteMixin", "InventoryMixin",
-    "EntityMixin", "DamageMixin", "ArrowMixin", "PistonPowerMixin", "PistonMixin", "FireMixin", "LightningMixin", "LiquidMixin",
+    "EntityMixin", "DamageMixin", "ArrowMixin", "ProjectileMixin", "EggMixin", "LavaMixin",
+    "PistonPowerMixin", "PistonMixin", "FireMixin", "LightningMixin", "LiquidMixin",
     "DispenserMixin", "ExplosionMixin", "BucketMixin"${extraMixin}
   ],
   "injectors": { "defaultRequire": 1 }
