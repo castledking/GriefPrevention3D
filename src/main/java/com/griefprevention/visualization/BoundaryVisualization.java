@@ -4,6 +4,7 @@ import me.ryanhamshire.GriefPrevention.Claim;
 import me.ryanhamshire.GriefPrevention.CustomLogEntryTypes;
 import me.ryanhamshire.GriefPrevention.GriefPrevention;
 import me.ryanhamshire.GriefPrevention.PlayerData;
+import me.ryanhamshire.GriefPrevention.compat.CompatUtil;
 import com.griefprevention.events.BoundaryVisualizationEvent;
 import com.griefprevention.util.IntVector;
 import me.ryanhamshire.GriefPrevention.util.BoundingBox;
@@ -508,6 +509,8 @@ public abstract class BoundaryVisualization
         Bukkit.getPluginManager().callEvent(event);
 
         Player player = event.getPlayer();
+        IntVector center = event.getCenter();
+        if (!CompatUtil.ownsChunk(player.getWorld(), center.x() >> 4, center.z() >> 4)) return;
         PlayerData playerData = GriefPrevention.instance.dataStore.getPlayerData(player.getUniqueId());
         BoundaryVisualization currentVisualization = playerData.getVisibleBoundaries();
 
@@ -578,6 +581,11 @@ public abstract class BoundaryVisualization
         @Override
         public void run()
         {
+            // The entity scheduler follows a teleport. The previous region may still be
+            // loaded by another viewer, but its terrain is no longer ours to read.
+            IntVector center = visualization.visualizeFrom;
+            if (!visualization.canVisualize(event.getPlayer())
+                    || !CompatUtil.ownsChunk(visualization.world, center.x() >> 4, center.z() >> 4)) return;
             try
             {
                 visualization.apply(event.getPlayer(), playerData);

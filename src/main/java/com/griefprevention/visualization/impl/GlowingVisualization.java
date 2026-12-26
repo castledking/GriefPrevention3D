@@ -253,7 +253,7 @@ public class GlowingVisualization extends FakeBlockVisualization {
             // Create displays for each location
             for (Map.Entry<IntVector, BlockData> entry : locationsToDisplay.entrySet()) {
                 IntVector pos = entry.getKey();
-                if (pos != null && world.isChunkLoaded(pos.x() >> 4, pos.z() >> 4)) {
+                if (pos != null && canReadMarker(pos)) {
                     createBlockDisplay(player, pos, entry.getValue(), t);
                 }
             }

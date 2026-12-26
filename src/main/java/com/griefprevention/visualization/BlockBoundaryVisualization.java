@@ -5,6 +5,7 @@ import com.griefprevention.geometry.OrthogonalPolygon;
 import com.griefprevention.util.IntVector;
 import me.ryanhamshire.GriefPrevention.Claim;
 import me.ryanhamshire.GriefPrevention.PlayerData;
+import me.ryanhamshire.GriefPrevention.compat.CompatUtil;
 import me.ryanhamshire.GriefPrevention.util.BoundingBox;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -187,7 +188,13 @@ public abstract class BlockBoundaryVisualization extends BoundaryVisualization
 
     protected boolean isAccessible(@NotNull BoundingBox displayZone, @NotNull IntVector coordinate)
     {
-        return displayZone.contains2d(coordinate) && coordinate.isChunkLoaded(world);
+        return displayZone.contains2d(coordinate) && canReadMarker(coordinate);
+    }
+
+    protected boolean canReadMarker(@NotNull IntVector coordinate)
+    {
+        return coordinate.isChunkLoaded(world)
+                && CompatUtil.ownsChunk(world, coordinate.x() >> 4, coordinate.z() >> 4);
     }
 
     /**

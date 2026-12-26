@@ -37,6 +37,8 @@ The second run compiles a read-only test plugin against the control server's lib
 
 The two players take turns moving 8,192 blocks along both horizontal axes and opening an unclaimed chest. The owner grants container trust, grants build trust and revokes trust while the guest is away. The guest attempts the claimed chest and armor stand while the owner is away. Both players disconnect in separate regions, rejoin there after a restart and meet again to check the persisted equipment and permissions.
 
+A repeat exposed a delayed visualization reading an old region after the owner teleported while the guest kept the original chunk loaded. GP3D now rechecks the viewer's world and ownership of the original center on the scheduled tick. It checks the chunk of each marker independently. [Regression tests](../../../src/test/java/com/griefprevention/visualization/RegionVisualizationTest.java) simulate lost ownership between ticks and a loaded neighboring chunk outside the region. Both sequential region runs passed after the fix.
+
 ## Concurrent Folia claims
 
 The third run uses the probe to hold paired commands or trust events for up to one second on a disposable server. The gate checks that two different threads each own just their local player. Never install the probe on a public server. The clients create separate claims, grant and revoke each other's container access and abandon both claims. For each trust operation the probe requires two distinct claim IDs.
@@ -45,4 +47,4 @@ Next, both players request radius 1,024 at positions 2,048 blocks apart on each 
 
 Exactly one request must succeed and one must report an overlap. Both players then test a chest on the shared column. Only the winner may open it. The runner restarts with one claim, checks the same owner and denial, then verifies access after abandonment.
 
-On 2026-12-25 the GP3D-only control, sequential region test and concurrent test passed on Folia 1.21.11 build 14 and Java 21 with Universal 19.3.9 (SHA-256 `5a9a1ce0b87b2567d0bf265123690e238d9cf6aea95f8fcd8e955eb3d7743033`). The sequential test confirmed nine separate-region and nine shared-region samples. The control suite also passed on Spigot 1.8.8, Paper 1.21.11 build 133 and Purpur 1.21.11 build 2568. Simultaneous mutations of an existing shared claim and high player counts remain untested.
+On 2026-12-25 the GP3D-only control, sequential region test and concurrent test passed on Folia 1.21.11 build 14 and Java 21 with Universal 19.3.9 (SHA-256 `c3c5df5cb2a805cad92b8330f1ed529c8d20b45610441fc167edf04f99850da2`). The sequential test confirmed nine separate-region and nine shared-region samples. The control suite also passed on Spigot 1.8.8, Paper 1.21.11 build 133 and Purpur 1.21.11 build 2568. Simultaneous mutations of an existing shared claim and high player counts remain untested.

@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import me.ryanhamshire.GriefPrevention.Claim;
 import me.ryanhamshire.GriefPrevention.GriefPrevention;
+import me.ryanhamshire.GriefPrevention.compat.CompatUtil;
 import me.ryanhamshire.GriefPrevention.util.BoundingBox;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -135,7 +136,7 @@ public class FakeBlockVisualization extends BlockBoundaryVisualization {
         if (targetY <= GriefPrevention.getWorldMinY(world)) {
             targetY = player.getEyeLocation().getBlockY();
         }
-        if (world.getEnvironment() != World.Environment.NETHER) {
+        if (world.getEnvironment() != World.Environment.NETHER && CompatUtil.ownsChunk(world, x >> 4, z >> 4)) {
             try {
                 int highest = world.getHighestBlockYAt(x, z);
                 if (highest > GriefPrevention.getWorldMinY(world)) {
@@ -364,15 +365,8 @@ public class FakeBlockVisualization extends BlockBoundaryVisualization {
         @NotNull IntVector coordinate,
         @NotNull Consumer<@NotNull IntVector> addElement
     ) {
-        // Check if coordinate is within display zone
-        if (
-            coordinate.x() >= displayZone.getMinX() &&
-            coordinate.x() <= displayZone.getMaxX() &&
-            coordinate.y() >= displayZone.getMinY() &&
-            coordinate.y() <= displayZone.getMaxY() &&
-            coordinate.z() >= displayZone.getMinZ() &&
-            coordinate.z() <= displayZone.getMaxZ()
-        ) {
+        if (coordinate.y() >= displayZone.getMinY() && coordinate.y() <= displayZone.getMaxY()
+                && isAccessible(displayZone, coordinate)) {
             addElement.accept(coordinate);
         }
     }
