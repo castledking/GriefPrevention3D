@@ -3,38 +3,55 @@ package com.griefprevention.poseidon;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.block.Dispenser;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.craftbukkit.CraftWorld;
+import org.bukkit.craftbukkit.entity.CraftEntity;
 import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Boat;
+import org.bukkit.entity.Egg;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockFromToEvent;
 import org.bukkit.event.block.BlockIgniteEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
+import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.ExplosionPrimeEvent;
+import org.bukkit.event.entity.ProjectileHitEvent;
+import org.bukkit.event.player.PlayerEggThrowEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.vehicle.VehicleDamageEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.lang.reflect.Field;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 
 /** Test-only plugin. Never included in the distributable. */
 public final class BetaFixture extends JavaPlugin implements Listener
 {
     private Boat boat;
     private int targetX;
-    private Boolean boatCancelled, meleeCancelled, arrowCancelled;
+    private Boolean boatCancelled, meleeCancelled, arrowCancelled, shooterlessCancelled, dispenseCancelled;
+    private Boolean hatched;
+    private int eggSpawns;
+    private int blockedSpawns;
+    private Entity chick;
     private int bedExplosions;
 
     @Override
@@ -49,6 +66,34 @@ public final class BetaFixture extends JavaPlugin implements Listener
             if (event.getDamager() == guest) meleeCancelled = event.isCancelled();
             if (event.getDamager() instanceof Arrow && ((Arrow) event.getDamager()).getShooter() == guest)
                 arrowCancelled = event.isCancelled();
+            if (event.getDamager() instanceof Arrow && ((Arrow) event.getDamager()).getShooter() == null)
+                shooterlessCancelled = event.isCancelled();
+        }, Event.Priority.Monitor, this);
+        getServer().getPluginManager().registerEvent(Event.Type.BLOCK_DISPENSE, this, (listener, raw) ->
+                dispenseCancelled = ((BlockDispenseEvent) raw).isCancelled(), Event.Priority.Monitor, this);
+        // Force the hatch roll to succeed. The real projectile and spawn events still run normally.
+        getServer().getPluginManager().registerEvent(Event.Type.PLAYER_EGG_THROW, this, (listener, raw) -> {
+            PlayerEggThrowEvent event = (PlayerEggThrowEvent) raw;
+            event.setHatching(true);
+            event.setNumHatches((byte) 1);
+        }, Event.Priority.Lowest, this);
+        getServer().getPluginManager().registerEvent(Event.Type.PLAYER_EGG_THROW, this, (listener, raw) ->
+                hatched = ((PlayerEggThrowEvent) raw).isHatching(), Event.Priority.Monitor, this);
+        // A dispenser bypasses PlayerEggThrowEvent. Seed only the egg's hatch roll at impact.
+        getServer().getPluginManager().registerEvent(Event.Type.PROJECTILE_HIT, this, (listener, raw) -> {
+            Entity hit = ((ProjectileHitEvent) raw).getEntity();
+            if (hit instanceof Egg && ((Egg) hit).getShooter() == null)
+            {
+                getServer().getLogger().info("[GP3DTestFixture] Dispenser egg hit at " + hit.getLocation());
+                seedHatch((CraftEntity) hit);
+            }
+        }, Event.Priority.Lowest, this);
+        getServer().getPluginManager().registerEvent(Event.Type.CREATURE_SPAWN, this, (listener, raw) -> {
+            CreatureSpawnEvent event = (CreatureSpawnEvent) raw;
+            if (event.getSpawnReason() != CreatureSpawnEvent.SpawnReason.EGG) return;
+            chick = event.getEntity();
+            if (event.isCancelled()) blockedSpawns++;
+            else eggSpawns++;
         }, Event.Priority.Monitor, this);
         getServer().getPluginManager().registerEvent(Event.Type.VEHICLE_DAMAGE, this, (listener, raw) -> {
             VehicleDamageEvent event = (VehicleDamageEvent) raw;
@@ -71,11 +116,21 @@ public final class BetaFixture extends JavaPlugin implements Listener
         }, Event.Priority.Monitor, this);
     }
 
-    @Override public void onDisable() {}
+    @Override
+    public void onDisable()
+    {
+        getServer().getLogger().info("[GP3DTestFixture] Online at shutdown: " + getServer().getOnlinePlayers().length);
+    }
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args)
     {
+        if (!(sender instanceof Player))
+        {
+            if (args.length != 1 || !"disconnect".equals(args[0])) return false;
+            for (Player online : getServer().getOnlinePlayers()) online.kickPlayer("Fixture complete");
+            return true;
+        }
         Player player = (Player) sender;
         World world = player.getWorld();
         switch (args[0])
@@ -128,6 +183,25 @@ public final class BetaFixture extends JavaPlugin implements Listener
                     player.sendMessage("ready=arrow");
                 }, 8);
                 return true;
+            case "dispense":
+                testDispensers(player, world);
+                return true;
+            case "items":
+                prepareItems(player, world, Integer.parseInt(args[1]));
+                break;
+            case "egg":
+                reportEgg(player);
+                return true;
+            case "dispenseegg":
+                dispenseEgg(player, Integer.parseInt(args[1]));
+                return true;
+            case "bucket":
+                int type = world.getBlockTypeIdAt(targetX, 120, 100);
+                player.sendMessage("bucket=" + player.getItemInHand().getTypeId() + " block=" + (type == 8 ? 9 : type));
+                return true;
+            case "water":
+                world.getBlockAt(targetX, 120, 100).setTypeIdAndData(9, (byte) 0, false);
+                break;
             case "return":
                 if (boat != null) boat.remove();
                 player.teleport(new Location(world, 100.5, 100, 100.5));
@@ -143,18 +217,110 @@ public final class BetaFixture extends JavaPlugin implements Listener
         return true;
     }
 
+    private static void seedHatch(CraftEntity egg)
+    {
+        try
+        {
+            Field random = net.minecraft.server.Entity.class.getDeclaredField("random");
+            random.setAccessible(true);
+            // Poseidon V2 shares a generator across entities. Replace only this egg's reference.
+            random.set(egg.getHandle(), new Random(4096L)); // nextInt(8) == 0, nextInt(32) != 0
+        }
+        catch (ReflectiveOperationException ex)
+        {
+            throw new AssertionError("Cannot seed the host's dispenser egg", ex);
+        }
+    }
+
+    private void resetEgg()
+    {
+        eggSpawns = blockedSpawns = 0;
+        chick = null;
+        hatched = null;
+    }
+
+    private void reportEgg(Player player)
+    {
+        getServer().getScheduler().scheduleSyncDelayedTask(this, () -> {
+            boolean present = chick != null && player.getWorld().getEntities().contains(chick);
+            player.sendMessage("hatch=" + hatched + " spawns=" + eggSpawns + " denied=" + blockedSpawns
+                    + " present=" + present);
+        }, 10);
+    }
+
+    private void dispenseEgg(Player player, int x)
+    {
+        resetEgg();
+        World world = player.getWorld();
+        // The server pauses projectile physics if any chunk within 32 blocks isn't loaded.
+        for (int cx = (x - 34) >> 4; cx <= (x + 34) >> 4; cx++)
+            for (int cz = 4; cz <= 8; cz++) world.getChunkAt(cx, cz);
+        for (int y = 119; y <= 122; y++)
+            for (int z = 100; z <= 104; z++) world.getBlockAt(x - 2, y, z).setTypeId(1);
+        Dispenser source = loadDispenser(world, x + 2, 120, 102, 344);
+        source.dispense();
+        if (source.getInventory().contains(344)) throw new AssertionError("egg blocked at source");
+        reportEgg(player);
+    }
+
+    private void prepareItems(Player player, World world, int x)
+    {
+        resetEgg();
+        targetX = x;
+        for (int i = x - 3; i <= x + 3; i++)
+        {
+            world.getBlockAt(i, 118, 100).setTypeId(1);
+            for (int y = 119; y <= 122; y++) world.getBlockAt(i, y, 100).setTypeId(i == x - 1 ? 1 : 0);
+        }
+        // The egg hatches at its last pre-impact position, roughly 1.5 blocks per tick.
+        // Start slightly off center so that position doesn't straddle an integer boundary.
+        player.teleport(new Location(world, x + 2.2, 119, 100.5, 90, 0));
+    }
+
+    private static Dispenser loadDispenser(World world, int x, int y, int z, int item)
+    {
+        Block block = world.getBlockAt(x, y, z);
+        block.setTypeId(23);
+        // The host's placement routine picks its own facing based on neighboring blocks.
+        block.setData((byte) 4, false);
+        Dispenser dispenser = (Dispenser) block.getState();
+        dispenser.getInventory().setItem(0, new ItemStack(item, 1));
+        return dispenser;
+    }
+
+    private void testDispensers(Player guest, World world)
+    {
+        resetPlayers(guest);
+        guest.teleport(new Location(world, targetX + 3.5, 110, 99.5));
+        dispenseCancelled = null;
+        Dispenser edge = loadDispenser(world, targetX + 1, 110, 99, 262);
+        edge.dispense();
+        boolean denied = targetX == 104;
+        if (dispenseCancelled == null || dispenseCancelled != denied || edge.getInventory().contains(262) != denied)
+            throw new AssertionError("dispenser cancelled=" + dispenseCancelled + " at " + targetX);
+
+        // The second dispenser fires from two blocks back. Its muzzle is in wilderness.
+        shooterlessCancelled = null;
+        Dispenser ranged = loadDispenser(world, targetX + 2, 110, 102, 262);
+        ranged.dispense();
+        if (ranged.getInventory().contains(262)) throw new AssertionError("ranged shot blocked at source");
+        getServer().getScheduler().scheduleSyncDelayedTask(this, () -> {
+            checkDamage(shooterlessCancelled, "dispenser");
+            guest.sendMessage("ready=dispense");
+        }, 8);
+    }
+
     // Compare a cross-boundary action with an otherwise identical action in wilderness.
     private void runPhysics(Player player, World world)
     {
-        // Startup world generation can delay scheduled water ticks. Wait for both real attempts
-        // before checking the resulting blocks, including the unprotected positive control.
-        java.util.Set<Integer> pending = new java.util.HashSet<>(Arrays.asList(105, 111));
+        // Startup world generation can delay liquid ticks. Wait for both sources of each liquid.
+        Set<Location> pending = new HashSet<>();
         getServer().getPluginManager().registerEvent(Event.Type.BLOCK_FROMTO, new org.bukkit.event.Listener() {},
                 (listener, event) -> {
                     BlockFromToEvent flow = (BlockFromToEvent) event;
                     Block b = flow.getBlock();
-                    if (b.getY() != 100 || b.getZ() != 103 || flow.getToBlock().getX() != b.getX() - 1) return;
-                    if (pending.remove(b.getX()) && pending.isEmpty())
+                    if (flow.getToBlock().getX() != b.getX() - 1) return;
+                    if (pending.remove(b.getLocation()) && pending.isEmpty())
                         getServer().getScheduler().scheduleSyncDelayedTask(this, () -> checkPhysics(player, world), 6);
                 }, Event.Priority.Monitor, this);
         // Beta will not schedule a fluid tick unless the entire 8-block neighborhood is loaded.
@@ -172,27 +338,58 @@ public final class BetaFixture extends JavaPlugin implements Listener
             world.getBlockAt(x - 1, 100, 100).setTypeId(1);
             world.getBlockAt(x + 1, 100, 100).setTypeId(76);
 
-            world.getBlockAt(x - 1, 99, 103).setTypeId(1);
-            world.getBlockAt(x - 1, 100, 103).setTypeId(0);
-            world.getBlockAt(x, 99, 103).setTypeId(1);
-            world.getBlockAt(x, 100, 102).setTypeId(1);
-            world.getBlockAt(x, 100, 104).setTypeId(1);
-            world.getBlockAt(x + 1, 100, 103).setTypeId(1);
-            world.getBlockAt(x, 100, 103).setTypeId(9);
-            world.getBlockAt(x, 101, 103).setTypeId(1);
+            // Only the head space is in wilderness. The sticky piston may extend, but must
+            // not steal the stone two blocks away when power is subsequently removed.
+            world.getBlockAt(x + 2, 104, 100).setTypeId(1);
+            world.getBlockAt(x + 1, 105, 100).setTypeIdAndData(29, (byte) 4, false);
+            world.getBlockAt(x - 1, 105, 100).setTypeId(1);
+            world.getBlockAt(x + 2, 105, 100).setTypeId(76);
+
+            for (int z : new int[]{98, 103})
+            {
+                world.getBlockAt(x - 1, 99, z).setTypeId(1);
+                world.getBlockAt(x - 1, 100, z).setTypeId(0);
+                world.getBlockAt(x, 99, z).setTypeId(1);
+                world.getBlockAt(x, 100, z - 1).setTypeId(1);
+                world.getBlockAt(x, 100, z + 1).setTypeId(1);
+                world.getBlockAt(x + 1, 100, z).setTypeId(1);
+                Block source = world.getBlockAt(x, 100, z);
+                pending.add(source.getLocation());
+                source.setTypeId(z == 98 ? 11 : 9);
+                world.getBlockAt(x, 101, z).setTypeId(1);
+            }
         }
     }
 
     private void checkPhysics(Player player, World world)
     {
+        Map<Integer, Boolean> retracts = new HashMap<>();
+        getServer().getPluginManager().registerEvent(Event.Type.BLOCK_PISTON_RETRACT, this, (listener, raw) -> {
+            BlockPistonRetractEvent event = (BlockPistonRetractEvent) raw;
+            if (event.getBlock().getY() == 105) retracts.put(event.getBlock().getX(), event.isCancelled());
+        }, Event.Priority.Monitor, this);
         for (int x : new int[]{105, 111})
         {
             int piston = world.getBlockTypeIdAt(x - 2, 100, 100);
             int water = world.getBlockTypeIdAt(x - 1, 100, 103);
-            if (x == 105 ? piston != 0 || water != 0 : piston != 1 || (water != 8 && water != 9))
-                throw new AssertionError("physics at " + x + ": piston=" + piston + " water=" + water);
+            int lava = world.getBlockTypeIdAt(x - 1, 100, 98);
+            if (x == 105 ? piston != 0 || water != 0 || lava != 0
+                    : piston != 1 || (water != 8 && water != 9) || (lava != 10 && lava != 11))
+                throw new AssertionError("physics at " + x + ": piston=" + piston + " water=" + water + " lava=" + lava);
+            if (world.getBlockTypeIdAt(x, 105, 100) != 34) throw new AssertionError("sticky head at " + x);
+            world.getBlockAt(x + 2, 105, 100).setTypeId(0);
         }
-        player.sendMessage("ready=physics");
+        getServer().getScheduler().scheduleSyncDelayedTask(this, () -> {
+            for (int x : new int[]{105, 111})
+            {
+                int head = world.getBlockTypeIdAt(x, 105, 100);
+                int stone = world.getBlockTypeIdAt(x - 1, 105, 100);
+                if (!Boolean.valueOf(x == 105).equals(retracts.get(x + 1))
+                        || (x == 105 ? head != 34 || stone != 1 : head != 1 || stone != 0))
+                    throw new AssertionError("sticky at " + x + " head=" + head + " stone=" + stone + " " + retracts);
+            }
+            player.sendMessage("ready=physics");
+        }, 8);
     }
 
     private boolean cancelled(Event event)

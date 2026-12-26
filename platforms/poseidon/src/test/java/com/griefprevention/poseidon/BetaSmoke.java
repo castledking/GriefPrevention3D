@@ -57,7 +57,7 @@ public final class BetaSmoke implements Closeable
             port = portFinder.getLocalPort();
         }
         Files.write(run.resolve("server.properties"), ("server-ip=127.0.0.1\nserver-port=" + port
-                + "\nonline-mode=false\nallow-nether=true\nspawn-animals=false\nspawn-monsters=true\npvp=true"
+                + "\nonline-mode=false\nallow-nether=true\nspawn-animals=true\nspawn-monsters=true\npvp=true"
                 + "\nlevel-seed=gp3dbeta\nview-distance=4\nspawn-protection=0\n").getBytes(StandardCharsets.UTF_8));
         // V2 and UberBukkit still query profile services in offline mode. Return "no such profile"
         // locally so no real account or external Minecraft session is required by the test.
@@ -88,7 +88,7 @@ public final class BetaSmoke implements Closeable
                         + "\n  statistics:\n    enabled: false\n  update-checker:\n    enabled: false\n")
                         .getBytes(StandardCharsets.UTF_8));
             }
-            exercise(run, server, java, port);
+            exercise(run, server, java, port, archive.getEntry("uk/betacraft/uberbukkit/Uberbukkit.class") != null);
         }
         finally
         {
@@ -96,7 +96,7 @@ public final class BetaSmoke implements Closeable
         }
     }
 
-    private static void exercise(Path run, Path server, String java, int port) throws Exception
+    private static void exercise(Path run, Path server, String java, int port, boolean uberBukkit) throws Exception
     {
         Path identity = run.resolve("plugins/GriefPrevention3D-Beta/identity.properties");
         for (int pass = 0; pass < 3; pass++)
@@ -141,6 +141,11 @@ public final class BetaSmoke implements Closeable
                         guest.command("/gpfixture prepare", "ready=prepare");
                         if (pass == 0) first(owner, guest);
                         else restart(owner, guest);
+                        // The 2011 server closes both streams on a client quit even if the writer
+                        // is flushing queued chunks. Ask the host to finish both sessions first.
+                        console(process, "gpfixture disconnect");
+                        guest.disconnected();
+                        owner.disconnected();
                     }
                 }
             }
@@ -148,8 +153,7 @@ public final class BetaSmoke implements Closeable
             {
                 if (process.isAlive())
                 {
-                    process.getOutputStream().write("stop\n".getBytes(StandardCharsets.UTF_8));
-                    process.getOutputStream().flush();
+                    console(process, "stop");
                     if (!process.waitFor(30, TimeUnit.SECONDS))
                     {
                         process.destroyForcibly();
@@ -158,12 +162,30 @@ public final class BetaSmoke implements Closeable
                 }
             }
             String output = read(log);
+            int threadFailure = output.indexOf("Exception in thread");
+            if (threadFailure >= 0)
+            {
+                // UberBukkit 2.0.2 invokes its non-idempotent stop() again from a JVM shutdown hook.
+                if (!uberBukkit || !output.startsWith("Exception in thread \"Thread-2\"", threadFailure)
+                        || threadFailure < output.lastIndexOf("Stopping server")
+                        || output.lastIndexOf("Stopping server") < output.lastIndexOf("Saving chunks"))
+                    throw new AssertionError("Unexpected thread failure: " + log);
+                System.out.println("WARN UberBukkit second shutdown after saving chunks: " + log);
+            }
             if (process.exitValue() != 0 || output.contains("Could not pass event") || output.contains("NoSuchMethodError")
                     || output.contains("NoSuchFieldError") || output.contains("NoClassDefFoundError")
-                    || output.contains("AssertionError"))
+                    || output.contains("AssertionError") || output.contains("java.net.SocketException")
+                    || !output.contains("[GP3DTestFixture] Online at shutdown: 0") || !output.contains("Saving chunks"))
                 throw new AssertionError("Server failed: " + log);
+            System.out.println("PASS shutdown with 0 online, save and exit 0 (pass " + pass + ")");
         }
         System.out.println("PASS Beta claims, trust, markers, interactions, event cancellation and persistence");
+    }
+
+    private static void console(Process process, String command) throws IOException
+    {
+        process.getOutputStream().write((command + "\n").getBytes(StandardCharsets.UTF_8));
+        process.getOutputStream().flush();
     }
 
     private static String read(Path file) throws IOException
@@ -182,6 +204,9 @@ public final class BetaSmoke implements Closeable
         guest.command("/gpfixture spread", "ready=spread");
         guest.fight(owner, 104); // victim inside, attacker outside
         guest.fight(owner, 111); // all in wilderness
+        guest.items(104, false);
+        guest.items(111, true);
+        owner.egg(104, true);
         owner.command("/gpfixture return", "ready=return");
         guest.command("/gpfixture return", "ready=return");
         guest.command("/gpfixture physics", "ready=physics");
@@ -250,8 +275,9 @@ public final class BetaSmoke implements Closeable
         click(x, 90, 100);
         Packet3Chat result = (Packet3Chat) owner.waitFor(p -> p instanceof Packet3Chat
                 && ((Packet3Chat) p).message.startsWith("bed=" + x), "Nether bed at x=" + x);
-        String expected = explode ? "cancelled=false head=0 explosions=1" : "cancelled=true head=26 explosions=0";
-        if (!result.message.contains(expected)) throw new AssertionError(result.message);
+        // The incendiary wilderness explosion can leave air or fire at the head's former position.
+        String expected = explode ? "cancelled=false head=(0|51) explosions=1" : "cancelled=true head=26 explosions=0";
+        if (!result.message.matches("bed=" + x + " " + expected)) throw new AssertionError(result.message);
         System.out.println("PASS " + result.message);
     }
 
@@ -273,6 +299,38 @@ public final class BetaSmoke implements Closeable
         owner.command("/gpfixture sync", "ready=sync");
         click(-1, 255, -1, 255); // fire the equipped bow
         command("/gpfixture arrow", "ready=arrow");
+        command("/gpfixture dispense", "ready=dispense");
+    }
+
+    private void egg(int x, boolean allowed) throws IOException
+    {
+        command("/gpfixture items " + x, "ready=items");
+        hold(344); // throw an egg into the wall
+        click(-1, 255, -1, 255);
+        checkResult("egg", "hatch=", allowed ? "true spawns=1 denied=0 present=true"
+                : "false spawns=0 denied=0 present=false");
+    }
+
+    private void items(int x, boolean allowed) throws IOException
+    {
+        egg(x, allowed);
+        checkResult("dispenseegg " + x, "hatch=", allowed ? "null spawns=1 denied=0 present=true"
+                : "null spawns=0 denied=1 present=false");
+        hold(326);
+        click(-1, 255, -1, 255);
+        checkResult("bucket", "bucket=", allowed ? "325 block=9" : "326 block=0");
+        command("/gpfixture water", "ready=water");
+        hold(325);
+        click(-1, 255, -1, 255);
+        checkResult("bucket", "bucket=", allowed ? "326 block=0" : "325 block=9");
+    }
+
+    private void checkResult(String test, String prefix, String expected) throws IOException
+    {
+        send(new Packet3Chat("/gpfixture " + test));
+        Packet3Chat result = (Packet3Chat) waitFor(p -> p instanceof Packet3Chat &&
+                ((Packet3Chat) p).message.startsWith(prefix), test + " -> " + prefix + expected);
+        if (!result.message.equals(prefix + expected)) throw new AssertionError(result.message);
     }
 
     private BetaSmoke(int port, String name) throws IOException
@@ -402,18 +460,25 @@ public final class BetaSmoke implements Closeable
         throw new AssertionError("Timeout: " + description + " (last chat: " + last + ")");
     }
 
+    private void disconnected() throws IOException
+    {
+        socket.setSoTimeout(5000);
+        Packet packet;
+        do
+        {
+            packet = Packet.a(input, false);
+            if (packet == null) throw new IOException("Missing server disconnect");
+        }
+        while (!(packet instanceof Packet255KickDisconnect));
+        String reason = ((Packet255KickDisconnect) packet).a;
+        if (!"Fixture complete".equals(reason)) throw new IOException("Unexpected disconnect: " + reason);
+        byte[] buffer = new byte[8192];
+        while (input.read(buffer) != -1) { /* drain queued chunks until the server closes */ }
+    }
+
     @Override
     public void close() throws IOException
     {
-        try
-        {
-            send(new Packet255KickDisconnect("Quitting"));
-            socket.setSoTimeout(2000);
-            while (input.read() != -1) { /* drain queued chunks until the server closes */ }
-        }
-        finally
-        {
-            socket.close();
-        }
+        socket.close();
     }
 }

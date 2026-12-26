@@ -6,6 +6,7 @@ import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.entity.Egg;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Monster;
 import org.bukkit.entity.Player;
@@ -17,6 +18,7 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockBurnEvent;
 import org.bukkit.event.block.BlockDamageEvent;
+import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockFromToEvent;
 import org.bukkit.event.block.BlockIgniteEvent;
 import org.bukkit.event.block.BlockPistonEvent;
@@ -25,6 +27,7 @@ import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.block.SignChangeEvent;
+import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
@@ -35,11 +38,13 @@ import org.bukkit.event.painting.PaintingBreakEvent;
 import org.bukkit.event.painting.PaintingPlaceEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketFillEvent;
+import org.bukkit.event.player.PlayerEggThrowEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.vehicle.VehicleDamageEvent;
 import org.bukkit.event.vehicle.VehicleDestroyEvent;
 import org.bukkit.event.vehicle.VehicleEnterEvent;
+import org.bukkit.material.Directional;
 
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -50,6 +55,7 @@ final class BetaProtection implements Listener
     private static final BlockFace[] HORIZONTAL = {BlockFace.NORTH, BlockFace.SOUTH, BlockFace.WEST, BlockFace.EAST};
     private final PoseidonPlugin plugin;
     private final LegacyClaims claims;
+    private Egg hatchingEgg;
 
     BetaProtection(PoseidonPlugin plugin, LegacyClaims claims)
     {
@@ -68,6 +74,16 @@ final class BetaProtection implements Listener
         protect(Event.Type.PLAYER_BUCKET_EMPTY, PlayerBucketEmptyEvent.class,
                 e -> build(e.getPlayer(), e.getBlockClicked().getRelative(e.getBlockFace())));
         protect(Event.Type.BLOCK_FROMTO, BlockFromToEvent.class, this::flow);
+        protect(Event.Type.BLOCK_DISPENSE, BlockDispenseEvent.class, e -> {
+            // Velocity is randomized and is ignored entirely for projectiles in Beta.
+            Block source = e.getBlock();
+            Block target = source.getRelative(((Directional) source.getState().getData()).getFacing());
+            return claims.canCross(world(source), source.getX(), source.getY(), source.getZ(),
+                    target.getX(), target.getY(), target.getZ());
+        });
+        plugin.getServer().getPluginManager().registerEvent(Event.Type.PLAYER_EGG_THROW, this,
+                (listener, raw) -> hatch((PlayerEggThrowEvent) raw), Event.Priority.Highest, plugin);
+        protect(Event.Type.CREATURE_SPAWN, CreatureSpawnEvent.class, this::spawn);
         protect(Event.Type.BLOCK_PISTON_EXTEND, BlockPistonExtendEvent.class, e -> piston(e, e.getLength() + 1));
         protect(Event.Type.BLOCK_PISTON_RETRACT, BlockPistonRetractEvent.class, e -> piston(e, e.isSticky() ? 2 : 1));
         protect(Event.Type.BLOCK_IGNITE, BlockIgniteEvent.class, e -> build(e.getPlayer(), e.getBlock()));
@@ -236,6 +252,31 @@ final class BetaProtection implements Listener
         return claims.canFlow(world(from), from.getX(), from.getY(), from.getZ(), to.getX(), to.getY(), to.getZ());
     }
 
+    // PlayerEggThrowEvent is skipped for dispenser eggs. The host synchronously spawns each
+    // chick at the egg position, then kills the egg. Retain only that live egg for this tick.
+    private void hatch(PlayerEggThrowEvent event)
+    {
+        if (!event.isHatching()) return;
+        Egg egg = event.getEgg();
+        event.setHatching(false);
+        if (!build(plugin.actor(event.getPlayer()), egg.getLocation())) return;
+        hatchingEgg = egg;
+        plugin.getServer().getScheduler().scheduleSyncDelayedTask(plugin, () -> {
+            if (hatchingEgg == egg) hatchingEgg = null;
+        }, 1);
+        event.setHatching(true);
+    }
+
+    private boolean spawn(CreatureSpawnEvent event)
+    {
+        if (event.getSpawnReason() != CreatureSpawnEvent.SpawnReason.EGG) return true;
+        Location at = event.getLocation();
+        Egg egg = hatchingEgg;
+        UUID shooter = egg != null && !egg.isDead() && egg.getWorld() == at.getWorld()
+                && egg.getLocation().distanceSquared(at) == 0 ? actor(egg) : null;
+        return build(shooter, at);
+    }
+
     private boolean piston(BlockPistonEvent event, int distance)
     {
         Block b = event.getBlock();
@@ -265,7 +306,12 @@ final class BetaProtection implements Listener
                 ? ((EntityDamageByEntityEvent) event).getDamager() : null;
         if (victim instanceof Player)
         {
-            if (attacker instanceof Projectile) attacker = ((Projectile) attacker).getShooter();
+            if (attacker instanceof Projectile)
+            {
+                attacker = ((Projectile) attacker).getShooter();
+                // Dispenser arrows have no shooter. A dispenser can be well beyond the boundary.
+                if (attacker == null) return pvp(victim.getLocation());
+            }
             return !(attacker instanceof Player) || (pvp(attacker.getLocation()) && pvp(victim.getLocation()));
         }
         if (victim instanceof Monster) return true;
