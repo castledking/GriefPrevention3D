@@ -13,7 +13,7 @@ import threading
 import time
 import urllib.request
 
-from client26 import VERSIONS, protection
+from client26 import VERSIONS, connect, protection
 
 INSTALLER = "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-installer/0.15.1/quilt-installer-0.15.1.jar"
 SHA256 = "0a229138caa1b87fd8f5622038410696f98bb85871a279640e7002404c4d0dc2"
@@ -60,27 +60,44 @@ def run(args, directory, port, phase, launch):
 
     try:
         deadline = time.monotonic() + 180
+        quilt_verified = False
         while True:
             line = output.get(timeout=max(0, deadline - time.monotonic()))
             if line is None or errors:
                 raise RuntimeError(f"Server startup failed: {errors}")
+            if "GriefPrevention3D verified " in line and " Quilt mixin targets." in line:
+                quilt_verified = True
             if "Done (" in line:
                 break
-        console("gpstatus")
+        if args.quilt_standalone and not quilt_verified:
+            raise RuntimeError("Standalone Quilt adapter did not verify its mixins")
+        if args.login_control:
+            # Same vanilla clients on an empty mods directory. Stop on the first failed login.
+            wire = VERSIONS[args.minecraft]
+            console("list", "There are 0 of a max of")
+            for attempt in range(1, 11):
+                with connect(wire, port), connect(wire, port, "LegacyGuest"):
+                    console("list", "There are 2 of a max of")
+                console("list", "There are 0 of a max of")
+                print(f"Verified paired login {attempt} without GP3D", flush=True)
+        else:
+            console("gpstatus")
         # Newer servers can still be preparing the first tick when they print "Done".
-        if args.boot_only or args.minecraft in VERSIONS:
+        if not args.login_control and (args.boot_only or args.minecraft in VERSIONS):
             count = 0 if phase == "create" else 1
             while True:
                 line = output.get(timeout=max(0, deadline - time.monotonic()))
                 if line is None or errors:
                     raise RuntimeError("Missing GP3D status")
                 if "GriefPrevention3D" in line and "claims:" in line and "loaded from" in line:
+                    if args.quilt_standalone and "GriefPrevention3D Quilt claims:" not in line:
+                        raise RuntimeError("Unexpected adapter: " + line.rstrip())
                     if f"claims: {count} loaded from" not in line:
                         raise RuntimeError(f"Unexpected GP3D status: {line.rstrip()}")
                     break
         if args.protection:
             protection(VERSIONS[args.minecraft], port, phase, console)
-        elif not args.boot_only:
+        elif not args.boot_only and not args.login_control:
             player_session(args, port, phase)
     finally:
         if process.poll() is None:
@@ -109,17 +126,28 @@ def player_session(args, port, phase):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("minecraft")
-    parser.add_argument("jar", type=Path)
+    parser.add_argument("jar", type=Path, nargs="?")
     parser.add_argument("--java", default="java")
     parser.add_argument("--installer-java", help="Java 17+ for the Quilt installer when the server needs an older JVM")
     parser.add_argument("--loader", default="0.30.2")
     parser.add_argument("--gradle-home", type=Path, default=Path(os.getenv("GRADLE_USER_HOME", Path.home() / ".gradle")))
     parser.add_argument("--platform", choices=("fabric", "quilt", "neoforge"), default="quilt")
     parser.add_argument("--server-dir", type=Path)
+    parser.add_argument("--nio", action="store_true", help="Set use-native-transport=false on this disposable server")
+    parser.add_argument("--quilt-standalone", action="store_true",
+                        help="Use the dedicated Quilt 26.4 adapter without Fabric API")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--boot-only", action="store_true")
-    mode.add_argument("--protection", action="store_true", help="Check two players, chest access and block breaking on 26.2–26.4.1")
+    mode.add_argument("--login-control", action="store_true", help="Check repeated vanilla logins without installing GP3D")
+    mode.add_argument("--protection", action="store_true", help="Check two players, blocks, chests and (on 26.4+) entities")
     args = parser.parse_args()
+    if args.login_control:
+        if args.jar or args.platform != "neoforge" or args.minecraft not in VERSIONS:
+            parser.error("--login-control requires NeoForge 26.2–26.4.1 and no JAR argument")
+    elif not args.jar:
+        parser.error("Supply the GP3D JAR")
+    if args.quilt_standalone and (args.platform != "quilt" or args.minecraft not in ("26.4", "26.4.1")):
+        parser.error("--quilt-standalone requires Quilt on 26.4 or 26.4.1")
     if args.protection and args.minecraft not in VERSIONS:
         parser.error("--protection requires a supported client26.py version")
     cache = args.gradle_home / "caches/griefprevention3d"
@@ -134,6 +162,9 @@ def main():
         base = matches[0]
     if "eula=true" not in (base / "eula.txt").read_text().splitlines():
         raise RuntimeError("Requires the corresponding test server's eula.txt")
+    print(f"Testing {args.platform} {args.minecraft} with "
+          f"{'Java NIO' if args.nio else 'default transport'} and "
+          f"{args.jar.name if args.jar else 'no mods'}", flush=True)
     build = Path("build/modern-client-test").resolve()
     build.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=build) as temp:
@@ -163,25 +194,31 @@ def main():
                 launch = ["@" + str(argfile.relative_to(server))]
         shutil.copyfile(base / "eula.txt", server / "eula.txt")
         (server / "mods").mkdir(exist_ok=True)
-        for jar in (base / "mods").glob("fabric*.jar"):
-            shutil.copy(jar, server / "mods")
-        shutil.copy(args.jar, server / "mods")
-        config = server / "plugins/GriefPreventionData/config.yml"
-        config.parent.mkdir(parents=True)
-        config.write_text("GriefPrevention:\n  Claims:\n    InitialBlocks: 1000\n")
-        metrics = server / "config/faststats/config.properties"
-        metrics.parent.mkdir(parents=True)
-        metrics.write_text("enabled=false\n")
+        if not args.quilt_standalone and not args.login_control:
+            for jar in (base / "mods").glob("fabric*.jar"):
+                shutil.copy(jar, server / "mods")
+        if not args.login_control:
+            shutil.copy(args.jar, server / "mods")
+            config = server / "plugins/GriefPreventionData/config.yml"
+            config.parent.mkdir(parents=True)
+            config.write_text("GriefPrevention:\n  Claims:\n    InitialBlocks: 1000\n")
+            metrics = server / "config/faststats/config.properties"
+            metrics.parent.mkdir(parents=True)
+            metrics.write_text("enabled=false\n")
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         (server / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nlevel-type=flat\nview-distance=3\n"
             "generate-structures=false\nspawn-protection=0\nonline-mode=false\nallow-flight=true\n"
+            + ("use-native-transport=false\n" if args.nio else "")
             + ('network-compression-threshold=-1\nwhite-list=false\n'
                'generator-settings={"layers":[{"block":"minecraft:stone","height":4}],"biome":"minecraft:plains"}\n'
                if args.minecraft in VERSIONS and not args.boot_only else ""))
         run(args, server, port, "create", launch)
+        if args.login_control:
+            print(f"PASS login control without GP3D, {args.platform}, Minecraft {args.minecraft}")
+            return
         if not args.boot_only:
             run(args, server, port, "restart", launch)
         check = "boot" if args.boot_only else "protection and restart" if args.protection else "client and restart"

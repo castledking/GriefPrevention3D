@@ -68,6 +68,8 @@ class Client:
         self.stream = stream
         self.state = "login"
         self.sequence = 0
+        self.entities = {}
+        self.last_position = None
 
     def send(self, packet_id, payload=b""):
         packet = varint(packet_id) + payload
@@ -89,6 +91,10 @@ class Client:
                 if packet_id == 2:  # login finished
                     self.send(3)
                     self.state = "configuration"
+                    if wire.protocol >= 778:
+                        # Client brand and settings normally precede the known-pack reply.
+                        self.send(2, string("minecraft:brand") + string("gp3d-test"))
+                        self.send(0, string("en_us") + bytes([3, 0, 1, 127, 1, 0, 1, 0]))
                 elif packet_id == 4:  # no client mod support
                     self.send(2, varint(number(frame)) + b"\0")
                 else:
@@ -105,6 +111,16 @@ class Client:
                     self.state = "play"
             elif packet_id == wire.disconnect:
                 raise RuntimeError(f"Disconnected: {frame.read(256)!r}")
+            elif packet_id == 12 and wire.protocol >= 778:  # acknowledge chunk batches for entity tracking
+                self.send(11, struct.pack(">f", 8.0))
+            elif packet_id == 1 and wire.protocol >= 778:  # add entity
+                entity = number(frame)
+                frame.read(16)  # UUID
+                number(frame)  # entity type
+                position = struct.unpack(">ddd", frame.read(24))
+                self.entities[position] = entity
+                if event == "spawn" and position == expected:
+                    return
             elif packet_id == wire.keep_alive:
                 self.send(28, frame.read())
             elif packet_id == wire.ping:
@@ -119,7 +135,10 @@ class Client:
                 if event == "position":
                     position = struct.unpack(">ddd", pose[:24])
                     if expected is not None and position != expected:
+                        if position == self.last_position:
+                            continue  # a repeated spawn correction can precede the requested teleport
                         raise RuntimeError(f"Unexpected {self.name} teleport to {position}")
+                    self.last_position = position
                     return
             elif packet_id == wire.open_screen:
                 window = number(frame)
@@ -166,6 +185,32 @@ class Client:
         console(f"execute if block 102 -60 102 minecraft:{block}", "Test passed")
         print(f"Verified torch {'broken' if allowed else 'protected'} for {self.name}", flush=True)
 
+    def entity_at(self, position):
+        if position not in self.entities:
+            self.wait("spawn", position)
+        return varint(self.entities[position])
+
+    def take_boots(self, console, allowed):
+        # INTERACT with the main hand, a hit 0.25 blocks up the stand and no secondary action.
+        # LpVec3 packs scale 1 and three 15-bit components into a little-endian short and a big-endian int.
+        packed = 1 | (16383 << 3) | (20479 << 18) | (16383 << 33)
+        hit = struct.pack("<H", packed & 0xffff) + struct.pack(">I", packed >> 16)
+        self.send(26, self.entity_at((101.5, -60, 101.5)) + b"\0" + hit + b"\0")
+        self.command("claimslist", b"1000 total")  # flush the interaction before sampling equipment
+        holder = "entity LegacyGuest weapon.mainhand" if allowed else "entity @e[type=armor_stand,limit=1] armor.feet"
+        console(f"execute if items {holder} minecraft:iron_boots", "Test passed")
+        if allowed:
+            console("execute unless items entity @e[type=armor_stand,limit=1] armor.feet *", "Test passed")
+        print(f"Verified armor stand {'unequipped' if allowed else 'protected'}", flush=True)
+
+    def hit_cow(self, console, allowed):
+        self.send(1, self.entity_at((99.5, -60, 102.5)))  # ATTACK
+        self.command("claimslist", b"1000 total")
+        console("execute if entity @e[type=cow,tag=gp3d_test]", "Test passed")
+        check = "unless" if allowed else "if"
+        console(f"execute {check} entity @e[type=cow,tag=gp3d_test,nbt={{Health:10.0f}}]", "Test passed")
+        print(f"Verified cow {'damaged' if allowed else 'protected'}", flush=True)
+
 
 @contextmanager
 def connect(wire, port, name="LegacyQA"):
@@ -211,14 +256,27 @@ def protection(wire, port, phase, console):
             owner.command("claim create 5", b"claim created!")
             guest.chest(False)
             owner.chest(True)
+            if wire.protocol >= 778:
+                console("clear LegacyGuest")
+                console("summon minecraft:cow 99.5 -60 102.5 {NoAI:1b,Tags:[\"gp3d_test\"]}", "Summoned")
+                console("summon minecraft:armor_stand 101.5 -60 101.5", "Summoned")
+                console("item replace entity @e[type=armor_stand,limit=1] armor.feet with minecraft:iron_boots")
+                guest.hit_cow(console, False)
             owner.command("containertrust LegacyGuest", b"permission to access containers")
             guest.chest(True)
             guest.break_torch(console, False)
+            if wire.protocol >= 778:
+                guest.hit_cow(console, True)
+                guest.take_boots(console, False)
         else:
             owner.command("claimslist", b" = 879 blocks")
             guest.chest(True)
             guest.break_torch(console, False)
+            if wire.protocol >= 778:
+                guest.take_boots(console, False)
             owner.command("trust LegacyGuest", b"permission to build in this claim")
+            if wire.protocol >= 778:
+                guest.take_boots(console, True)
             guest.break_torch(console, True)
             place_torch()
             owner.command("untrust LegacyGuest", b"revoked legacyguest")

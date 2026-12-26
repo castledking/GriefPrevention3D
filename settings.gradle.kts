@@ -69,4 +69,9 @@ if (providers.gradleProperty("legacyPlatforms").orNull == "true") {
         include(module)
         project(":$module").projectDir = file("platforms/$module")
     }
+    // The standalone Quilt adapter shares Fabric 26.x's game classpath, absent on JitPack.
+    if (findProject(":fabric-26.1") != null) {
+        include("quilt-26.4")
+        project(":quilt-26.4").projectDir = file("platforms/quilt-26.4")
+    }
 }

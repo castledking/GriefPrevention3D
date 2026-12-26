@@ -44,6 +44,8 @@ Add `--protection` to a client command above to run the following checks with tw
 
 The clients use normal protocol actions and GP3D commands. The console prepares the test area and checks the world. Successful chest access requires a chest screen packet. An unexpected screen fails the test. GP3D limits repeated denial messages, so after revocation the client waits for the matching action acknowledgement and a second command reply while checking that no screen opens. Each torch attempt requires its own acknowledgement and a server-side `execute if block` check for torch or air.
 
+On 26.4 and 26.4.1 the guest also attacks a cow and tries to take boots from an armor stand. The test client acknowledges chunk batches, reads the server's entity IDs at the fixture locations and sends normal attack and interact packets. The cow must retain full health without trust and take damage with container trust. Boots must stay on the stand with container trust, including after restart. After build trust, the boots must leave the stand and appear in the guest's hand. All checks use server state.
+
 For example, this runs the two-player check against NeoForge 26.4.1.
 
 ```sh
@@ -62,7 +64,25 @@ On 2026-12-25 all ten combinations with loader versions below passed both phases
 | 26.4 | 0.20.1 | 26.4.0.4-beta | [Blocked](../../LEGACY-PLATFORMS.md#modern-regressions-and-quilt) | 0.169.3+26.4 |
 | 26.4.1 | 0.20.1 | 26.4.1.5-beta | [Blocked](../../LEGACY-PLATFORMS.md#modern-regressions-and-quilt) | 0.170.1+26.4.1 |
 
-NeoForge's debug file appender logged errors while probing Netty's optional BSD `kqueue` transport on Linux. Both clients connected and completed the checks on each NeoForge build. The test covers vanilla chests, instant block breaking and trust transitions. It does not exercise automation, modded inventories, entities or environmental damage. The [matrix](results.csv) keeps full protection coverage unverified.
+The expanded entity checks passed on 26.4 and 26.4.1 using Fabric, NeoForge with `--nio`, and [standalone Quilt](../../quilt-26.4/README.md). For this pair of releases the blocked Quilt entries above apply to Universal plus Fabric API. Standalone Quilt 0.31.0-beta.9 loads GP3D without Fabric API. The two additional [matrix rows](results.csv) record client evidence separately. Static member linkage remains untested on Quilt. These tests do not exercise automation, modded inventories or environmental damage.
+
+```sh
+./gradlew -PlegacyPlatforms=true :quilt-26.4:checkQuiltServers
+python3 -B "$test" 26.4.1 platforms/quilt-26.4/build/libs/GriefPrevention3D-Quilt-26.4-19.3.9.jar \
+  --platform quilt --loader 0.31.0-beta.9 --quilt-standalone --protection --java "$java" \
+  --server-dir "$cache/fabric-servers/26.4.1-loader0.20.1"
+```
+
+### NeoForge login control
+
+Both NeoForge betas intermittently failed during vanilla client configuration with duplicate or missing `neoforge:vanilla_filter` handlers. On 26.4.1.5-beta the failure reproduced with an empty mods directory on both the default transport and Java NIO. The latter completed a full protection run, then failed during a separate repeated-login control. Changing transport does not reliably resolve this. The Linux debug appender also reports an unrelated optional BSD `kqueue` probe. Keep login stability open.
+
+Use the two commands below to distinguish gameplay from connection stability. The control runs up to ten pairs of logins with no GP3D JAR, checks the online count and stops at the first failure. Omit `--nio` to use the server's default transport.
+
+```sh
+python3 -B "$test" 26.4.1 "$jar" --platform neoforge --java "$java" --protection --nio
+python3 -B "$test" 26.4.1 --platform neoforge --java "$java" --login-control --nio
+```
 
 ## Protocol maintenance
 

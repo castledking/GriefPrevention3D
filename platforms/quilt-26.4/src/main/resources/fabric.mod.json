@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "griefprevention3d",
+  "version": "${version}",
+  "name": "GriefPrevention3D for Quilt",
+  "license": "GPL-3.0-or-later",
+  "environment": "server",
+  "entrypoints": { "main": ["com.griefprevention.fabric.bootstrap.QuiltEntrypoint"] },
+  "mixins": ["griefprevention3d.mixins.json", "gp3d.quilt.mixins.json"],
+  "depends": {
+    "quilt_loader": ">=0.31.0-beta.9",
+    "minecraft": ["26.4", "26.4.1"],
+    "java": ">=25"
+  }
+}

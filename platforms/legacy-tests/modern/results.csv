@@ -83,3 +83,5 @@ Quilt,1.21.11,0.30.2,0.141.6+1.21.11,untested,pass,pass,pass,879,unverified,unte
 Quilt,26.1,0.30.2,0.145.1+26.1,untested,pass,pass,pass,879,unverified,untested
 Quilt,26.2,0.30.2,0.161.0+26.2,untested,pass,pass,pass,879,unverified,pass
 Quilt,26.3,0.30.2,0.161.0+26.3,untested,pass,pass,pass,879,unverified,pass
+Quilt standalone,26.4,0.31.0-beta.9,-,untested,pass,pass,pass,879,unverified,pass
+Quilt standalone,26.4.1,0.31.0-beta.9,-,untested,pass,pass,pass,879,unverified,pass
