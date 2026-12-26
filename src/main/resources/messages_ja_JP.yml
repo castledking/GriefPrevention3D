@@ -191,6 +191,14 @@ Messages:
   CreateClaimInsufficientBlocks: そのエリア全体をクレームするのに十分なブロックがありません。さらに {0} ブロック必要です。
   AbandonClaimAdvertisement: 別のクレームを削除してブロックを解放するには、/abandonclaim を使用してください。
   CreateClaimFailOverlapShort: 選択した領域が既存のクレームと重なっています。
+  ClaimKitReceived: "土地保護キットを受け取りました。"
+  ClaimKitGiven: "{0} に土地保護キットを渡しました。"
+  ClaimKitOtherCooldown: "{0} はあと {1} で次のキットを受け取れます。"
+  ClaimKitOtherNoSpace: "{0} のインベントリにキットを入れる空きが足りません。"
+  ClaimKitCooldown: "次のキットはあと{0}で受け取れます。"
+  ClaimKitNoSpace: "キットがすべて入るようにインベントリに空きを作ってください。"
+  ClaimKitInvalid: "土地保護キットの設定に誤りがあります。管理者に連絡してください。"
+  ClaimKitDisabled: "このサーバーでは土地保護キットが無効です。"
   CreateClaimSuccess: クレームを作成しました！/trust を使用して友達と共有しましょう。
   RescueAbortedMoved: 移動しました！救助をキャンセルしました。
   OnlyOwnersModifyClaims: '{0} のみがこのクレームを変更できます。'

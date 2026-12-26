@@ -35,6 +35,21 @@ class LegacyClaimsTest
         claims.join(bob, "Bob");
     }
 
+    @Test void commandSuggestionsUseCurrentSessionNamesAndPermissions()
+    {
+        String[] target = {"kit", "b"};
+        assertTrue(claims.suggestions(alice, "claim", target, false).isEmpty());
+        assertEquals(java.util.Collections.singletonList("Bob"), claims.suggestions(alice, "claim", target, true));
+        assertEquals(java.util.Collections.singletonList("Bob"), claims.suggestions(alice, "ct", new String[]{"b"}, false));
+        assertEquals(java.util.Collections.singletonList("manager"),
+                claims.suggestions(alice, "tr", new String[]{"Bob", "m"}, false));
+        assertTrue(claims.suggestions(alice, "aclaim", new String[]{""}, false).isEmpty());
+        assertTrue(claims.suggestions(alice, "claimant", new String[]{"kit", ""}, true).isEmpty());
+        claims.quit(bob);
+        assertTrue(claims.suggestions(alice, "claim", target, true).isEmpty());
+        assertTrue(claims.suggestions(bob, "claim", new String[]{""}, true).isEmpty());
+    }
+
     private boolean run(UUID actor, int x, int y, int z, String args)
     {
         return claims.command(actor, false, "world", x, y, z, args.split(" "), replies::add, markers::add);
@@ -523,10 +538,15 @@ class LegacyClaimsTest
         UUID owner = UUID.randomUUID(), guest = UUID.randomUUID(), namesake = UUID.randomUUID();
         Path mapping = root.resolve("verified.txt");
         Path target = root.resolve("export");
+        Path receipts = Files.createDirectories(folder.resolve("ClaimKitData"));
+        Files.write(receipts.resolve(alice.toString()), java.util.Collections.singleton("1234567890"));
         Files.write(mapping, java.util.Arrays.asList("Alice=" + owner, "Bob=" + guest));
         IdentityMigration.main(new String[]{folder.toString(), target.toString(), mapping.toString()});
 
         LegacyClaims.checkIdentityMode(target, true);
+        assertArrayEquals(Files.readAllBytes(receipts.resolve(alice.toString())),
+                Files.readAllBytes(target.resolve("ClaimKitData").resolve(owner.toString())));
+        assertFalse(Files.exists(target.resolve("ClaimKitData").resolve(alice.toString())));
         claims = new LegacyClaims(target, 0, 127);
         claims.join(owner, "RenamedOwner");
         claims.join(guest, "RenamedGuest");

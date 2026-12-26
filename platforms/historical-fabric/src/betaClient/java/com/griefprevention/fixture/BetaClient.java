@@ -266,6 +266,10 @@ public final class BetaClient implements Closeable
         try (BetaClient staff = new BetaClient(port, "StaffTester"))
         {
             staff.fixture("prepare");
+            guest.command("/claim kit ClaimOwner", "You lack permission");
+            staff.command("/claimkit GuestTester", "Gave a claim kit to GuestTester.");
+            guest.command("/claim kit", "You can claim another kit in ");
+            staff.command("/claim kit NobodyOnline", "Use the exact name");
             staff.command("/claimslist ClaimOwner", "(5, 105) 49");
             staff.command("/adjustbonusclaimblocks ClaimOwner 12", "Bonus claim blocks for ClaimOwner: 12");
             staff.command("/aclaim blocks bonus ClaimOwner -2", "Bonus claim blocks for ClaimOwner: 10");
@@ -335,6 +339,10 @@ public final class BetaClient implements Closeable
             guest.fixture("prepare");
             if ("0".equals(args[1]))
             {
+                guest.command("/claimkit extra extra", "Usage: /claim kit");
+                guest.command("/claim kit", "You received your claim kit.");
+                guest.command("/claimkit", "You can claim another kit in ");
+                guest.fixture("kit");
                 guest.command("/claim help", "/claim create [radius]");
                 guest.command("/aclaim create 2", "You lack permission");
                 guest.fixture("cacheOutside");
@@ -373,6 +381,9 @@ public final class BetaClient implements Closeable
             }
             else
             {
+                guest.command("/claim kit", "You can claim another kit in ");
+                guest.command("/claim tools", "You can claim another kit in ");
+                guest.command("/gettools", "You can claim another kit in ");
                 owner.outline(guest, "rectangle", false);
                 guest.fixture("deferred");
                 guest.fixture("allowed");

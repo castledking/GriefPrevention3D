@@ -36,12 +36,30 @@ The plugin reads `plugins/GriefPrevention3D-Beta/data/` on startup. A new instal
 | Setting beneath `GriefPrevention` | Default | Effect |
 | --- | --- | --- |
 | `Locale` | `en` | Server-wide language. For example, `es` selects `Lang/messages_es.yml` |
+| `Claims.ClaimKit` | `["GOLDEN_SHOVEL 1", "STICK 1"]` | List of item names or numeric IDs with amounts. Use `[]` to disable kits |
+| `Claims.ClaimKitDelay` | `86400` | Seconds between grants per player, or `0` for no delay |
 | `Claims.InvestigationTool` | `STICK` | Beta Bukkit material name or numeric item ID such as `280` |
 | `Claims.InvestigationDistance` | `100` | Maximum line-of-sight distance in blocks, from 1 to 512 |
 | `Claims.NearbyRadius` | `150` | Horizontal range on each side of the player, from 1 to 512 |
 | `VisualizationTicks` | `200` | Preview time in server ticks, from 1 to 12000 |
 
-The 15 Paper message catalogs ship in the JAR. Missing language files are added under `Lang/` without replacing local edits. Put individual overrides under `Messages:` in [messages.yml](src/main/resources/beta-messages.yml). The selected locale supplies missing entries, followed by English. For example, `BlockClaimed: '&bThis block belongs to {0}.'` uses the owner name. Colors accept `&` or `$`. Beta cannot show RGB colors. Existing [messages.properties](../legacy-common/src/main/resources/gp3d-legacy.properties) command overrides still take precedence. A few Beta-only help and validation messages use their legacy wording. The command names are fixed. There is no `alias.yml` or tab completion.
+The 15 Paper message catalogs ship in the JAR. Missing language files are added under `Lang/` without replacing local edits. Put individual overrides under `Messages:` in [messages.yml](src/main/resources/beta-messages.yml). The selected locale supplies missing entries, followed by English. For example, `BlockClaimed: '&bThis block belongs to {0}.'` uses the owner name. Colors accept `&` or `$`. Beta cannot show RGB colors. Existing [messages.properties](../legacy-common/src/main/resources/gp3d-legacy.properties) command overrides still take precedence. A few Beta-only help and validation messages use their legacy wording. Beta has no tab completion and generates no `alias.yml`.
+
+### Claim kit
+
+All players have `griefprevention.claimkit` by default. Use `/claimkit` or `/claim kit` in game. Both check the same permission and share the cooldown saved in `data/ClaimKitData/`. The entire kit must fit in the main inventory. An invalid item or insufficient space gives nothing and starts no cooldown.
+
+`/claimkit GuestTest` and `/claim kit GuestTest` require `griefprevention.claimkit.others` and an exact online name. The sender’s `griefprevention.claimkit.bypass` skips the recipient’s cooldown without resetting it. Both nodes default to operators and belong to `griefprevention.admin.*`.
+
+To add `/claim tools` and `/gettools`, create `data/alias.yml` beside `config.yml` and restart. The standard `/claimkit` command stays available.
+
+```yaml
+subcommands:
+  claim:
+    kit:
+      commands: [kit, tools]
+      standalone: [gettools]
+```
 
 ## Commands and hooks
 

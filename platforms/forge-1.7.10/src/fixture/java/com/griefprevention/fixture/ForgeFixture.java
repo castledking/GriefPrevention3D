@@ -14,6 +14,7 @@ import net.minecraft.entity.item.EntityBoat;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.network.play.client.C0EPacketClickWindow;
@@ -182,6 +183,15 @@ public final class ForgeFixture
         {
             switch (args[0])
             {
+                case "kit":
+                    ItemStack[] slots = guest.field_71071_by.field_70462_a;
+                    check(slots[0] != null && slots[0].func_77973_b() == Item.func_150899_d(284)
+                            && slots[0].field_77994_a == 1, "missing golden shovel");
+                    check(slots[1] != null && slots[1].func_77973_b() == Item.func_150899_d(280)
+                            && slots[1].field_77994_a == 1, "missing stick");
+                    check(slots[2] == null, "unexpected extra kit");
+                    slots[0] = slots[1] = null;
+                    break;
                 case "ignition":
                     IgnitionProbe.verify(w, args[1], owner, guest);
                     break;

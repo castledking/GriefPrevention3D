@@ -61,6 +61,23 @@ class BetaMessagesTest
                 new String[]{"resize", "1"}, 1L, null, false, false, false));
     }
 
+    @Test
+    void translatesKitResultsAndCooldownDuration() throws Exception
+    {
+        Files.write(data.resolve("messages.yml"), ("Messages:\n"
+                + "  ClaimKitReceived: Tools delivered.\n"
+                + "  ClaimKitCooldown: 'Wait {0}.'\n"
+                + "  ClaimKitNoSpace: Inventory full.\n"
+                + "  ClaimKitDisabled: Disabled.\n"
+                + "  ClaimKitInvalid: Unknown tool.\n").getBytes(StandardCharsets.UTF_8));
+        BetaMessages messages = new BetaMessages(BetaSettings.load(data));
+        assertEquals("§aTools delivered.", messages.render("kitreceived", ""));
+        assertEquals("§cWait 3m 20s.", messages.render("kitcooldown", "", "3m 20s"));
+        assertEquals("§cInventory full.", messages.render("kitspace", ""));
+        assertEquals("§cDisabled.", messages.render("kitdisabled", ""));
+        assertEquals("§cUnknown tool.", messages.render("kitinvalid", ""));
+    }
+
     private static String command(LegacyClaims claims, UUID owner, String... args)
     {
         List<String> replies = new ArrayList<>();

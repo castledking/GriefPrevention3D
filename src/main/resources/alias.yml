@@ -187,6 +187,33 @@ subcommands:
       # No arguments section = no tab completion suggestions
 
     # ------------------------------------------------------------------------
+    # /claim glow - Toggle glowing markers for this player
+    # ------------------------------------------------------------------------
+    glow:
+      enable: true
+      commands: [glow]
+      standalone: [claimglow]
+      usage: "/claim glow [on|off|toggle]"
+      description: Toggle glow on your claim boundaries.
+      permission: griefprevention.glow
+      arguments:
+        state:
+          options:
+            on: [on]
+            off: [off]
+            toggle: [toggle]
+
+    # ------------------------------------------------------------------------
+    # /claim kit - Receive the items in GriefPrevention.Claims.ClaimKit
+    # ------------------------------------------------------------------------
+    kit:
+      enable: true
+      commands: [kit]
+      standalone: [claimkit]
+      usage: "/claim kit [player]"
+      description: Receive a claim kit or give one to an online player.
+
+    # ------------------------------------------------------------------------
     # /claim list - List owned claims
     # ------------------------------------------------------------------------
     list:

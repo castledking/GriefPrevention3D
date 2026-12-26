@@ -117,6 +117,21 @@ def exercise(owner, guest, console, restart, machine):
         probe("completedSaved")
         probe("completedLive")
     probe("hoppers-on" if isinstance(guest, FmlClient) else "hoppers-off")
+    # Protocol 5 Animation (arm swing). Require the real server event on both boots.
+    line = console("gp3dprobe swing", "GP3D_SWING_PLAYER ")
+    player_id = int(line.split("GP3D_SWING_PLAYER ")[1])
+    owner.send(0x0a, struct.pack(">iB", player_id, 1))
+    console(None, f"GP3D_ARM_SWING {player_id}", timeout=10)
+    if not restart:
+        if not isinstance(owner, FmlClient):
+            for prefix, expected in (("/claim k", "kit"), ("/claimk", "/claimkit")):
+                matches = owner.complete(prefix)
+                print(f"Non-op completion {prefix!r}: {matches}", flush=True)
+                if expected not in matches:
+                    raise AssertionError(f"Missing tab suggestion {expected!r} for {prefix!r}")
+        for name in ("/claimkit", "/claim kit"):
+            command(name, "You received your claim kit")
+            probe("kit")
     probe("setup")
     owner.wait(lambda: owner.loc[0] == 8.5, "owner teleport")
     guest.wait(lambda: guest.loc[0] == 9.5, "guest teleport")
@@ -344,6 +359,7 @@ def main(java, server, plugin, probe, eula, libraries=None, machine=None, bridge
         data = root / "plugins/GriefPreventionData"
         data.mkdir(parents=True)
         (data / "config.yml").write_text("GriefPrevention:\n  Claims:\n    InitialBlocks: 5000\n"
+                                         "    ClaimKitDelay: 0\n"
                                          "    AllowShapedClaims: true\n    AllowShapedSubClaims: true\n"
                                          "    AllowNestedSubClaims: true\n"
                                          "  Siege:\n    Worlds: [world]\n"

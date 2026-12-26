@@ -18,6 +18,20 @@ class FabricPermissionDefaultsTest
         assertTrue(FabricPermissionDefaults.resolve(FabricPermissionDefaults.TRUST, UNDEFINED, false));
         assertTrue(FabricPermissionDefaults.resolve(FabricPermissionDefaults.MANAGE_TRUST, UNDEFINED, false));
         assertTrue(FabricPermissionDefaults.resolve(FabricPermissionDefaults.CLAIMS_LIST, UNDEFINED, false));
+        assertTrue(FabricPermissionDefaults.resolve(FabricPermissionDefaults.CLAIM_KIT, UNDEFINED, false));
+    }
+
+    @Test
+    void kitStaffPermissionsRequireAdminWildcardOrExplicitGrant()
+    {
+        for (String node : new String[]{FabricPermissionDefaults.CLAIM_KIT_OTHERS, FabricPermissionDefaults.CLAIM_KIT_BYPASS})
+        {
+            assertFalse(FabricPermissionDefaults.resolve(node, UNDEFINED, false));
+            assertTrue(FabricPermissionDefaults.resolve(node, UNDEFINED, true));
+            assertFalse(FabricPermissionDefaults.resolve(node, explicit(Map.of("griefprevention.admin", true)), false));
+            assertTrue(FabricPermissionDefaults.resolve(node, explicit(Map.of(FabricPermissionDefaults.ADMIN, true)), false));
+            assertFalse(FabricPermissionDefaults.resolve(node, explicit(Map.of(FabricPermissionDefaults.ADMIN, true, node, false)), true));
+        }
     }
 
     @Test
@@ -90,6 +104,9 @@ class FabricPermissionDefaultsTest
         Function<String, Boolean> noAdmin = explicit(Map.of(FabricPermissionDefaults.ADMIN, false));
 
         assertFalse(FabricPermissionDefaults.resolve(FabricPermissionDefaults.TRUST, noClaims, true));
+        assertFalse(FabricPermissionDefaults.resolve(FabricPermissionDefaults.CLAIM_KIT, noClaims, true));
+        assertFalse(FabricPermissionDefaults.resolve(FabricPermissionDefaults.CLAIM_KIT,
+                explicit(Map.of(FabricPermissionDefaults.CLAIM_KIT, false)), true));
         assertFalse(FabricPermissionDefaults.resolve(FabricPermissionDefaults.ADJUST_CLAIM_BLOCKS, noAdmin, true));
     }
 

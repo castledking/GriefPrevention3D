@@ -197,6 +197,13 @@ public boolean isIgnoringClaims()
     //whether or not this player has glow enabled for claim visualizations
     public boolean glowEnabled = true;
 
+    /** A returning player can inspect a claim before anything has queried their block balance. */
+    public synchronized boolean isGlowEnabled()
+    {
+        if (!isStorageLoaded()) loadDataFromSecondaryStorage();
+        return this.glowEnabled;
+    }
+
     //message to send to player after he respawns
     String messageOnRespawn = null;
 
@@ -477,7 +484,7 @@ public boolean isIgnoringClaims()
             }
 
             //ensure player has claim blocks for his claims, and at least the minimum accrued
-            this.loadDataFromSecondaryStorage();
+            if (!isStorageLoaded()) this.loadDataFromSecondaryStorage();
 
             //if total claimed area is more than total blocks available
             int totalBlocks = this.accruedClaimBlocks + this.getBonusClaimBlocks() + GriefPrevention.instance.dataStore.getGroupBonusBlocks(this.playerID);

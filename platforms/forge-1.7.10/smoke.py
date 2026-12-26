@@ -57,6 +57,11 @@ def exercise(owner, visitor, send, wait, restart):
 
     position(0)
 
+    for prefix, expected in [("/claimk", ["/claimkit"]), ("/claim k", ["kit"]), ("/claimkit ForgeO", [])]:
+        actual = visitor.complete(prefix)
+        if actual != expected:
+            raise AssertionError(f"Tab {prefix!r} returned {actual}, expected {expected}")
+
     def command(line, reply, player=owner):
         count = len(player.chats)
         player.chat("/" + line)
@@ -128,6 +133,11 @@ def exercise(owner, visitor, send, wait, restart):
             send("gp3dprobe completed " + queue)
             wait("GP3D probe passed completed")
         print("Verified restored callbacks and saved outcomes after both claim edits", flush=True)
+        if visitor.complete("/claim too") != ["tools"] or visitor.complete("/getto") != ["/gettools"]:
+            raise AssertionError("Missing kit aliases in Forge tab completion after restart")
+        for label in ("claimkit", "claim tools", "gettools"):
+            command(label, "You can claim another kit in ", visitor)
+        print("Verified kit cooldown across restart and both custom aliases", flush=True)
         probe("persisted")
         probe("reloadRails")
         command("claim show", "Claim #0 (81)")
@@ -174,6 +184,10 @@ def exercise(owner, visitor, send, wait, restart):
 
     command("gp3d blocks", "commands.generic.notFound")
     command("aclaim create 3", "lack permission")
+    command("claimkit extra extra", "Usage: /claim kit", visitor)
+    command("claim kit", "You received your claim kit.", visitor)
+    command("claimkit", "You can claim another kit in ", visitor)
+    probe("kit")
     command("claim help", "/claim create [radius]")
     command("claim create 3", "Created claim #0")
     command("claimslist", "(-3, -3) 49")
@@ -285,6 +299,8 @@ def staff_checks(clients, port, send, wait, restart):
         return connect(player.name)
 
     def command(player, line, reply):
+        # A burst of staff commands can trigger the 1.7.10 spam kick as soon as we de-op.
+        time.sleep(.3)
         messages = len(player.chats)
         player.chat("/" + line)
         player.wait_chat(reply, since=messages)
@@ -322,6 +338,12 @@ def staff_checks(clients, port, send, wait, restart):
     staff = reconnect(staff)
     send("op ForgeStaff")
     probe("op")
+    if staff.complete("/claim kit ForgeM") != ["ForgeMember"]:
+        raise AssertionError("Operator did not receive a matching kit recipient")
+    command(member, "claimkit ForgeStaff", "lack permission")
+    command(staff, "claim kit NobodyOnline", "Use the exact name")
+    command(staff, "claimkit ForgeMember", "Gave a claim kit to ForgeMember.")
+    command(staff, "claim kit ForgeMember", "Gave a claim kit to ForgeMember.")
     command(staff, "claimslist ForgeMember", "(61, 61) 49")
     command(staff, "adjustbonusclaimblocks ForgeMember 9", "Bonus claim blocks for ForgeMember: 9")
     command(staff, "aclaim blocks bonus ForgeMember -2", "Bonus claim blocks for ForgeMember: 7")
@@ -339,6 +361,8 @@ def staff_checks(clients, port, send, wait, restart):
     probe("taken")
     send("deop ForgeStaff")
     wait("De-opped ForgeStaff")
+    if staff.complete("/claimkit ForgeM"):
+        raise AssertionError("Kit recipient suggestions survived de-op")
     staff.dig(65, 4, 65)
     shift(1, 5)
     probe("revoked")
@@ -503,6 +527,8 @@ def main():
             f"server-ip=127.0.0.1\nserver-port={port}\nlevel-type=FLAT\nallow-flight=true\n"
             "view-distance=3\nspawn-protection=0\nonline-mode=false\ngenerate-structures=false\ngamemode=1\n")
         run(root, java, port, False, args.login_compat)
+        with (root / "config/GriefPrevention3D/alias.yml").open("x") as aliases:
+            aliases.write("subcommands:\n  claim:\n    kit:\n      commands: [kit, tools]\n      standalone: [gettools]\n")
         run(root, java, port, True, args.login_compat)
         print("Forge 1614 two-player, modded automation and restart checks passed.")
 

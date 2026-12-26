@@ -30,6 +30,15 @@ final class BetaMessages implements LegacyClaims.MessageRenderer
     {
         switch (key)
         {
+            case "kitgiven": return SUCCESS + text(MessageKey.CLAIM_KIT_GIVEN, args);
+            case "kitothercooldown": return ERROR + text(MessageKey.CLAIM_KIT_OTHER_COOLDOWN, args);
+            case "kitotherspace": return ERROR + text(MessageKey.CLAIM_KIT_OTHER_NO_SPACE, args);
+            case "kitcooldown": return ERROR + text(MessageKey.CLAIM_KIT_COOLDOWN, args);
+            case "kitreceived": return SUCCESS + text(MessageKey.CLAIM_KIT_RECEIVED);
+            case "kitinvalid": return ERROR + text(MessageKey.CLAIM_KIT_INVALID);
+            case "kitdisabled": return ERROR + text(MessageKey.CLAIM_KIT_DISABLED);
+            case "kitspace": return ERROR + text(MessageKey.CLAIM_KIT_NO_SPACE);
+            case "kitusage": return INSTRUCTION + settings.message("ClaimKitUsage", fallback);
             case "created":
                 if ("subshape".equals(args[2])) return SUCCESS + text(MessageKey.SHAPED_SUBDIVISION_SUCCESS);
                 if ("sub".equals(args[2])) return SUCCESS + text(MessageKey.SUBDIVISION_SUCCESS);

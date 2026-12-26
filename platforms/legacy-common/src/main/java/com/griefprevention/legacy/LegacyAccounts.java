@@ -4,6 +4,8 @@ import com.griefprevention.claims.ClaimBlockAccrual;
 import com.griefprevention.claims.ClaimBlockConfigCodec;
 import com.griefprevention.claims.ClaimBlockConfigException;
 import com.griefprevention.claims.ClaimBlockSettings;
+import com.griefprevention.claims.ClaimKit;
+import com.griefprevention.claims.ClaimKitCooldown;
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.claims.PlayerClaimBlockAccount;
 import com.griefprevention.compat.Compat;
@@ -25,6 +27,8 @@ final class LegacyAccounts
     private final PlayerDataDocumentCodec codec = new PlayerDataDocumentCodec();
     private final Map<UUID, Integer> minutes = new HashMap<>();
     private final ClaimBlockSettings settings;
+    final ClaimKit kit;
+    final long kitDelay;
     private final Path folder;
 
     LegacyAccounts(Path data) throws IOException
@@ -34,11 +38,29 @@ final class LegacyAccounts
         if (Files.notExists(config))
         {
             ClaimFileStore.writeAtomically(config, "GriefPrevention:\n  Claims:\n    InitialBlocks: 100\n"
-                    + "    BlocksAccruedPerHour: 100\n    MaxAccruedBlocks: 80000\n    MaximumNumberOfClaimsPerPlayer: 0\n");
+                    + "    BlocksAccruedPerHour: 100\n    MaxAccruedBlocks: 80000\n    MaximumNumberOfClaimsPerPlayer: 0\n"
+                    + "    ClaimKitDelay: " + ClaimKitCooldown.DEFAULT_SECONDS + "\n    ClaimKit:\n      - "
+                    + String.join("\n      - ", ClaimKit.DEFAULT_ITEMS) + "\n");
         }
+        String yaml = Compat.readString(config);
+        ClaimKit configured;
+        long delay = 0;
         try
         {
-            settings = new ClaimBlockConfigCodec().decode(Compat.readString(config));
+            configured = ClaimKit.decode(yaml);
+            delay = ClaimKitCooldown.decode(yaml);
+        }
+        catch (IllegalArgumentException invalid)
+        {
+            // A malformed kit must not prevent claim protection from starting.
+            java.util.logging.Logger.getLogger("GriefPrevention3D").warning(invalid.getMessage());
+            configured = null;
+        }
+        kit = configured;
+        kitDelay = delay;
+        try
+        {
+            settings = new ClaimBlockConfigCodec().decode(yaml);
         }
         catch (ClaimBlockConfigException ex)
         {

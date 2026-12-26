@@ -169,6 +169,14 @@ public enum MessageKey
     CLAIM_START(
             "ClaimStart",
             "Claim corner set!  Use the shovel again at the opposite corner to claim a rectangle of land.  To cancel, put your shovel away."),
+    CLAIM_KIT_RECEIVED("ClaimKitReceived", "You received your claim kit."),
+    CLAIM_KIT_GIVEN("ClaimKitGiven", "Gave a claim kit to {0}."),
+    CLAIM_KIT_OTHER_COOLDOWN("ClaimKitOtherCooldown", "{0} can receive another kit in {1}."),
+    CLAIM_KIT_OTHER_NO_SPACE("ClaimKitOtherNoSpace", "{0} needs more inventory space for the kit."),
+    CLAIM_KIT_COOLDOWN("ClaimKitCooldown", "You can claim another kit in {0}."),
+    CLAIM_KIT_NO_SPACE("ClaimKitNoSpace", "Make room in your inventory for the full claim kit."),
+    CLAIM_KIT_INVALID("ClaimKitInvalid", "The claim kit is configured incorrectly. Contact an administrator."),
+    CLAIM_KIT_DISABLED("ClaimKitDisabled", "Claim kits are disabled on this server."),
     CREATE_CLAIM_SUCCESS("CreateClaimSuccess", "Claim created!  Use /trust to share it with friends."),
     CREATE_CLAIM_FAIL_OVERLAP(
             "CreateClaimFailOverlap",

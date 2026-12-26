@@ -192,6 +192,14 @@ Messages:
   CreateClaimInsufficientBlocks: Tüm bu alanı bölgelemek için yeterli blokunuz yok. {0} daha fazla bloka ihtiyacınız var.
   AbandonClaimAdvertisement: Başka bir bölgeyi silmek ve blokları boşaltmak için /abandonclaim kullanın.
   CreateClaimFailOverlapShort: Seçtiğiniz alan mevcut bir bölgeyle çakışıyor.
+  ClaimKitReceived: "Arazi koruma kitini aldın."
+  ClaimKitGiven: "{0} adlı oyuncuya arazi koruma kiti verildi."
+  ClaimKitOtherCooldown: "{0} yeni bir kiti {1} sonra alabilir."
+  ClaimKitOtherNoSpace: "{0} adlı oyuncunun envanterinde kit için yeterli yer yok."
+  ClaimKitCooldown: "Yeni bir kit almak için {0} bekle."
+  ClaimKitNoSpace: "Kitin tamamı için envanterinde yer aç."
+  ClaimKitInvalid: "Arazi koruma kiti yanlış yapılandırılmış. Bir yöneticiyle iletişime geç."
+  ClaimKitDisabled: "Bu sunucuda arazi koruma kitleri devre dışı."
   CreateClaimSuccess: Bölge oluşturuldu! Arkadaşlarınızla paylaşmak için /trust kullanın.
   RescueAbortedMoved: Hareket ettiniz! Kurtarma iptal edildi.
   OnlyOwnersModifyClaims: Yalnızca {0} bu bölgeyi değiştirebilir.

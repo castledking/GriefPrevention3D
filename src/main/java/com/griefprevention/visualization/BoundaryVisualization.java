@@ -36,6 +36,8 @@ public abstract class BoundaryVisualization
     protected final @NotNull World world;
     protected final @NotNull IntVector visualizeFrom;
     protected final int height;
+    // A glow-only renderer swap shares the original timeout, including for temporary previews.
+    private @Nullable Object expiry;
 
     /**
      * Construct a new {@code BoundaryVisualization}.
@@ -99,12 +101,15 @@ public abstract class BoundaryVisualization
      */
     protected void scheduleRevert(@NotNull Player player, @NotNull PlayerData playerData)
     {
+        if (expiry != null) return;
+        Object token = new Object();
+        expiry = token;
         SchedulerUtil.runLaterEntity(
                 GriefPrevention.instance,
                 player,
                 () -> {
-                    // Only revert if this is the active visualization.
-                    if (playerData.getVisibleBoundaries() == this) playerData.setVisibleBoundaries(null);
+                    BoundaryVisualization current = playerData.getVisibleBoundaries();
+                    if (current != null && current.expiry == token) playerData.setVisibleBoundaries(null);
                 },
                 20L * 60);
     }
@@ -552,6 +557,29 @@ public abstract class BoundaryVisualization
                     new DelayedVisualizationTask(visualization, playerData, event),
                     1L);
         }
+    }
+
+    /** Re-select the provider for an active view without clearing the player's editing session. */
+    public static void refreshGlow(@NotNull Player player, @NotNull PlayerData data)
+    {
+        BoundaryVisualization current = data.getVisibleBoundaries();
+        if (current == null || !current.canVisualize(player)) return;
+        IntVector origin = current.visualizeFrom;
+        if (!CompatUtil.ownsChunk(current.world, origin.x() >> 4, origin.z() >> 4)) return;
+
+        // Addons may supply a renderer or remove boundaries. Give them a copy, just like a new view.
+        BoundaryVisualizationEvent event = new BoundaryVisualizationEvent(player, current.elements, current.height);
+        Bukkit.getPluginManager().callEvent(event);
+        if (data.getVisibleBoundaries() != current || !current.canVisualize(player)) return;
+        event.getBoundaries().removeIf(Objects::isNull);
+        if (event.getBoundaries().isEmpty()) return;
+        BoundaryVisualization next = event.getProvider().create(current.world, origin, current.height);
+        if (next == current) return;
+        next.elements.addAll(event.getBoundaries());
+        next.expiry = current.expiry;
+        // apply() swaps the two views and reverts the old one exactly once. Going through null
+        // here would discard an in-progress shaped preview and leave a gap before the redraw.
+        new DelayedVisualizationTask(next, data, event).run();
     }
 
     private static boolean containsShapedClaim(@NotNull Collection<Boundary> boundaries)

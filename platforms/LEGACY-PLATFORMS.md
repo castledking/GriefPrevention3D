@@ -1,8 +1,8 @@
 # Legacy Minecraft compatibility
 
-**Development branch `feat/legacy-platforms`** · test record for the 19.3.9 development checkout · 2026-12-26
+**Development branch `feat/legacy-platforms`** · 20.0.0 release candidates · 2026-12-26
 
-The version string matches the starting checkout. Previously published 19.3.9 files do not include these changes. This work adds opt-in builds and tests. All new targets are **experimental**. No new target has full protection coverage or production approval.
+The original test matrix was built on the 19.3.9 development checkout. Published 19.3.9 files do not include these changes. The new targets remain **experimental**. No new platform has full protection coverage or production approval. See [20.0.0 packaging](#packaging-and-release-policy) for the exact candidate set.
 
 ## How to read the matrix
 
@@ -173,11 +173,53 @@ Use exact connected names for account and ownership changes. Ownership changes r
 
 Staff tests exercise the inventory after de-op and re-op as well as ordinary-player denials. The historical loaders and native Forge recheck open menus when the server removes an operator. Beta Bukkit polls active sessions and checks access before each staff-dependent inventory transaction. On b1092, removing a permission and handling a click before the next tick allowed three diamonds to leave the chest. [The Beta tests](poseidon/README.md#open-inventory-protection) now verify immediate denial on all five hosts, plus continued use when the player has ordinary container trust.
 
+### Live glow changes
+
+With display support, `/gpglow on`, `off` or `toggle` sets server-wide glow and refreshes active boundaries. `/claim glow` and `/claimglow` control one viewer’s preference. Neither command starts a new inspection. A player who opted out stays opted out when global glow returns. Servers and clients without block displays keep their fake block markers.
+
+### Command suggestions
+
+PaperSpigot `ab9e48b` returned `kit` for `/claim k` and `/claimkit` for `/claimk` to a non-operator. Arm swings no longer register a sulfur cube search on versions without that entity. Release 1.7.10 Legacy Fabric, Ornithe and native Forge also return server completions for the configured claim commands. SugarTab can show these answers as a dropdown on the client. Beta 1.7.3 has no native completion packets.
+
 ### Boundary previews
 
 The command and stick use the [same outline calculation](legacy-common/src/main/java/com/griefprevention/legacy/LegacyOutline.java). A normal 2D rectangle shows 12 positions, with four glowstone corners and two gold nibs at each corner, one block along each adjoining edge. Shaped claims mark every turn, including inward bends. Short edges share coincident nibs and glowstone takes precedence. The markers follow the local floor, including inside caves. The vertical search stops after 16 blocks and skips columns with no nearby floor. Volumes keep their exact floor and ceiling outlines, connected at the corners. Long 3D edges use spaced markers to keep each preview within 512 positions. Only the inspecting player receives block changes in loaded chunks. The server leaves the world untouched.
 
 On Beta Bukkit, right-click into the distance to inspect the first targeted block or sneak and right-click to see nearby claims. See the [Beta configuration and language settings](poseidon/README.md#configuration-and-language).
+
+### Claim kits
+
+`/claimkit` and `/claim kit` give the same kit. The permission `griefprevention.claimkit` defaults to true. Both spellings and configured aliases accept one online player name.
+
+- `griefprevention.claimkit.others` allows `/claimkit Alex` and `/claim kit Alex`. Without a bypass, a successful grant starts Alex’s cooldown. A staff member’s own timer is independent.
+- `griefprevention.claimkit.bypass` skips the cooldown check and leaves any existing receipt unchanged. The kit must still be enabled, valid and fit in the recipient’s inventory.
+- Both permissions default to operators and are children of `griefprevention.admin.*`. On historical mod loaders the operator check controls both abilities. Use the exact connected name there. Legacy commands require a player. The Bukkit and modern mod consoles can name a recipient.
+
+Set these entries under the existing `GriefPrevention.Claims` section in `config.yml`.
+
+```yaml
+GriefPrevention:
+  Claims:
+    ClaimKit:
+      - GOLDEN_SHOVEL 1
+      - STICK 1
+    ClaimKitDelay: 86400
+```
+
+The list accepts up to 36 entries. Each item can have an optional count of 1 to 64. Use available item names for your server version. Older adapters translate the default shovel name to the historical item. Set `ClaimKit: []` to disable it or `ClaimKitDelay: 0` to allow repeated requests. Both commands check the entire kit against ordinary inventory slots before delivering anything. They never drop excess items on the ground. Invalid entries and lack of space do not start a cooldown.
+
+A successful grant records the time in a separate `ClaimKitData/<account UUID>` file under the server's GP3D data directory. The wait is measured in seconds and survives restarts. Changing the delay applies to the last successful grant. A denial shows a compact remaining time such as `23h 59m`. The name-to-UUID migration also moves those receipts.
+
+On Bukkit and modern mod loaders, use `/gpreload` after editing. On historical loaders, restart the server. The optional `alias.yml` next to `config.yml` can customize kit names. The historical servers do not generate an alias file. The built-in `/claimkit` remains available even with extra aliases.
+
+```yaml
+subcommands:
+  claim:
+    kit:
+      enable: true
+      commands: [kit, tools]
+      standalone: [claimkit, gettools]
+```
 
 ### Data and identity
 
@@ -224,16 +266,21 @@ The modern client task depends on the existing boot and linkage tasks. The stand
 
 ## Packaging and release policy
 
-Ordinary builds keep the existing Universal JAR and public metadata. The JDK 21 Gradle run produced 5,515,386 bytes for Universal, under the repository's 5,639,043-byte cap but over the requested 5 MB. Use `./gradlew -PlegacyPlatforms=true :checkSplitJars` for separate test candidates under `build/experimental/split/`. Install one matching JAR in place of Universal. The hybrid companion requirements above still apply.
+Run `./gradlew -PlegacyPlatforms=true :stageReleaseAssets` with JDK 21 and Python 3. The [stager](legacy-tests/release_assets.py) writes six JARs and `GriefPrevention3D-20.0.0.json` under `build/release-assets/`. It checks the source reports, content hashes and decimal 5 MB limit before replacing a build. The manifest records every Minecraft tag, loader, byte count, SHA-256 and both Modrinth version fields. Staging has no network publication step. CASTLEDCODEX independently validates this set and handles any future publication.
 
-| Candidate | Bytes on this build | Client and restart evidence across builds |
-| --- | ---: | --- |
-| Bukkit | 1,696,968 | CraftBukkit, Spigot and PaperSpigot 1.7.10, Crucible 5.4 with companion, Spigot 1.8.8, Paper, Purpur and Folia 1.21.11 |
-| Fabric | 3,092,355 | Fabric 1.14, 1.14.4, 1.15.2, 1.16, 1.16.5, 1.18.2, 1.21.11 and 26.2–26.4.1. Quilt 1.14.4, 1.16.5, 26.2 and 26.3 with Fabric API |
-| NeoForge | 2,538,208 | 1.20.2, 1.21.10, 1.21.11 and 26.2–26.4.1. Intermittent login failures without the experimental companion on the three tested 26.4.x betas |
+| Modrinth name and version | Minecraft targets | Installation |
+| --- | --- | --- |
+| `20.0.0+paper` | 78 tags, 1.7.10 through 26.4.1 | `GriefPrevention3D.jar` in `plugins/` on Bukkit, Spigot, Paper, Purpur or Folia, where available |
+| `20.0.0+fabric` | 50 tags, 1.14 through 26.4.1 | Fabric JAR and matching Fabric API |
+| `20.0.0+neoforge` | 1.20.2–1.21.11, 26.1.2, 26.2 and 26.3 | NeoForge JAR |
+| `20.0.0+babric` | Beta 1.7.3 | Babric JAR with Babric mappings |
+| `20.0.0+quilt` | [14 exact versions](quilt-26.4/README.md#ranged-quilt-candidate) | Quilt JAR. Add matching Fabric API through 26.3. Omit it for 26.4 and 26.4.1. |
+| `20.0.0+legacy-fabric` | 1.7.10 | LegacyFabric JAR with Legacy Fabric mappings |
 
-The [split verifier](legacy-tests/split.py) compares Bukkit byte for byte with the plugin and all file contents with the same build's Universal JAR. It checks that each mod has its own adapter set, descriptors and Mixins, that the union covers every Universal file, and that no split exceeds 5,000,000 bytes. Local negative controls rejected a missing alias file, a Bukkit descriptor in Fabric and a 5,000,001-byte JAR. CI builds and verifies the three candidates. The negative controls ran locally. JDK 21 and 25 builds can produce different bytecode and hashes. The evidence above samples each adapter and does not repeat the entire Universal version matrix.
+Install only the matching JAR. The 19.x Universal build still serves as a compatibility reference and exceeds 5 MB. The [split verifier](legacy-tests/split.py) compares the Bukkit plugin and mod adapters with that build. The split report covers only the new 1.7.10 tag for Bukkit. The final Paper listing combines that tag with the established Bukkit family and the remaining release tags through 26.4.1. This range does not imply testing every possible server fork on every tag.
 
-The report at `build/reports/legacy/split.json` contains SHA-256 hashes, per-loader draft game lists and `publish: false`. The Bukkit draft covers only the additional 1.7.10 experiment. The NeoForge draft holds 26.4 and 26.4.1 pending stable logins. Existing release settings and assembled runtime ranges are unchanged. The separate Thermos plugin is 1,587,110 bytes and standalone Quilt is 1,298,707 bytes on the JDK 21 build. The experimental NeoForge login builds are 1,307,616 bytes for the 26.4-only standalone JAR and 2,542,749 bytes for the ranged JAR. Their [verifier](neoforge-26.4-compat/verify.py) records the hold and hashes in the module’s `build/reports/login.json`. Each other experimental JAR is below 860 KB.
+**Candidate evidence.** Before adding claim kits, the staged Fabric and NeoForge JARs passed claim creation and restart on all 50 and 20 listed versions. NeoForge 1.21.2 needed a rerun after the first JVM timed out during shutdown following the world save. The [Quilt tests](quilt-26.4/README.md#200-test-results) covered 14 versions. Two-player protection tests covered Fabric and Quilt 26.2–26.4.1 and NeoForge 26.2–26.3. Paper 26.4.1 build 91 passed claim creation, chest denial, trust persistence, revocation, resizing and abandonment with two protocol clients. The protocol tests do not verify graphical rendering.
 
-[The manifest generator](legacy-tests/artifacts.py) writes `build/reports/legacy/artifacts.json` with draft GitHub asset labels and [Modrinth version fields](https://docs.modrinth.com/api/operations/createversion/). The [standalone Quilt check](quilt-26.4/verify.py) writes a separate report at `platforms/quilt-26.4/build/reports/quilt.json` for exactly 26.4 and 26.4.1 with the Quilt loader. Publication is disabled. Do not union these tags into the existing universal release. Ornithe Gen1 and Gen2 need distinct profiles despite sharing the same Modrinth tag, and the two hybrid files have no suitable standalone loader tag. The Bukkit 1.7.10 and Quilt experiments do not change the published version ranges. Any future release needs profile-specific verification and matching changes to the external publisher.
+**Claim kit checks.** The new adapters passed cached linkage checks for 50 Fabric and 22 NeoForge versions. Runtime checks sampled the loader ranges and tested both command forms and cooldown persistence. See the [modern test commands](legacy-tests/modern/README.md) and [Paper regression](legacy-tests/bukkit-regression/README.md). These checks do not cover third-party inventory modifications.
+
+**Excluded candidates.** The [legacy report](legacy-tests/artifacts.py) and the [NeoForge login report](neoforge-26.4-compat/verify.py) remain separate test inputs. NeoForge 26.4 and 26.4.1 stay on hold for login stability. Beta Bukkit, Ornithe Gen1 and Gen2, Forge and hybrid companions remain available for local testing only. The two Ornithe generations have incompatible mappings. A Bukkit plugin alone cannot establish protection for modded machines.

@@ -27,7 +27,7 @@ public class SulfurCubeHandler implements Listener
      * Sulfur cubes arrived in Minecraft 26.2. Older servers have nothing to protect, and 1.8.8 has
      * no {@code ProjectileHitEvent.getHitEntity()} to call.
      */
-    private static final boolean SULFUR_CUBES = CompatUtil.canCheckEntityType("SulfurCube");
+    static final boolean SUPPORTED = CompatUtil.canCheckEntityType("SulfurCube");
 
     private final GriefPrevention instance;
     private final DataStore dataStore;
@@ -41,7 +41,7 @@ public class SulfurCubeHandler implements Listener
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlayerSwing(PlayerAnimationEvent event)
     {
-        if (event.getAnimationType() != PlayerAnimationType.ARM_SWING)
+        if (!SUPPORTED || event.getAnimationType() != PlayerAnimationType.ARM_SWING)
             return;
 
         Player player = event.getPlayer();
@@ -86,7 +86,7 @@ public class SulfurCubeHandler implements Listener
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onProjectileHit(ProjectileHitEvent event)
     {
-        if (!SULFUR_CUBES)
+        if (!SUPPORTED)
             return;
 
         Entity cube = event.getHitEntity();

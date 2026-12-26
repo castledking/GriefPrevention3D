@@ -191,6 +191,14 @@ Messages:
   CreateClaimInsufficientBlocks: Nemáš dostatek bloků na claimnutí celé této oblasti. Potřebuješ ještě {0} bloků.
   AbandonClaimAdvertisement: Chceš-li smazat jiný claim a uvolnit bloky, použij /abandonclaim.
   CreateClaimFailOverlapShort: Tvá vybraná oblast se překrývá s existujícím claimem.
+  ClaimKitReceived: "Dostal jsi sadu pro ochranu pozemků."
+  ClaimKitGiven: "Sadu dostal hráč {0}."
+  ClaimKitOtherCooldown: "{0} může získat další sadu za {1}."
+  ClaimKitOtherNoSpace: "{0} nemá na sadu dost místa v inventáři."
+  ClaimKitCooldown: "Další sadu si můžeš vyzvednout za {0}."
+  ClaimKitNoSpace: "Uvolni v inventáři místo pro celou sadu."
+  ClaimKitInvalid: "Sada pro ochranu pozemků je chybně nastavená. Kontaktuj správce."
+  ClaimKitDisabled: "Sady pro ochranu pozemků jsou na tomto serveru vypnuté."
   CreateClaimSuccess: Claim vytvořen! Použij /trust pro sdílení s přáteli.
   RescueAbortedMoved: Pohnul ses! Záchrana zrušena.
   OnlyOwnersModifyClaims: Pouze {0} může upravovat tento claim.

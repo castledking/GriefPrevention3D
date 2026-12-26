@@ -19,6 +19,7 @@ import net.minecraft.entity.vehicle.HopperMinecartEntity;
 import net.minecraft.entity.vehicle.InventoryMinecartEntity;
 import net.minecraft.inventory.DoubleInventory;
 import net.minecraft.inventory.Inventory;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.network.packet.s2c.play.BlockUpdateS2CPacket;
@@ -30,6 +31,7 @@ import net.minecraft.world.World;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 public final class Game
@@ -89,6 +91,12 @@ public final class Game
 
     // Keep the existing operator permission check independent of the chat label.
     static boolean admin(ServerPlayerEntity player) { return player.canUseCommand(3, "gp3d"); }
+    static Item kitItem(String name, int id)
+    {
+        return id > 0 ? Item.byId(id) : (Item) Item.REGISTRY.get(name.toLowerCase(Locale.ROOT));
+    }
+
+    static boolean plain(ItemStack stack) { return !stack.hasNbt(); }
     static boolean stick(ItemStack stack) { return stack.getItem() == Items.STICK; }
 
     static boolean solid(World world, int x, int y, int z)

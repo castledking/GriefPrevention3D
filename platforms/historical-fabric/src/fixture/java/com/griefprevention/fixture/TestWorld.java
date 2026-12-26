@@ -33,6 +33,15 @@ public final class TestWorld
             case "disconnect":
                 Blocks.disconnect(player);
                 return;
+            case "kit":
+                ItemStack[] slots = player.inventory.items;
+                check(slots[0] != null && slots[0].getItem() == Blocks.shovel().getItem() && slots[0].size == 1,
+                        "missing golden shovel");
+                check(slots[1] != null && slots[1].getItem() == Blocks.stick().getItem() && slots[1].size == 1,
+                        "missing stick");
+                check(slots[2] == null, "unexpected extra kit");
+                slots[0] = slots[1] = null;
+                break;
             case "prepare":
                 // A known surface with a dip, a raised step, a pond and dyed wool.
                 // Keep the pond enclosed and put the step outside the player path.

@@ -12,6 +12,7 @@ import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FabricSettingsTest
@@ -20,6 +21,47 @@ class FabricSettingsTest
 
     @TempDir
     Path dataFolder;
+
+    @Test
+    void claimKitIsSeededAndReloadedWithoutReplacingCustomDisabledOrInvalidLists() throws Exception
+    {
+        Path config = dataFolder.resolve("config.yml");
+        Files.writeString(config, "GriefPrevention:\n  Claims:\n    InitialBlocks: 1234\n");
+        FabricDataFolder.ensureDefaults(dataFolder, LOGGER);
+        FabricSettings settings = new FabricSettings(dataFolder, LOGGER);
+        assertTrue(Files.readString(config).contains("ClaimKit:\n      - 'GOLDEN_SHOVEL 1'\n      - 'STICK 1'"));
+        assertEquals("GOLDEN_SHOVEL", settings.claimKit().items().get(0).name());
+        assertEquals("STICK", settings.claimKit().items().get(1).name());
+        assertTrue(Files.readString(config).contains("ClaimKitDelay: 86400"));
+        assertEquals(86400L, settings.claimKitDelay());
+
+        String path = "GriefPrevention:\n  Claims:\n    ClaimKit:";
+        Files.writeString(config, path + "\n      - 'modid:special_tool 2'\n");
+        FabricDataFolder.ensureDefaults(dataFolder, LOGGER);
+        settings.reload();
+        assertEquals(1, settings.claimKit().items().size());
+        assertEquals("MODID:SPECIAL_TOOL", settings.claimKit().items().get(0).name());
+        assertEquals(2, settings.claimKit().items().get(0).amount());
+
+        Files.writeString(config, path + " []\n");
+        FabricDataFolder.ensureDefaults(dataFolder, LOGGER);
+        settings.reload();
+        assertTrue(settings.claimKit().items().isEmpty());
+
+        Files.writeString(config, path + " ['STICK 1', 'DIRT 0']\n");
+        FabricDataFolder.ensureDefaults(dataFolder, LOGGER);
+        settings.reload();
+        assertNull(settings.claimKit());
+
+        Files.writeString(config, path + " ['minecraft:stick 3']\n    ClaimKitDelay: -1\n");
+        settings.reload();
+        assertNull(settings.claimKit());
+
+        Files.writeString(config, path + " ['minecraft:stick 3']\n    ClaimKitDelay: 0\n");
+        settings.reload();
+        assertEquals(3, settings.claimKit().items().get(0).amount());
+        assertEquals(0L, settings.claimKitDelay());
+    }
 
     @Test
     void combatBordersAreOptInAndReloadable() throws Exception

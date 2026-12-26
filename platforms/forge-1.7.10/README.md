@@ -26,10 +26,15 @@ The build pins the server, Forge, MCP SRG, SpecialSource, LaunchWrapper and ASM 
 
 ## Native Forge commands
 
+Use a matching Forge client. A Java 8 client with Forge 10.13.4.1614 and no client mods completed login, received both kit items and saw the cooldown on the second request. A vanilla client can stall during FML negotiation. GP3D stays on the server.
+
+Operators can give a kit with `/claimkit ForgeMember` or `/claim kit ForgeMember` without changing that player’s cooldown. Name completion uses connected players. The same command without a name is available to everyone.
+
 The native mod registers the shared [legacy commands](../legacy-common/src/main/java/com/griefprevention/legacy/LegacyCommands.java) for connected players. If another mod already owns a label, Forge keeps the existing command and logs a warning. The hybrid companion leaves player commands to Bukkit.
 
 | Action | Commands |
 | --- | --- |
+| Get claim tools | `/claimkit` or `/claim kit` |
 | Create or inspect | `/claim [radius]`, `/claim create [radius]`, `/claim show`, `/claim blocks`, `/claimslist`, `/claim help` |
 | Create other shapes | `/claim 3d <radius> <height>`, `/claim shape <x,z> ...`, `/claim sub <radius> [height]`, `/claim subshape <x,z> ...` |
 | Resize or merge | `/claim resize <radius> [height]`, `/claim extend <direction> <amount>`, `/extendclaim <amount>` in the direction you face, `/claim merge <id>` |
@@ -37,6 +42,8 @@ The native mod registers the shared [legacy commands](../legacy-common/src/main/
 | Change settings | `/claim pvp` or `/claimpvp`, `/claim restrictsubclaim` or `/restrictsubclaim` |
 | Remove a claim | `/claim abandon` or `/abandonclaim` |
 | Create an administrative claim | `/aclaim create [radius]` requires operator permissions. |
+
+The kit gives one golden shovel and one stick per player every 24 hours. Edit `GriefPrevention.Claims.ClaimKit` and `ClaimKitDelay` in `config/GriefPrevention3D/config.yml`. Both commands share one saved cooldown. A full inventory or invalid entry leaves the whole kit unclaimed. The [optional kit alias example](../poseidon/README.md#claim-kit) also works in `config/GriefPrevention3D/alias.yml`.
 
 The [staff command reference](../LEGACY-PLATFORMS.md#staff-commands) covers native server operators. Use `/aclaim help` in game. `/ignoreclaims` is temporary. It grants direct block and container access and leaves ownership, trust management, automated actors and PvP rules unchanged.
 

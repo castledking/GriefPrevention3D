@@ -29,6 +29,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -237,6 +238,45 @@ class UnifiedCommandAliasBehaviorTest
 
         verify(claimsListPluginCommand, never()).setExecutor(any());
         assertTrue(!command.onTabComplete(sender, mock(Command.class), "claim", new String[] { "" }).contains("list"));
+    }
+
+    @Test
+    void translatedClaimKitStillRequiresItsOwnPermission(@TempDir Path tempDir) throws Exception
+    {
+        CommandAliasConfiguration aliases = loadAliases(tempDir,
+                "enabled: true\nsubcommands:\n  claim:\n    kit:\n      enable: true\n"
+                        + "      commands: [tools]\n      standalone: [claimtools]\n");
+        GriefPrevention plugin = newPlugin(aliases);
+        GriefPrevention.instance = plugin;
+        Player player = mock(Player.class);
+        when(player.hasPermission("griefprevention.claims")).thenReturn(true);
+        doCallRealMethod().when(plugin).handleClaimKitCommand(any(), any(String[].class));
+
+        UnifiedClaimCommand command = new UnifiedClaimCommand(plugin);
+        assertTrue(command.onCommand(player, mock(Command.class), "claim", new String[] { "tools" }));
+        verify(player).hasPermission("griefprevention.claimkit");
+        verify(plugin.dataStore).getMessage(player, Messages.NoPermissionForCommand);
+        verify(player, never()).getInventory();
+    }
+
+    @Test
+    void translatedKitRequiresOthersBeforeLookupEvenWithBypass(@TempDir Path tempDir) throws Exception
+    {
+        CommandAliasConfiguration aliases = loadAliases(tempDir,
+                "enabled: true\nsubcommands:\n  claim:\n    kit:\n      commands: [tools]\n      standalone: [claimtools]\n");
+        GriefPrevention plugin = newPlugin(aliases);
+        GriefPrevention.instance = plugin;
+        Player player = mock(Player.class);
+        when(player.hasPermission("griefprevention.claims")).thenReturn(true);
+        when(player.hasPermission("griefprevention.claimkit")).thenReturn(true);
+        when(player.hasPermission("griefprevention.claimkit.bypass")).thenReturn(true);
+        doCallRealMethod().when(plugin).handleClaimKitCommand(any(), any(String[].class));
+        UnifiedClaimCommand handler = new UnifiedClaimCommand(plugin);
+        Command label = mock(Command.class);
+        assertTrue(handler.onCommand(player, label, "claim", new String[]{"tools", "Guest"}));
+        verify(player).hasPermission("griefprevention.claimkit.others");
+        verify(plugin.dataStore).getMessage(player, Messages.NoPermissionForCommand);
+        assertTrue(handler.onTabComplete(player, label, "claim", new String[]{"tools", "G"}).isEmpty());
     }
 
     private static CommandAliasConfiguration loadAliases(Path tempDir, String yaml) throws Exception

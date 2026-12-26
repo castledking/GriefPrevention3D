@@ -30,6 +30,21 @@ public class UnifiedClaimCommand extends UnifiedCommandHandler {
         registerSubcommand("untrust", requires("griefprevention.untrust", this::handleUntrust));
         registerSubcommand("trustlist", requires("griefprevention.trustlist", this::handleTrustList));
         registerSubcommand("list", requires("griefprevention.claimslist", this::handleList));
+        TabExecutor kit = new TabExecutor() {
+            @Override public boolean onCommand(CommandSender sender, org.bukkit.command.Command command,
+                                               String label, String[] args) {
+                return plugin.handleClaimKitCommand(sender, args);
+            }
+
+            @Override public List<String> onTabComplete(CommandSender sender, org.bukkit.command.Command command,
+                                                        String alias, String[] args) {
+                return args.length == 1 && sender.hasPermission("griefprevention.claimkit")
+                        && sender.hasPermission("griefprevention.claimkit.others")
+                        ? TabCompletions.visiblePlayers(sender, args) : java.util.Collections.emptyList();
+            }
+        };
+        registerSubcommand("kit", kit);
+        registerSubcommand("glow", requires("griefprevention.glow", plugin::handleClaimGlowCommand));
         registerSubcommand("mode", createModeTabExecutor());
         registerSubcommand("restrictsubclaim", requires("griefprevention.restrictsubclaim", this::handleRestrictSubclaim));
         registerSubcommand("explosions", requires("griefprevention.claimexplosions", createExplosionsTabExecutor()));
@@ -53,6 +68,8 @@ public class UnifiedClaimCommand extends UnifiedCommandHandler {
         registerStandaloneCommand(Alias.ClaimUntrust, requires("griefprevention.untrust", this::handleUntrust));
         registerStandaloneCommand(Alias.ClaimTrustlist, requires("griefprevention.trustlist", this::handleTrustList));
         registerStandaloneCommand(Alias.ClaimList, requires("griefprevention.claimslist", this::handleList));
+        registerStandaloneCommand(Alias.ClaimKit, kit);
+        registerStandaloneCommand(Alias.ClaimGlow, requires("griefprevention.glow", plugin::handleClaimGlowCommand));
         registerStandaloneCommand(Alias.ClaimMode, createModeTabExecutor());
         registerStandaloneCommand(Alias.ClaimRestrictSubclaim,
                 requires("griefprevention.restrictsubclaim", this::handleRestrictSubclaim));

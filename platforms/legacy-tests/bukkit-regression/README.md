@@ -26,6 +26,21 @@ On 2026-12-26 the [1.7.10 combat, siege and lightning fixes](../../bukkit-1.7.10
 
 A failed assertion or timeout gives a nonzero exit code. The printed temporary directory contains the disposable world, `initial.log`, `restart.log` and `clients.log` for diagnosis. Remove that directory after reviewing the logs. These checks cover specific Bukkit regressions. They do not establish complete protection coverage or verify rendering in a graphical client.
 
+## Paper 26.4.1
+
+This opt-in check uses Python 3, Java 25 and the local [26.x protocol client](../modern/client26.py). Point it at a trusted Paper 26.4.1 directory containing `server.jar`, `cache/mojang_26.4.1.jar`, `plugins/GriefPrevention3D.jar` and your previously accepted `eula.txt`. Only those four files are copied. The test binds a new server to loopback, uses default English settings and deletes its temporary world on exit. Redirect output to retain both server logs.
+
+```sh
+python3 -B platforms/legacy-tests/bukkit-regression/paper26.py \
+  --server-dir "/path/to/Paper 26.4.1 Server" --java /path/to/jdk25/bin/java
+```
+
+Both starts must enable GP3D. Two players check access to a chest before claiming, after denial and after container trust. They reconnect after restart to verify trust persists, then test revocation, extension with a golden shovel, the claim block refund and access after abandonment. Look for both `PASS` lines and a zero exit code.
+
+Add `--glow` to the Paper 26.4.1 command to test live changes and persistence. On build 91 a second player toggled global glow while the owner held an active visualization. Personal changes, the saved opt-out on restart, and all twelve private marker positions passed the [packet checks](../modern/README.md#refreshing-active-glow). The same build restored nearby markers when entering shaped mode.
+
+The owner gets the shovel and stick from `/claimkit`. The default one-day cooldown must also apply to `/claim kit` and survive restart. With one slot free, the guest must receive neither item and incur no cooldown. The test reloads invalid, empty and custom kits in the disposable world, then checks that a zero delay permits both commands back to back.
+
 ## Folia region changes
 
 First run the ordinary test with Folia and GP3D alone. Keep its printed temporary directory for the second run. Use the same Folia build and a full Java 21 JDK with `java`, `javac` and `jar` in the same directory.

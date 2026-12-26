@@ -131,6 +131,31 @@ public enum Alias {
         "pvetrust"
     ),
 
+    ClaimGlow(
+        "enable: true\n" +
+        "commands: [glow]\n" +
+        "standalone: [claimglow]\n" +
+        "usage: \"/claim glow [on|off|toggle]\"\n" +
+        "description: Toggle glow on your claim boundaries.\n" +
+        "permission: griefprevention.glow\n" +
+        "arguments:\n" +
+        "  state:\n" +
+        "    options:\n" +
+        "      on: [on]\n" +
+        "      off: [off]\n" +
+        "      toggle: [toggle]\n",
+        "claimglow"
+    ),
+
+    ClaimKit(
+        "enable: true\n" +
+        "commands: [kit]\n" +
+        "standalone: [claimkit]\n" +
+        "usage: \"/claim kit [player]\"\n" +
+        "description: Receive a claim kit or give one to an online player.\n",
+        "claimkit"
+    ),
+
     ClaimList(
         "enable: true" + "\n" +
 "commands: [list]" + "\n" +
@@ -655,6 +680,27 @@ public enum Alias {
 "      standalone: [trustlist]" + "\n" +
 "      usage: \"/claim trustlist\"" + "\n" +
 "      description: Show players who have access to this claim." + "\n" +
+"" + "\n" +
+"    glow:\n" +
+"      enable: true\n" +
+"      commands: [glow]\n" +
+"      standalone: [claimglow]\n" +
+"      usage: \"/claim glow [on|off|toggle]\"\n" +
+"      description: Toggle glow on your claim boundaries.\n" +
+"      permission: griefprevention.glow\n" +
+"      arguments:\n" +
+"        state:\n" +
+"          options:\n" +
+"            on: [on]\n" +
+"            off: [off]\n" +
+"            toggle: [toggle]\n" +
+"\n" +
+"    kit:" + "\n" +
+"      enable: true" + "\n" +
+"      commands: [kit]" + "\n" +
+"      standalone: [claimkit]" + "\n" +
+"      usage: \"/claim kit [player]\"" + "\n" +
+"      description: Receive a claim kit or give one to an online player." + "\n" +
 "" + "\n" +
 "    list:" + "\n" +
 "      enable: true" + "\n" +

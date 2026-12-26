@@ -47,6 +47,8 @@ import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.inventory.InventoryPickupItemEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerAnimationEvent;
+import org.bukkit.event.player.PlayerAnimationType;
 import org.bukkit.event.vehicle.VehicleMoveEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -70,6 +72,19 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
     private PlayerData siegeAttacker;
     private boolean cancelledClick;
     private double previousHealth;
+
+    // The full PaperSpigot jar exposes both the old int and the new double getter.
+    private static double numericGetter(Object receiver, String method)
+    {
+        try
+        {
+            return ((Number) receiver.getClass().getMethod(method).invoke(receiver)).doubleValue();
+        }
+        catch (ReflectiveOperationException failure)
+        {
+            throw new AssertionError(failure);
+        }
+    }
     private boolean awaitingHit;
     private final java.util.Set<Integer> hopperEvents = new java.util.HashSet<>();
     private final java.util.Set<String> pickupEvents = new java.util.HashSet<>();
@@ -79,10 +94,17 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
+    public void onSwing(PlayerAnimationEvent event) {
+        if (event.getPlayer() == owner && event.getAnimationType() == PlayerAnimationType.ARM_SWING) {
+            getLogger().info("GP3D_ARM_SWING " + owner.getEntityId());
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
     public void onDamage(EntityDamageByEntityEvent event) {
         if (!awaitingHit || event.getDamager() != owner || event.getEntity() != guest) return;
         awaitingHit = false;
-        check(event.getCause() == EntityDamageEvent.DamageCause.ENTITY_ATTACK && event.getDamage() > 0,
+        check(event.getCause() == EntityDamageEvent.DamageCause.ENTITY_ATTACK && numericGetter(event, "getDamage") > 0,
                 "expected melee damage");
         getLogger().info("GP3D_MELEE cancelled=" + event.isCancelled());
     }
@@ -186,6 +208,9 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
         check(!owner.isOp() && (guest == null || !guest.isOp()), "non-operator players required");
         if (guest == null) check(siegeAttacker != null && siegeAttacker.siegeData == null, "unexpected logout");
         switch (args[0]) {
+            case "swing":
+                getLogger().info("GP3D_SWING_PLAYER " + owner.getEntityId());
+                break;
             case "hoppers-on":
             case "hoppers-off":
                 check(gp.config_claims_hoppersRequireBuildTrust == args[0].equals("hoppers-on"), "hopper configuration");
@@ -195,6 +220,11 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
                 guest.teleport(new Location(world, 9.5, 4, 8.5));
                 owner.setItemInHand(new ItemStack(Material.GOLD_SPADE));
                 world.getBlockAt(8, 4, 9).setType(Material.CHEST);
+                break;
+            case "kit":
+                check(owner.getInventory().contains(Material.GOLD_SPADE, 1), "legacy shovel in kit");
+                check(owner.getInventory().contains(Material.STICK, 1), "stick in kit");
+                owner.getInventory().clear();
                 break;
             case "untrusted":
                 check(at(8, 4, 8).getArea() == 121, "11 by 11 claim");
@@ -373,19 +403,19 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
                 // ticksLived from disk, so it cannot tell us how long this login has lasted.
                 Bukkit.getScheduler().scheduleSyncDelayedTask(this, () -> {
                     checkCombat(false);
-                    previousHealth = guest.getHealth();
+                    previousHealth = numericGetter(guest, "getHealth");
                     awaitingHit = true;
                     getLogger().info("GP3D_MELEE_TARGET " + guest.getEntityId());
                 }, claimed ? 70L : 1L);
                 return true;
             case "hit-claimed":
-                check(!awaitingHit && guest.getHealth() == previousHealth, "claim failed to prevent damage");
+                check(!awaitingHit && numericGetter(guest, "getHealth") == previousHealth, "claim failed to prevent damage");
                 checkCombat(false);
                 break;
             case "hit":
-                check(!awaitingHit && guest.getHealth() < previousHealth, "melee did not damage the guest");
+                check(!awaitingHit && numericGetter(guest, "getHealth") < previousHealth, "melee did not damage the guest");
                 checkCombat(true);
-                getLogger().info("GP3D_COMBAT health=" + previousHealth + " -> " + guest.getHealth());
+                getLogger().info("GP3D_COMBAT health=" + previousHealth + " -> " + numericGetter(guest, "getHealth"));
                 break;
             case "cart-combat":
                 checkCombat(true);

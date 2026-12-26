@@ -343,26 +343,11 @@ final class FabricFakeBlockVisualization
         }
 
         Map<BlockPos, Integer> glowIds = new HashMap<>();
-        boolean glow = FabricGlowingDisplays.supported()
-                && this.settings.tools().visualizationGlow()
-                && ClientProtocolLookup.supportsBlockDisplay(player.getUUID());
-        try
-        {
-            glow = glow && this.claims.claimBlockService().glowEnabled(player.getUUID());
-        }
-        catch (IOException ignored)
-        {
-            // If we can't read the player's glow setting, default to enabled.
-        }
         for (Map.Entry<BlockPos, FakeBlock> entry : fakeBlocks.entrySet())
         {
             sendBlock(player, entry.getKey(), entry.getValue().state);
-            if (glow)
-            {
-                FakeBlock block = entry.getValue();
-                glowIds.put(entry.getKey(), FabricGlowingDisplays.spawn(player, level, entry.getKey(), block.state, block.glowColor));
-            }
         }
+        updateGlow(player, level, fakeBlocks, glowIds);
 
         this.activeVisualizations.put(
                 player.getUUID(),
@@ -478,12 +463,54 @@ final class FabricFakeBlockVisualization
         }
     }
 
+    /** Change only the display overlay. Preserve fake blocks, edited points and the original expiry. */
+    void refreshGlow(@NotNull ServerPlayer player)
+    {
+        ActiveVisualization active = this.activeVisualizations.get(player.getUUID());
+        if (active == null || FabricVersionCompat.level(player) != active.level) return;
+        updateGlow(player, active.level, active.fakeBlocks, active.glowIds);
+    }
+
+    void refreshGlow(@NotNull MinecraftServer server)
+    {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) refreshGlow(player);
+    }
+
+    private void updateGlow(ServerPlayer player, ServerLevel level, Map<BlockPos, FakeBlock> blocks,
+                            Map<BlockPos, Integer> ids)
+    {
+        boolean glow = FabricGlowingDisplays.supported()
+                && this.settings.tools().visualizationGlow()
+                && ClientProtocolLookup.supportsBlockDisplay(player.getUUID());
+        try
+        {
+            glow = glow && this.claims.claimBlockService().glowEnabled(player.getUUID());
+        }
+        catch (IOException ignored)
+        {
+            // Keep the default enabled when a preference cannot be read.
+        }
+        if (!glow)
+        {
+            removeGlow(player, ids);
+        }
+        else if (ids.isEmpty())
+        {
+            blocks.forEach((pos, block) -> ids.put(pos,
+                    FabricGlowingDisplays.spawn(player, level, pos, block.state, block.glowColor)));
+        }
+    }
+
+    private static void removeGlow(ServerPlayer player, Map<BlockPos, Integer> ids)
+    {
+        if (ids.isEmpty()) return;
+        FabricGlowingDisplays.remove(player, ids.values().stream().mapToInt(Integer::intValue).toArray());
+        ids.clear();
+    }
+
     private static void restore(@NotNull ServerPlayer player, @NotNull ActiveVisualization active)
     {
-        if (!active.glowIds.isEmpty())
-        {
-            FabricGlowingDisplays.remove(player, active.glowIds.values().stream().mapToInt(Integer::intValue).toArray());
-        }
+        removeGlow(player, active.glowIds);
         if (FabricVersionCompat.level(player) != active.level)
         {
             return;

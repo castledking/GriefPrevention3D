@@ -121,8 +121,11 @@ Keep GP3D's combat timeout above zero. Both combatants use that timer, even when
   `/witherexplosions`
   Use this command to toggle wither explosions inside your claim.
 ####
-- **Fabric & NeoForge Support**
-  GriefPrevention3D builds ship as a single universal JAR for Spigot/Paper/Purpur/Folia, Fabric (1.14 – latest, requires Fabric API), and NeoForge (1.20.2 – 1.21.11 and 26.1.2 – latest, server-side only with no extra required dependencies). View the progress [here](https://github.com/castledking/GriefPrevention3D/blob/master/platforms/fabric-common/ROADMAP.md)
+- **Claim kit (20.0.0 candidate)**
+  Use `/claimkit` or `/claim kit` to receive a golden shovel and a stick once per day by default. Administrators can [change the items and delay](platforms/LEGACY-PLATFORMS.md#claim-kits).
+####
+- **Server downloads**
+  19.x uses the Universal JAR. The [20.0.0 candidates](platforms/LEGACY-PLATFORMS.md#packaging-and-release-policy) provide separate server JARs for the Bukkit family, Fabric, NeoForge, Babric, Quilt and Legacy Fabric. Install one matching file.
 ####
 ### Subtle Changes
   - **Per-Player Locale**: Enabled by default. Players receive messages in their client language when a translation is available, falling back to English. See [Supported Languages](#supported-languages) for the full list. Disable with `PerPlayerLocale: false` in config.yml.

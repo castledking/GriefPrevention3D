@@ -15,6 +15,23 @@ Experimental dedicated-server adapters. Pick exactly one JAR matching both the M
 | 1.7.10 | [Ornithe Gen1](https://meta.ornithemc.net/v3/versions/gen1/quilt-loader/1.7.10/0.31.0-beta.9/server/json) | Quilt 0.31.0-beta.9 | `OrnitheGen1-1.7.10.jar` | Functional tests and restart |
 | 1.7.10 | [Legacy Fabric](https://meta.legacyfabric.net/v2/versions/loader/1.7.10/0.19.3) | Fabric 0.19.3 | `LegacyFabric-1.7.10.jar` | Functional tests and restart |
 
+## Claim kit
+
+Operators can use `/claim kit GuestTester` or `/claimkit GuestTester` with an exact online name. Operator grants leave the recipient’s cooldown unchanged. Release 1.7.10 offers native command and kit alias completion with recipient names limited to operators. Beta has no native Tab transport.
+
+Connected players can use `/claimkit` or `/claim kit` to get a golden shovel and a stick. Both share a per-player cooldown that survives restart. Edit the existing `GriefPrevention.Claims` section of `config/GriefPrevention3D/config.yml` and restart the server to change the defaults.
+
+```yaml
+GriefPrevention:
+  Claims:
+    ClaimKit:
+      - GOLDEN_SHOVEL 1
+      - STICK 1
+    ClaimKitDelay: 86400
+```
+
+The delay is in seconds. Use `0` for unlimited requests or `ClaimKit: []` to disable kits. Beta accepts [common tool names](../legacy-common/src/main/java/com/griefprevention/legacy/LegacyKit.java) and numeric IDs such as `"284 1"`. Minecraft 1.7.10 can also look up item registry names. An unknown item or too little inventory space cancels the whole grant. To configure extra spellings, use the [kit alias example](../poseidon/README.md#claim-kit) in `config/GriefPrevention3D/alias.yml`.
+
 ## Ornithe Gen2 Beta on Quilt
 
 **The stock Gen2 Beta profiles still fail before mod loading.** Empty servers using [Quilt 0.30.2](https://meta.ornithemc.net/v3/versions/gen2/quilt-loader/b1.7.3/0.30.2/server/json) and [Quilt 0.31.0-beta.9](https://meta.ornithemc.net/v3/versions/gen2/quilt-loader/b1.7.3/0.31.0-beta.9/server/json) both exited with code 1. Quilt requests `official`, while [Gen2 Calamus](https://maven.ornithemc.net/releases/net/ornithemc/calamus-intermediary-gen2/b1.7.3/) supplies `clientOfficial` and `serverOfficial`. For an unmodified server profile, choose Gen1 and its matching Gen1 JAR.

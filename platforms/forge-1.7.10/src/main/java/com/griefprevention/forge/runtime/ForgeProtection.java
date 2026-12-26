@@ -2,6 +2,7 @@ package com.griefprevention.forge.runtime;
 
 import com.griefprevention.legacy.LegacyClaims;
 import com.griefprevention.legacy.LegacyCommands;
+import com.griefprevention.legacy.LegacyKit;
 import com.griefprevention.legacy.LegacyMarker;
 import com.griefprevention.legacy.LegacySurface;
 import com.griefprevention.protection.BlockPoint;
@@ -31,6 +32,7 @@ import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.inventory.InventoryLargeChest;
 import net.minecraft.inventory.Slot;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.network.PacketBuffer;
@@ -53,8 +55,11 @@ import net.minecraftforge.event.world.ExplosionEvent;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -89,7 +94,7 @@ public final class ForgeProtection extends BlockGuards
         MinecraftForge.EVENT_BUS.register(this);
         // CommandHandler replaces existing commands silently, including another mod's aliases.
         Map<?, ?> registered = event.getServer().func_71187_D().func_71555_a();
-        for (String label : LegacyCommands.names())
+        for (String label : store.commands.registeredNames())
         {
             if (registered.containsKey(label))
                 FMLLog.warning("GriefPrevention3D skipped /%s because it is already registered.", label);
@@ -188,11 +193,18 @@ public final class ForgeProtection extends BlockGuards
         @Override public String func_71518_a(ICommandSender sender) { return "/" + label; }
         @Override public boolean func_71519_b(ICommandSender sender) { return connected.containsKey(sender); }
 
+        @Override public List<String> func_71516_a(ICommandSender sender, String[] input)
+        {
+            if (!(sender instanceof EntityPlayerMP) || !connected.containsKey(sender) || input.length == 0)
+                return Collections.emptyList();
+            return store.suggestions(connected.get(sender), label, input, isOperator((EntityPlayerMP) sender));
+        }
+
         @Override public void func_71515_b(ICommandSender sender, String[] input)
         {
             if (!(sender instanceof EntityPlayerMP) || !connected.containsKey(sender)) return;
             EntityPlayerMP player = (EntityPlayerMP) sender;
-            String[] args = LegacyCommands.parse(label, input, player.field_70177_z, player.field_70125_A);
+            String[] args = store.commands.resolve(label, input, player.field_70177_z, player.field_70125_A);
             if (args == null) return;
             boolean success = execute(player, isOperator(player), x(player), y(player), z(player), args);
             if (success && LegacyCommands.changesAccess(args)) recheckWindows();
@@ -214,8 +226,43 @@ public final class ForgeProtection extends BlockGuards
         }
     }
 
+    private static final LegacyKit<ItemStack> KIT = new LegacyKit<ItemStack>()
+    {
+        @Override protected ItemStack resolve(String name)
+        {
+            int id = itemId(name);
+            Item item = id > 0 ? Item.func_150899_d(id) : (Item) Item.field_150901_e.func_82594_a(name.toLowerCase(Locale.ROOT));
+            return item == null ? null : new ItemStack(item);
+        }
+
+        @Override protected int count(ItemStack stack) { return stack.field_77994_a; }
+        @Override protected int limit(ItemStack stack) { return stack.func_77976_d(); }
+
+        @Override protected boolean matches(ItemStack current, ItemStack item)
+        {
+            return current.func_77973_b() == item.func_77973_b() && current.func_77960_j() == 0 && !current.func_77942_o();
+        }
+
+        @Override protected ItemStack copy(ItemStack item, int count)
+        {
+            ItemStack result = item.func_77946_l();
+            result.field_77994_a = count;
+            return result;
+        }
+    };
+
     private boolean execute(EntityPlayerMP player, boolean op, int x, int y, int z, String[] args)
     {
+        if (args.length > 0 && "kit".equals(args[0]))
+        {
+            String reply = store.giveKit(player, connected, args, op, op, KIT,
+                    target -> target.field_71071_by.field_70462_a, target -> {
+                        target.field_71071_by.func_70296_d();
+                        target.field_71070_bA.func_75142_b();
+                    }, (target, message) -> target.func_145747_a(new ChatComponentText(message)));
+            player.func_145747_a(new ChatComponentText(reply));
+            return true;
+        }
         if (args.length > 0 && "show".equalsIgnoreCase(args[0])) restore(player, markers.remove(player));
         LegacySurface surface = (bx, by, bz) -> {
             if (!visible(player, bx, by, bz)) return false;

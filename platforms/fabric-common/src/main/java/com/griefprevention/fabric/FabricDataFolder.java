@@ -3,6 +3,8 @@ package com.griefprevention.fabric;
 import com.griefprevention.claims.ClaimBlockConfigCodec;
 import com.griefprevention.claims.ClaimBlockConfigException;
 import com.griefprevention.claims.ClaimBlockSettings;
+import com.griefprevention.claims.ClaimKit;
+import com.griefprevention.claims.ClaimKitCooldown;
 import com.griefprevention.compat.Compat;
 import com.griefprevention.persistence.ClaimFileStore;
 import org.jetbrains.annotations.NotNull;
@@ -75,6 +77,9 @@ final class FabricDataFolder
                     + "      world_the_end: Disabled\n"
                     + "    InvestigationTool: STICK\n"
                     + "    ModificationTool: GOLDEN_SHOVEL\n"
+                    + "    ClaimKit:\n"
+                    + "      - '" + String.join("'\n      - '", ClaimKit.DEFAULT_ITEMS) + "'\n"
+                    + "    ClaimKitDelay: " + ClaimKitCooldown.DEFAULT_SECONDS + "\n"
                     + "    MinimumWidth: 5\n"
                     + "    MinimumArea: 100\n"
                     + "    AllowNestedSubClaims: false\n"

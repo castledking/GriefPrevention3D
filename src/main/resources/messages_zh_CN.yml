@@ -191,6 +191,14 @@ Messages:
   CreateClaimInsufficientBlocks: 你没有足够的方块来认领整个区域。你还需要 {0} 个方块。
   AbandonClaimAdvertisement: 要删除另一个领地并释放一些方块，请使用 /abandonclaim。
   CreateClaimFailOverlapShort: 你选择的区域与现有领地重叠。
+  ClaimKitReceived: "你已获得领地工具包。"
+  ClaimKitGiven: "已向 {0} 发放领地工具包。"
+  ClaimKitOtherCooldown: "{0} 还需等待 {1} 才能再次领取工具包。"
+  ClaimKitOtherNoSpace: "{0} 的背包空间不足，无法领取工具包。"
+  ClaimKitCooldown: "你可以在 {0} 后再次领取工具包。"
+  ClaimKitNoSpace: "请在物品栏中为整个领地工具包腾出空间。"
+  ClaimKitInvalid: "领地工具包配置有误，请联系管理员。"
+  ClaimKitDisabled: "此服务器已禁用领地工具包。"
   CreateClaimSuccess: 领地已创建！使用 /trust 与朋友分享。
   RescueAbortedMoved: 你移动了！救援已取消。
   OnlyOwnersModifyClaims: 只有 {0} 可以修改此领地。

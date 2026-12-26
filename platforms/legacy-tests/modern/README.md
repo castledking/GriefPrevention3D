@@ -22,6 +22,24 @@ python3 -B "$test" 26.3 "$jar" --java "$java" --platform quilt --loader 0.30.2 \
 
 Each client run requires a successful `/claim create 5` reply, a complete stop, one claim loaded on restart, then a second connection and a `/claimslist` reply showing 879 remaining blocks out of 1000. The 11×11 claim costs 121 blocks. `--boot-only` skips both player connections and the restart.
 
+## Refreshing active glow
+
+Use `--glow` with the matching server cache on 26.3, 26.4 or 26.4.1. The test follows two protocol clients on a real server, including one restart. The owner creates an 11 × 11 claim. Staff enables global glow, the owner opts out, and staff disables and reenables it. On restart a stick click starts a new inspection. Personal glow then turns on and the global toggle turns it off.
+
+Each step checks all twelve positions, the clientbound entity IDs and glowing flags, and an observer who must see no markers or transient display spawns. There is no extra click during a toggle. Fabric and Quilt 26.4.1 and NeoForge 26.3 passed with staged 20.0.0 JARs. These checks cover packets and persistence. They do not measure the rendered appearance on the client.
+
+## Claim kits
+
+Add `--claim-kit` to a regular client run with a 20.0.0 build containing the kit commands. A non-operator requests `/claimkit`, then uses `/claim kit` to check the shared cooldown before and after restart. The older Node client checks command replies. On 26.2 through 26.4.1 the Python client also checks player-only use, exact inventory contents, independent player cooldowns and a failed delivery with only one empty slot. The guest must be able to retry immediately after clearing their inventory.
+
+The Python test then changes the disposable server’s configuration, aliases and messages with `/gpreload`. It checks that the client receives `/gettools` in the refreshed commands packet and that the server accepts both `/gettools` and `/claim tools`. It also checks rejection of a missing modded item, an empty kit, a zero-second cooldown, and a custom kit that must combine two entries with an existing stack, preserve a customized item and split two shovels into separate slots. The expected unknown-item error in the server log belongs to this test.
+
+```sh
+python3 -B "$test" 26.4.1 build/experimental/split/GriefPrevention3D-Fabric-20.0.0.jar \
+  --java "$java" --platform fabric --claim-kit \
+  --server-dir "$cache/fabric-servers/26.4.1-loader0.20.1"
+```
+
 ## Earlier Quilt releases
 
 [The matrix](results.csv) also records client and restart checks with Quilt 0.30.2 on 1.14.4, 1.15.2, 1.16.5, 1.17.1, 1.18.2 and 1.19.4. Each used Universal unchanged and the Fabric API from that release’s Gradle server cache. The first three ran on Java 8, the next three on Java 17. The pinned Quilt installer itself requires Java 17 or later. Set its JVM separately when using Java 8 and install the Node client as described in the [matrix instructions](../../LEGACY-PLATFORMS.md#build-and-verification).

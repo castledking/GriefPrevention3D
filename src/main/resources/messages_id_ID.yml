@@ -191,6 +191,14 @@ Messages:
   CreateClaimInsufficientBlocks: Anda tidak memiliki cukup blok untuk mengklaim keseluruhan kawasan itu. Anda memerlukan {0} blok lagi.
   AbandonClaimAdvertisement: Untuk menghapus klaim lain dan membebaskan beberapa blok, gunakan /abandonclaim.
   CreateClaimFailOverlapShort: Kawasan yang anda pilih bertindih dengan klaim siap ada.
+  ClaimKitReceived: "Kamu menerima kit klaim."
+  ClaimKitGiven: "Kit klaim diberikan kepada {0}."
+  ClaimKitOtherCooldown: "{0} bisa menerima kit lagi dalam {1}."
+  ClaimKitOtherNoSpace: "Inventaris {0} tidak cukup untuk kit ini."
+  ClaimKitCooldown: "Kamu bisa mengambil kit berikutnya dalam {0}."
+  ClaimKitNoSpace: "Kosongkan ruang di inventaris untuk seluruh isi kit klaim."
+  ClaimKitInvalid: "Konfigurasi kit klaim salah. Hubungi administrator."
+  ClaimKitDisabled: "Kit klaim dinonaktifkan di server ini."
   CreateClaimSuccess: Klaim telah dibuat! Gunakan /trust untuk berkongsinya dengan teman.
   RescueAbortedMoved: Anda bergerak! Penyelamatan dibatalkan.
   OnlyOwnersModifyClaims: Hanya {0} bisa mengubah suai klaim ini.

@@ -31,6 +31,12 @@ public final class Game
     static String name(ServerPlayerEntity player) { return player.name; }
     static UUID profile(ServerPlayerEntity player) { return null; }
     static boolean admin(ServerPlayerEntity player) { return player.server.playerManager.isOp(player.name); }
+    static Item kitItem(String name, int id)
+    {
+        return id > 0 && id < Item.BY_ID.length ? Item.BY_ID[id] : null;
+    }
+
+    static boolean plain(ItemStack stack) { return true; }
     static boolean stick(ItemStack stack) { return stack.getItem() == Item.STICK; }
 
     static boolean solid(World world, int x, int y, int z)

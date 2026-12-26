@@ -4286,7 +4286,7 @@ final class ClaimToolDispatcher
 
         // If glow is enabled, auto-clear after 5 seconds
         PlayerData pd = GriefPrevention.instance.dataStore.getPlayerData(player.getUniqueId());
-        if (GriefPrevention.instance.config_visualizationGlow && (pd == null || pd.glowEnabled)) {
+        if (GriefPrevention.instance.config_visualizationGlow && (pd == null || pd.isGlowEnabled())) {
             SchedulerUtil.runLaterEntity(GriefPrevention.instance, player, () -> {
                 playerData.setVisibleBoundaries(null);
             }, 100L);

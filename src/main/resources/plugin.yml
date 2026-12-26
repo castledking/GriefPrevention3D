@@ -243,6 +243,10 @@ commands:
     usage: /<command> or /<command> <player>
     aliases: [claimlist, listclaims]
     permission: griefprevention.claimslist
+  claimkit:
+    description: Receive the configured claim kit.
+    usage: /<command> [player]
+    permission: griefprevention.claimkit
   claimexplosions:
     description: Toggles whether explosives may be used in a specific land claim.
     usage: /<command> [on|off]
@@ -370,6 +374,8 @@ permissions:
       griefprevention.visualizenearbyclaims: true
       griefprevention.overrideclaimcountlimit: true
       griefprevention.transferclaim.others: true
+      griefprevention.claimkit.others: true
+      griefprevention.claimkit.bypass: true
       griefprevention.transferplayer: true
       griefprevention.claimslistother: true
       griefprevention.separate: true
@@ -513,6 +519,7 @@ permissions:
       griefprevention.checkclaimdistance: true
       griefprevention.toggleclaimdistance: true
       griefprevention.claimslist: true
+      griefprevention.claimkit: true
       griefprevention.abandonclaim: true
       griefprevention.abandontoplevelclaim: true
       griefprevention.extendclaim: true
@@ -592,6 +599,15 @@ permissions:
   griefprevention.claimslist:
     description: Grants permission to use /claimslist.
     default: true
+  griefprevention.claimkit:
+    description: Grants permission to use /claimkit and /claim kit.
+    default: true
+  griefprevention.claimkit.others:
+    description: Give a claim kit to an online player.
+    default: op
+  griefprevention.claimkit.bypass:
+    description: Give kits without checking or changing the recipient's cooldown.
+    default: op
   griefprevention.abandonclaim:
     description: Grants permission to use /abandonclaim.
     default: true

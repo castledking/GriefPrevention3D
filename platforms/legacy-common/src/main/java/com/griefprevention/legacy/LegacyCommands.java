@@ -1,20 +1,36 @@
 package com.griefprevention.legacy;
 
+import com.griefprevention.commands.CommandAliasConfiguration;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.logging.Logger;
 
 /** Paper command spellings shared by the legacy Bukkit, historical loader and native Forge adapters. */
 public final class LegacyCommands
 {
     private static final Map<String, String> COMMANDS = new LinkedHashMap<>();
+    private static final List<String> CLAIM_ACTIONS = Arrays.asList("create", "abandon", "abandonclaim",
+            "restrictsubclaim", "list", "claimslist", "claimpvp", "mergeclaims", "accesstrust", "containertrust",
+            "managetrust", "extendclaim", "expand", "trust", "show", "blocks", "help", "trustlist", "untrust",
+            "pvp", "3d", "sub", "shape", "subshape", "resize", "extend", "merge");
+    private static final List<String> STAFF_ACTIONS = Arrays.asList("create", "help", "ignore", "list",
+            "adminlist", "delete", "makeadmin", "makebasic", "transfer", "blocks", "mode");
 
     static
     {
         register("claim");
+        register("claimkit");
         register("aclaim");
         register("ignoreclaims", "ic");
         register("adminclaims", "ac", "aclaims");
@@ -41,7 +57,108 @@ public final class LegacyCommands
         register("mergeclaims", "mergeclaim");
     }
 
-    private LegacyCommands() {}
+    private final Set<String> kitSubcommands = new LinkedHashSet<>(Collections.singleton("kit"));
+    private final Set<String> registered = new LinkedHashSet<>(names());
+
+    /** Historical servers keep their fixed commands and optionally read kit aliases on startup. */
+    LegacyCommands(Path folder, Logger log)
+    {
+        Path file = folder.resolve("alias.yml");
+        if (!Files.isRegularFile(file)) return;
+        CommandAliasConfiguration config = CommandAliasConfiguration.load(file, new CommandAliasConfiguration.Logger() {
+            public void info(String message) { log.info(message); }
+            public void warning(String message) { log.warning(message); }
+            public void severe(String message) { log.severe(message); }
+        });
+        CommandAliasConfiguration.RootCommand claim = config.getRootCommand("claim");
+        if (!config.isEnabled() || claim == null) return;
+        CommandAliasConfiguration.Subcommand kit = claim.getSubcommand("kit");
+        if (kit == null) return;
+        if (!kit.isEnabled() || !kit.getCommands().isEmpty()) kitSubcommands.clear();
+        if (!kit.isEnabled()) return;
+        for (String alias : kit.getCommands())
+            if (alias.matches("[a-zA-Z_][a-zA-Z0-9_-]*")) kitSubcommands.add(alias.toLowerCase(Locale.ROOT));
+        if (config.isStandaloneEnabled())
+            for (String alias : kit.getStandalone())
+                if (alias.matches("[a-zA-Z_][a-zA-Z0-9_-]*")) registered.add(alias.toLowerCase(Locale.ROOT));
+    }
+
+    public Set<String> registeredNames()
+    {
+        return Collections.unmodifiableSet(registered);
+    }
+
+    public boolean isKitAlias(String label)
+    {
+        String key = label.toLowerCase(Locale.ROOT);
+        return registered.contains(key) && !COMMANDS.containsKey(key);
+    }
+
+    public String[] resolve(String label, String[] args, float yaw, float pitch)
+    {
+        if (isKitAlias(label)) return prepend("kit", args);
+        return parse(label, args, yaw, pitch, kitSubcommands);
+    }
+
+    /** Minecraft 1.7.10 supplies the current word, including an empty one after a space. */
+    List<String> suggest(String label, String[] args, boolean operator, Collection<String> players)
+    {
+        if (args.length == 0)
+        {
+            List<String> roots = matching(registered, label);
+            if (!operator) roots.removeIf(root -> staffPermission(resolve(root, args, 0, 0)) != null);
+            return roots;
+        }
+        String prefix = args[args.length - 1];
+        if ("claim".equalsIgnoreCase(label) && args.length == 1)
+        {
+            List<String> actions = matching(CLAIM_ACTIONS, prefix);
+            for (String alias : matching(kitSubcommands, prefix))
+                if (!COMMANDS.containsKey(alias) && !actions.contains(alias)) actions.add(alias);
+            return actions;
+        }
+        if ("aclaim".equalsIgnoreCase(label))
+        {
+            if (!operator) return Collections.emptyList();
+            if (args.length == 1) return matching(STAFF_ACTIONS, prefix);
+            if (args.length == 2 && "mode".equalsIgnoreCase(args[0]))
+                return matching(Arrays.asList("admin", "basic"), prefix);
+            if (args.length == 2 && "blocks".equalsIgnoreCase(args[0]))
+                return matching(Arrays.asList("bonus", "accrued"), prefix);
+            if (args.length == 3 && "blocks".equalsIgnoreCase(args[0])
+                    && ("bonus".equalsIgnoreCase(args[1]) || "accrued".equalsIgnoreCase(args[1])))
+                return matching(players, prefix);
+        }
+        // Resolve aliases exactly as execution does. Only operators can give kits to another player.
+        String[] action = resolve(label, args, 0, 0);
+        if (action == null || action.length < 2) return Collections.emptyList();
+        if ("trust".equals(action[0]) && action.length == 3)
+        {
+            // /ct and similar commands supply the trust level themselves.
+            String name = "claim".equalsIgnoreCase(label) ? args[0] : COMMANDS.get(label.toLowerCase(Locale.ROOT));
+            return "trust".equalsIgnoreCase(name)
+                    ? matching(Arrays.asList("access", "container", "build", "manager"), prefix)
+                    : matching(players, prefix);
+        }
+        if (action.length != 2) return Collections.emptyList();
+        switch (action[0])
+        {
+            case "kit": case "list": case "bonus": case "accrued": case "transfer":
+                return operator ? matching(players, prefix) : Collections.emptyList();
+            case "trust": case "untrust":
+                return matching(players, prefix);
+            default:
+                return Collections.emptyList();
+        }
+    }
+
+    private static List<String> matching(Collection<String> choices, String prefix)
+    {
+        List<String> result = new ArrayList<>();
+        for (String choice : choices)
+            if (choice.regionMatches(true, 0, prefix, 0, prefix.length())) result.add(choice);
+        return result;
+    }
 
     private static void register(String name, String... aliases)
     {
@@ -56,6 +173,11 @@ public final class LegacyCommands
 
     /** Null leaves an unrelated command alone. Invalid arguments go to the shared usage handler. */
     public static String[] parse(String label, String[] args, float yaw, float pitch)
+    {
+        return parse(label, args, yaw, pitch, Collections.singleton("kit"));
+    }
+
+    private static String[] parse(String label, String[] args, float yaw, float pitch, Set<String> kitAliases)
     {
         String name = COMMANDS.get(label.toLowerCase(Locale.ROOT));
         if (name == null) return null;
@@ -89,6 +211,7 @@ public final class LegacyCommands
         // Only standalone labels and /aclaim can reach privileged actions.
         switch (name)
         {
+            case "claimkit": return prepend("kit", args);
             case "ignoreclaims": return single("ignore", args);
             case "adminclaims": return single("adminmode", args);
             case "basicclaims": return single("basicmode", args);
@@ -133,7 +256,9 @@ public final class LegacyCommands
             case "untrust": case "pvp": case "3d": case "sub": case "shape": case "subshape":
             case "resize": case "extend": case "merge":
                 return prepend(name, args);
-            default: return new String[0];
+            // A configured alias may never shadow another built-in command or a staff action.
+            default: return kitAliases.contains(name) && !COMMANDS.containsKey(name)
+                    ? prepend("kit", args) : new String[0];
         }
     }
 
@@ -168,7 +293,7 @@ public final class LegacyCommands
         {
             case "staffhelp": case "adminmode": case "basicmode":
             case "adminlist": case "bonus": case "accrued":
-            case "show": case "blocks": case "list": case "trustlist": case "help": case "pvp":
+            case "kit": case "show": case "blocks": case "list": case "trustlist": case "help": case "pvp":
                 return false;
             default:
                 return true;

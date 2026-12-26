@@ -45,6 +45,9 @@ final class FabricPermissionDefaults
     static final String EXTEND_CLAIM = "griefprevention.extendclaim";
     static final String EXTEND_CLAIM_TOOLBYPASS = "griefprevention.extendclaim.toolbypass";
     static final String CREATE_CLAIMS = "griefprevention.createclaims";
+    static final String CLAIM_KIT_OTHERS = "griefprevention.claimkit.others";
+    static final String CLAIM_KIT_BYPASS = "griefprevention.claimkit.bypass";
+    static final String CLAIM_KIT = "griefprevention.claimkit";
     static final String CLAIM_PVP = "griefprevention.claimpvp";
     static final String CLAIM_EXPLOSIONS = "griefprevention.claimexplosions";
     static final String SUBDIVIDE_CLAIMS = "griefprevention.subdivideclaims";
@@ -88,7 +91,7 @@ final class FabricPermissionDefaults
         for (String child : Arrays.asList(
                 TRUST, UNTRUST, TRUST_LIST, ACCESS_TRUST, CONTAINER_TRUST, MANAGE_TRUST, CLAIMS_LIST,
                 ABANDON_CLAIM, ABANDON_TOP_LEVEL_CLAIM, ABANDON_ALL_CLAIMS, BASIC_CLAIMS, CREATE_CLAIMS,
-                CLAIM_PVP, CLAIM_EXPLOSIONS, WITHER_EXPLOSIONS, GLOW, TRANSFER_CLAIM, EXTEND_CLAIM,
+                CLAIM_KIT, CLAIM_PVP, CLAIM_EXPLOSIONS, WITHER_EXPLOSIONS, GLOW, TRANSFER_CLAIM, EXTEND_CLAIM,
                 SHAPED_CLAIMS, SUBDIVIDE_CLAIMS,
                 SUBDIVIDE_CLAIMS_3D, RESTRICT_SUBCLAIM, SCROLL_RESIZE, TRAPPED, CLAIM_ALERTS,
                 TOGGLE_CLAIM_ALERTS, BUY_SELL_CLAIM_BLOCKS))
@@ -98,7 +101,7 @@ final class FabricPermissionDefaults
         node("griefprevention.visualizenearbyclaims", Default.TRUE, CLAIMS, ADMIN);
 
         for (String child : Arrays.asList(
-                ADMIN_CLAIMS, ADJUST_CLAIM_BLOCKS, DELETE_CLAIMS, SEE_INACTIVITY, RELOAD, CLAIMS_LIST_OTHER,
+                CLAIM_KIT_OTHERS, CLAIM_KIT_BYPASS, ADMIN_CLAIMS, ADJUST_CLAIM_BLOCKS, DELETE_CLAIMS, SEE_INACTIVITY, RELOAD, CLAIMS_LIST_OTHER,
                 IGNORE_CLAIMS, "griefprevention.seeclaimsize", "griefprevention.overrideclaimcountlimit",
                 TRANSFER_CLAIM_OTHERS, CONVERT_CLAIMS, DELETE_CLAIMS_IN_WORLD,
                 RESTORE_NATURE, RESTORE_NATURE_AGGRESSIVE))

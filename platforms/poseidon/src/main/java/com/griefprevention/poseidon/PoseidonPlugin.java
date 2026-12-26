@@ -2,14 +2,21 @@ package com.griefprevention.poseidon;
 
 import com.griefprevention.legacy.LegacyClaims;
 import com.griefprevention.legacy.LegacyCommands;
+import com.griefprevention.legacy.LegacyKit;
 import com.griefprevention.messages.MessageKey;
+import net.minecraft.server.EntityPlayer;
+import net.minecraft.server.Item;
+import net.minecraft.server.ItemStack;
 import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerLoginEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -26,6 +33,34 @@ import java.util.logging.Level;
 
 public final class PoseidonPlugin extends JavaPlugin implements Listener
 {
+    private static final LegacyKit<ItemStack> KIT = new LegacyKit<ItemStack>()
+    {
+        @Override protected ItemStack resolve(String name)
+        {
+            int id = itemId(name);
+            if (id < 0)
+            {
+                Material material = Material.getMaterial(name);
+                if (material == null) return null;
+                id = material.getId();
+            }
+            return id > 0 && id < Item.byId.length && Item.byId[id] != null ? new ItemStack(id, 1, 0) : null;
+        }
+
+        @Override protected int count(ItemStack stack) { return stack.count; }
+        @Override protected int limit(ItemStack stack) { return stack.getMaxStackSize(); }
+
+        @Override protected boolean matches(ItemStack current, ItemStack item)
+        {
+            return current.id == item.id && current.getData() == 0;
+        }
+
+        @Override protected ItemStack copy(ItemStack item, int count)
+        {
+            return new ItemStack(item.id, count, 0);
+        }
+    };
+
     private final Map<Player, UUID> players = new IdentityHashMap<>();
     private BetaInspection inspection;
     private BetaSettings settings;
@@ -49,6 +84,11 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
             Path data = folder.resolve("data");
             settings = BetaSettings.load(data);
             claims = new LegacyClaims(data, 0, 127, new BetaMessages(settings));
+            if (claims.commands.registeredNames().size() > LegacyCommands.names().size())
+            {
+                getServer().getPluginManager().registerEvent(Event.Type.PLAYER_COMMAND_PREPROCESS, this,
+                        (listener, event) -> kitAlias((PlayerCommandPreprocessEvent) event), Event.Priority.Highest, this);
+            }
             inspection = new BetaInspection(this, claims, settings);
             windows = new BetaWindows(claims);
             new BetaProtection(this, claims, windows).register();
@@ -124,6 +164,21 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
         return players.get(player);
     }
 
+    private void kitAlias(PlayerCommandPreprocessEvent event)
+    {
+        String message = event.getMessage();
+        if (event.isCancelled() || !message.startsWith("/")) return;
+        int end = message.indexOf(' ');
+        String label = message.substring(1, end < 0 ? message.length() : end);
+        // Preserve commands owned by other plugins and dispatch through the usual permission check.
+        if (claims.commands.isKitAlias(label) && getServer().getPluginCommand(label) == null)
+        {
+            // Original CraftBukkit reads cancellation, but dispatches the unedited chat packet.
+            event.setCancelled(true);
+            getServer().dispatchCommand(event.getPlayer(), "claimkit" + (end < 0 ? "" : message.substring(end)));
+        }
+    }
+
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args)
     {
@@ -134,9 +189,10 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
         }
         Player player = (Player) sender;
         Location at = player.getLocation();
-        String[] action = LegacyCommands.parse(command.getName(), args, at.getYaw(), at.getPitch());
+        if (!ready) { denyCommand(player); return true; }
+        String[] action = claims.commands.resolve(command.getName(), args, at.getYaw(), at.getPitch());
         if (action == null) return false;
-        if (ready && actor(player) != null && player.hasPermission("griefprevention.claims"))
+        if (actor(player) != null && player.hasPermission("griefprevention.claims"))
         {
             if (action.length == 1 && "show".equals(action[0])) inspection.inspect(player, at, false);
             else execute(player, at, action);
@@ -151,6 +207,7 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
         if (action.length == 0) return "claims";
         switch (action[0])
         {
+            case "kit": return "claimkit";
             case "claim": case "3d": return "createclaims";
             case "basicmode": return "basicclaims";
             case "shape": return "shapedclaims";
@@ -202,6 +259,17 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
         if (!player.hasPermission("griefprevention." + required))
         {
             denyCommand(player);
+            return;
+        }
+        if (args.length > 0 && "kit".equals(args[0]))
+        {
+            send(player, claims.giveKit(player, players, args, player.hasPermission("griefprevention.claimkit.others"),
+                    player.hasPermission("griefprevention.claimkit.bypass"), KIT,
+                    target -> ((CraftPlayer) target).getHandle().inventory.items, target -> {
+                        EntityPlayer handle = ((CraftPlayer) target).getHandle();
+                        handle.inventory.update();
+                        handle.updateInventory(handle.activeContainer);
+                    }, PoseidonPlugin::send));
             return;
         }
         World world = at.getWorld();

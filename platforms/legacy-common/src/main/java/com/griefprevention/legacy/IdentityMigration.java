@@ -94,7 +94,15 @@ public final class IdentityMigration
         List<ClaimDocument> updated = new ArrayList<>();
         for (ClaimDocument doc : loaded.documents()) updated.add(converted(doc));
         ClaimFileStore.save(folder, updated, loaded.nextClaimId());
-        Path players = folder.resolve("PlayerData");
+        rewritePlayerFiles(folder.resolve("PlayerData"));
+        Path receipts = folder.resolve("ClaimKitData");
+        if (!Files.notExists(receipts)) rewritePlayerFiles(receipts);
+        ClaimFileStore.writeAtomically(folder.resolve("identity.mode"), "authenticated-uuid\n");
+        ClaimFileStore.load(folder, System.out::println);
+    }
+
+    private void rewritePlayerFiles(Path players) throws IOException
+    {
         List<Path> files = new ArrayList<>();
         try (DirectoryStream<Path> entries = Files.newDirectoryStream(players))
         {
@@ -108,8 +116,6 @@ public final class IdentityMigration
             if (!id.toString().equalsIgnoreCase(key)) throw new IOException("Invalid player file " + key);
             Files.move(path, players.resolve(mapped(id).toString()));
         }
-        ClaimFileStore.writeAtomically(folder.resolve("identity.mode"), "authenticated-uuid\n");
-        ClaimFileStore.load(folder, System.out::println);
     }
 
     public static void main(String[] args) throws IOException

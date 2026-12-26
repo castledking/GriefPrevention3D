@@ -1,6 +1,8 @@
 package com.griefprevention.fabric;
 
 import com.griefprevention.claims.ClaimExpirationSettings;
+import com.griefprevention.claims.ClaimKit;
+import com.griefprevention.claims.ClaimKitCooldown;
 import com.griefprevention.claims.EconomySettings;
 import com.griefprevention.claims.ClaimToolConfigCodec;
 import com.griefprevention.claims.ClaimToolConfigException;
@@ -42,6 +44,8 @@ final class FabricSettings
     private final Logger logger;
 
     private volatile @NotNull ClaimToolSettings tools = ClaimToolSettings.upstreamDefaults();
+    private volatile @Nullable ClaimKit claimKit;
+    private volatile long claimKitDelay;
     private volatile @NotNull WorldProtectionSettings world = WorldProtectionSettings.upstreamDefaults();
     private volatile @NotNull BlockUseSettings blockUse = BlockUseSettings.upstreamDefaults();
     private volatile @NotNull ClaimTransferSettings transfer = ClaimTransferSettings.upstreamDefaults();
@@ -116,6 +120,20 @@ final class FabricSettings
             this.logger.warn("Could not read the claim tool settings from {}; using the defaults.",
                     this.configFile, exception);
             loadedTools = ClaimToolSettings.upstreamDefaults();
+        }
+
+        ClaimKit loadedKit;
+        long loadedDelay = ClaimKitCooldown.DEFAULT_SECONDS;
+        try
+        {
+            loadedKit = unreadable ? null : ClaimKit.decode(contents);
+            loadedDelay = ClaimKitCooldown.decode(contents);
+        }
+        catch (IllegalArgumentException exception)
+        {
+            this.logger.error("Invalid {} or {} in {}. No kits will be given until corrected.",
+                    ClaimKit.PATH, ClaimKitCooldown.PATH, this.configFile, exception);
+            loadedKit = null;
         }
 
         WorldProtectionSettings loadedWorld;
@@ -258,6 +276,8 @@ final class FabricSettings
         this.lockDeathDropsNonPvp = protectionSwitch(contents, "ProtectItemsDroppedOnDeath", "NonPvPWorlds", true);
         this.protectBrittleIce = protectionSwitch(contents, "Claims", "ProtectBrittleIce", true);
         this.tools = loadedTools;
+        this.claimKit = loadedKit;
+        this.claimKitDelay = loadedDelay;
         this.world = loadedWorld;
         this.blockUse = loadedBlockUse;
         this.transfer = loadedTransfer;
@@ -403,6 +423,17 @@ final class FabricSettings
         return this.tools;
     }
 
+    /** Null for invalid configuration. An empty kit deliberately disables the command. */
+    @Nullable ClaimKit claimKit()
+    {
+        return this.claimKit;
+    }
+
+    long claimKitDelay()
+    {
+        return this.claimKitDelay;
+    }
+
     boolean isInvestigationTool(@NotNull ItemStack stack)
     {
         Item tool = this.investigationTool;
@@ -436,7 +467,7 @@ final class FabricSettings
         return lookup(fallback).orElseThrow(() -> new IllegalStateException("Missing default item " + fallback));
     }
 
-    private static @NotNull Optional<Item> lookup(@NotNull String configured)
+    static @NotNull Optional<Item> lookup(@NotNull String configured)
     {
         Identifier id = Identifier.tryParse(ClaimToolSettings.itemId(configured));
         return id == null ? Optional.empty() : FabricRegistries.findItem(id);

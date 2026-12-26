@@ -130,6 +130,9 @@ public final class BetaSmoke implements Closeable
                 Files.write(data.resolve("messages.yml"), "Messages:\n  BlockClaimed: '&6Owner {0}'\n"
                         .getBytes(StandardCharsets.UTF_8));
                 if (Files.exists(data.resolve("alias.yml"))) throw new AssertionError("Unexpected alias.yml");
+                Files.write(data.resolve("alias.yml"), ("subcommands:\n  claim:\n    kit:\n"
+                        + "      commands: [kit, tools]\n      standalone: [gettools]\n")
+                        .getBytes(StandardCharsets.UTF_8));
             }
             // The final startup deliberately requests authenticated profiles on an offline host.
             if (pass == 2)
@@ -242,6 +245,7 @@ public final class BetaSmoke implements Closeable
 
     private static void staff(Process process, BetaSmoke owner, BetaSmoke guest) throws IOException
     {
+        guest.command("/claimkit LandOwner", "§cYou don't have permission");
         guest.command("/claim list LandOwner", "§cYou don't have permission to do that.");
         guest.send(new Packet3Chat("/deleteclaim"));
         guest.send(new Packet3Chat("/ic"));
@@ -249,6 +253,8 @@ public final class BetaSmoke implements Closeable
         guest.build("100 100 100", false);
         owner.command("/claim blocks", "§eYou may claim up to 19");
         owner.role(process, "staff");
+        guest.command("/claimkit LandOwner", "Gave a claim kit to LandOwner.");
+        guest.command("/claim kit LandOwner", "Gave a claim kit to LandOwner.");
         guest.command("/aclaim help", "/aclaim create");
         guest.command("/claimslist LandOwner", "(96, 96) 81");
         guest.command("/gpfixture denystaff", "ready=denystaff");
@@ -347,6 +353,15 @@ public final class BetaSmoke implements Closeable
     private static void first(Process process, BetaSmoke owner, BetaSmoke guest) throws IOException
     {
         owner.command("/gpfixture commands", "ready=commands");
+        guest.command("/gpfixture denykit", "ready=denykit");
+        guest.command("/claim kit", "§cYou don't have permission");
+        guest.command("/gpfixture fillkit", "ready=fillkit");
+        guest.command("/claimkit extra extra", "Usage: /claim kit");
+        guest.command("/claim kit", "§cMake room in your inventory");
+        guest.command("/gpfixture freekit", "ready=freekit");
+        guest.command("/claimkit", "§aYou received your claim kit.");
+        guest.command("/claim kit", "§cYou can claim another kit in ");
+        guest.command("/gpfixture kit", "ready=kit");
         owner.command("/claim help", "/claim create");
         owner.command("/claim blocks", "§eYou may claim up to");
         owner.command("/claim create 4", "§aClaim created!");
@@ -564,6 +579,9 @@ public final class BetaSmoke implements Closeable
 
     private static void restart(BetaSmoke owner, BetaSmoke guest) throws IOException
     {
+        guest.command("/claimkit", "§cYou can claim another kit in ");
+        guest.command("/claim tools", "§cYou can claim another kit in ");
+        guest.command("/gettools", "§cYou can claim another kit in ");
         owner.command("/claim blocks", "§eYou may claim up to 78");
         guest.build("100 100 100", true);
         owner.command("/untrust GuestTest", "§aRevoked GuestTest");

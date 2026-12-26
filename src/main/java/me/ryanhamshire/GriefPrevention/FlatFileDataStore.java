@@ -970,12 +970,9 @@ public class FlatFileDataStore extends DataStore
                 {
                     needRetry = false;
 
-                    // Decode with the same platform-neutral codec used by Fabric. The first and
-                    // fourth upstream lines remain intentionally ignored.
+                    // Keep the entire decoded record, including the fourth-line glow preference.
                     String input = new String(Files.toByteArray(playerFile), StandardCharsets.UTF_8);
-                    PlayerData decoded = decodePlayerData(playerID, input);
-                    playerData.setAccruedClaimBlocks(decoded.getAccruedClaimBlocks());
-                    playerData.setBonusClaimBlocks(decoded.getBonusClaimBlocks());
+                    return decodePlayerData(playerID, input);
                 }
 
                 //if there's any problem with the file's content, retry up to 5 times with 5 milliseconds between

@@ -197,6 +197,14 @@ Messages:
   CreateClaimInsufficientBlocks: You don't have enough blocks to claim that entire area. You need {0} more blocks.
   AbandonClaimAdvertisement: To delete another claim and free up some blocks, use /abandonclaim.
   CreateClaimFailOverlapShort: Your selected area overlaps an existing claim.
+  ClaimKitReceived: You received your claim kit.
+  ClaimKitGiven: "Gave a claim kit to {0}."
+  ClaimKitOtherCooldown: "{0} can receive another kit in {1}."
+  ClaimKitOtherNoSpace: "{0} needs more inventory space for the kit."
+  ClaimKitCooldown: "You can claim another kit in {0}."
+  ClaimKitNoSpace: Make room in your inventory for the full claim kit.
+  ClaimKitInvalid: The claim kit is configured incorrectly. Contact an administrator.
+  ClaimKitDisabled: Claim kits are disabled on this server.
   CreateClaimSuccess: Claim created! Use /trust to share it with friends.
   RescueAbortedMoved: You moved! Rescue cancelled.
   OnlyOwnersModifyClaims: Only {0} can modify this claim.

@@ -2,6 +2,7 @@ package com.griefprevention.historical;
 
 import com.griefprevention.legacy.LegacyClaims;
 import com.griefprevention.legacy.LegacyCommands;
+import com.griefprevention.legacy.LegacyKit;
 import com.griefprevention.legacy.LegacyMarker;
 import com.griefprevention.legacy.LegacySurface;
 import com.griefprevention.protection.BlockPoint;
@@ -25,6 +26,7 @@ import net.minecraft.inventory.slot.InventorySlot;
 import net.minecraft.item.BedItem;
 import net.minecraft.item.BucketItem;
 import net.minecraft.item.DoorItem;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.PlayerManager;
@@ -40,10 +42,12 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -160,21 +164,62 @@ public final class HistoricalServer
         return OpenWindows.recheck(claims, player, connected.get(player));
     }
 
+    public static List<String> suggestions(ServerPlayerEntity player, String input)
+    {
+        if (!connected.containsKey(player)) return Collections.emptyList();
+        String[] parts = input.split("\\s+", -1);
+        return claims.suggestions(connected.get(player), parts[0], Arrays.copyOfRange(parts, 1, parts.length), Game.admin(player));
+    }
+
     public static boolean command(ServerPlayerEntity player, String message)
     {
         if (!message.startsWith("/")) return false;
         String[] parts = message.trim().split("\\s+");
-        String[] args = LegacyCommands.parse(parts[0].substring(1), Arrays.copyOfRange(parts, 1, parts.length),
+        String[] args = claims.commands.resolve(parts[0].substring(1), Arrays.copyOfRange(parts, 1, parts.length),
                 player.yaw, player.pitch);
         if (args == null) return false;
         execute(player, floor(player.x), floor(player.y), floor(player.z), args);
         return true;
     }
 
+    private static final LegacyKit<ItemStack> KIT = new LegacyKit<ItemStack>()
+    {
+        @Override protected ItemStack resolve(String name)
+        {
+            Item item = Game.kitItem(name, itemId(name));
+            return item == null ? null : new ItemStack(item);
+        }
+
+        @Override protected int count(ItemStack stack) { return stack.size; }
+        @Override protected int limit(ItemStack stack) { return stack.getMaxSize(); }
+
+        @Override protected boolean matches(ItemStack current, ItemStack item)
+        {
+            return current.getItem() == item.getItem() && current.getDamage() == 0 && Game.plain(current);
+        }
+
+        @Override protected ItemStack copy(ItemStack item, int count)
+        {
+            ItemStack result = item.copy();
+            result.size = count;
+            return result;
+        }
+    };
+
     private static void execute(ServerPlayerEntity player, int x, int y, int z, String[] args)
     {
         UUID id = connected.get(player);
         if (id == null) return;
+        if (args.length > 0 && "kit".equals(args[0]))
+        {
+            boolean op = Game.admin(player);
+            Game.message(player, claims.giveKit(player, connected, args, op, op, KIT,
+                    target -> target.inventory.items, target -> {
+                        target.inventory.markDirty();
+                        target.menu.updateListeners();
+                    }, (target, message) -> Game.message((ServerPlayerEntity) target, message)));
+            return;
+        }
         Preview previous = previews.remove(id);
         if (previous != null) previous.restore(player);
         Preview preview = new Preview(player.world);

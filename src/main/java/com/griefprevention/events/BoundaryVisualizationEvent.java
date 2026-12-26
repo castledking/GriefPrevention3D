@@ -102,9 +102,9 @@ public class BoundaryVisualizationEvent extends PlayerEvent
             // (1.13-1.19.3), fall through to non-glow visualizations even if config_visualizationGlow
             // is true.
             boolean anticheatEnabled = GriefPrevention.instance.config_visualizationAntiCheatCompat;
-            PlayerData playerData = GriefPrevention.instance.dataStore.getPlayerData(player.getUniqueId());
+            PlayerData playerData = player == null ? null : GriefPrevention.instance.dataStore.getPlayerData(player.getUniqueId());
             boolean glowEnabled = GriefPrevention.instance.config_visualizationGlow
-                    && (playerData == null || playerData.glowEnabled)
+                    && (playerData == null || playerData.isGlowEnabled())
                     && hasBlockDisplay()
                     && ClientVersionCompat.supportsBlockDisplay(player);
 

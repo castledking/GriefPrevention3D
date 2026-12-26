@@ -120,6 +120,8 @@ final class FabricCommandRegistrar
 
         Map<String, Action> claim = new LinkedHashMap<>();
         claim.put("create", new Action(claimCommands::create, FabricPermissionDefaults.CREATE_CLAIMS));
+        claim.put("glow", new Action(claimCommands::claimGlow, FabricPermissionDefaults.GLOW));
+        claim.put("kit", new Action(claimCommands::kit, FabricPermissionDefaults.CLAIM_KIT));
         claim.put("trust", new Action(trust::trust, FabricPermissionDefaults.TRUST));
         claim.put("untrust", new Action(trust::untrust, FabricPermissionDefaults.UNTRUST));
         claim.put("trustlist", new Action(trust::trustList, FabricPermissionDefaults.TRUST_LIST));
@@ -161,6 +163,8 @@ final class FabricCommandRegistrar
                 .standalone(restoreNature::restoreFill));
         this.actions.put(ADMIN_ROOT, admin);
 
+        legacy("claimkit", claimCommands::kit, FabricPermissionDefaults.CLAIM_KIT, "/%s [player]",
+                FabricCommandRegistrar::kitTargets);
         legacy("trust", trust::trust, FabricPermissionDefaults.TRUST,
                 "/%s <player> [access|container|build|manage]", trustTargets, "tr");
         legacy("accesstrust", (sender, args) -> trust.trustAtLevel(sender, args, ClaimTrustLevel.ACCESS),
@@ -278,11 +282,57 @@ final class FabricCommandRegistrar
         CommandDispatcher<CommandSourceStack> current = this.dispatcher;
         if (current != null)
         {
-            install(current);
+            List<CommandNode<CommandSourceStack>> added = install(current);
+            if (!added.isEmpty()) updateCommandBoxes(server.getCommands(), added);
         }
         for (ServerPlayer player : server.getPlayerList().getPlayers())
         {
             server.getCommands().sendCommands(player);
+        }
+    }
+
+    /**
+     * 26.4 snapshots the registration tree into two separate dispatchers. Convert only GP3D's new
+     * roots with vanilla's converters, so both server parsing and client completions see the aliases
+     * without replacing any other mod's nodes. Earlier versions use the registration tree directly.
+     */
+    private static void updateCommandBoxes(Commands commands, List<CommandNode<CommandSourceStack>> added)
+    {
+        try
+        {
+            Class<?> box = Class.forName("net.minecraft.commands.CommandBox");
+            java.lang.reflect.Field dispatcher = box.getDeclaredField("dispatcher");
+            dispatcher.setAccessible(true);
+            CommandDispatcher<CommandSourceStack> aliases = new CommandDispatcher<>();
+            for (CommandNode<CommandSourceStack> node : added) aliases.getRoot().addChild(node);
+            for (String accessor : Arrays.asList("parseBox", "suggestionBox"))
+            {
+                Object live = Commands.class.getMethod(accessor).invoke(commands);
+                Object converted = live.getClass().getMethod("fromFullTree", CommandDispatcher.class)
+                        .invoke(null, aliases);
+                addConvertedRoots(dispatcher, live, converted);
+            }
+        }
+        catch (ClassNotFoundException before26_4)
+        {
+            // No separate dispatchers on these releases.
+        }
+        catch (ReflectiveOperationException exception)
+        {
+            throw new IllegalStateException("Could not refresh the Minecraft command trees for new aliases", exception);
+        }
+    }
+
+    // Both dispatchers belong to the same kind of box, either ParseContext or SuggestionContext.
+    @SuppressWarnings("unchecked")
+    private static <S> void addConvertedRoots(java.lang.reflect.Field dispatcher, Object live, Object converted)
+            throws IllegalAccessException
+    {
+        CommandDispatcher<S> target = (CommandDispatcher<S>) dispatcher.get(live);
+        CommandDispatcher<S> source = (CommandDispatcher<S>) dispatcher.get(converted);
+        for (CommandNode<S> node : source.getRoot().getChildren())
+        {
+            if (target.getRoot().getChild(node.getName()) == null) target.getRoot().addChild(node);
         }
     }
 
@@ -333,8 +383,9 @@ final class FabricCommandRegistrar
         }
     }
 
-    private void install(@NotNull CommandDispatcher<CommandSourceStack> dispatcher)
+    private @NotNull List<CommandNode<CommandSourceStack>> install(@NotNull CommandDispatcher<CommandSourceStack> dispatcher)
     {
+        List<CommandNode<CommandSourceStack>> added = new ArrayList<>();
         for (String label : this.commands.keySet())
         {
             if (this.registeredLabels.contains(label))
@@ -357,9 +408,10 @@ final class FabricCommandRegistrar
                     .suggests(suggestionProvider(label))
                     .executes(context -> run(label, context.getSource(),
                             StringArgumentType.getString(context, ARGUMENTS))));
-            dispatcher.register(literal);
+            added.add(dispatcher.register(literal));
             this.registeredLabels.add(label);
         }
+        return added;
     }
 
     private boolean canUse(@NotNull String label, @NotNull CommandSourceStack source)
@@ -769,6 +821,7 @@ final class FabricCommandRegistrar
             @NotNull FabricCommandSender sender,
             @NotNull String @NotNull [] previous)
     {
+        if ("kit".equals(sub.getKey())) return kitTargets(sender, previous);
         Subcommand.Argument argument = sub.getArgument(previous.length);
         if (argument == null)
         {
@@ -891,6 +944,13 @@ final class FabricCommandRegistrar
     static void sendUnavailable(@NotNull FabricCommandSender sender)
     {
         sender.sendText(TextMode.ERROR, "That command isn't available on " + ModPlatform.currentLoaderName() + " yet.");
+    }
+
+    private static @NotNull List<String> kitTargets(FabricCommandSender sender, String[] previous)
+    {
+        return previous.length == 0 && sender.hasPermission(FabricPermissionDefaults.CLAIM_KIT)
+                && sender.hasPermission(FabricPermissionDefaults.CLAIM_KIT_OTHERS)
+                ? onlinePlayers(sender) : Compat.listOf();
     }
 
     private static @NotNull List<String> onlinePlayers(@NotNull FabricCommandSender sender)

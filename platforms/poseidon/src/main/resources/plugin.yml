@@ -7,6 +7,10 @@ commands:
     description: Create, inspect or manage claims
     usage: /claim help
     permission: griefprevention.claims
+  claimkit:
+    description: Receive your configured claim tools
+    usage: /claimkit [player]
+    permission: griefprevention.claimkit
   aclaim:
     description: Manage administrative claims and staff actions
     usage: /aclaim help
@@ -120,8 +124,21 @@ commands:
     permission: griefprevention.transferclaim.others
     aliases: [giveclaim]
 permissions:
+  griefprevention.admin.*:
+    default: op
+    children:
+      griefprevention.claimkit.others: true
+      griefprevention.claimkit.bypass: true
   griefprevention.claims:
     default: true
+  griefprevention.claimkit:
+    default: true
+  griefprevention.claimkit.others:
+    description: Give a claim kit to an online player.
+    default: op
+  griefprevention.claimkit.bypass:
+    description: Give kits without checking or changing the recipient's cooldown.
+    default: op
   griefprevention.adminclaims:
     default: op
   griefprevention.createclaims:

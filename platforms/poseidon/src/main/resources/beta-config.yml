@@ -7,6 +7,12 @@ GriefPrevention:
     BlocksAccruedPerHour: 100
     MaxAccruedBlocks: 80000
     MaximumNumberOfClaimsPerPlayer: 0
+    # Seconds between kits per player. Use 0 for no delay.
+    ClaimKitDelay: 86400
+    # Item name or numeric ID, then quantity. Use ClaimKit: [] to disable.
+    ClaimKit:
+      - GOLDEN_SHOVEL 1
+      - STICK 1
     # Beta Bukkit material name or numeric ID (STICK is 280).
     InvestigationTool: STICK
     # Distance and radius each accept 1 to 512 blocks.

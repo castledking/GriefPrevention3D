@@ -385,7 +385,7 @@ public final class BetaFixture extends JavaPlugin implements Listener
                 Plugin claims = getServer().getPluginManager().getPlugin("GriefPrevention3D-Beta");
                 if (claims == null || getServer().getPluginCommand("gp3d") != null)
                     throw new AssertionError("Expected GP3D with no /gp3d command");
-                for (String alias : new String[]{"claim", "aclaim", "trust", "accesstrust", "containertrust",
+                for (String alias : new String[]{"claim", "claimkit", "aclaim", "trust", "accesstrust", "containertrust",
                         "managetrust", "untrust", "abandonclaim", "extendclaim", "restrictsubclaim", "claimpvp",
                         "claimslist", "trustlist", "mergeclaims", "create", "ct", "tr", "ut", "at", "mt",
                         "claimlist", "listclaims", "unclaim", "declaim", "removeclaim", "disclaim", "rsc",
@@ -398,6 +398,25 @@ public final class BetaFixture extends JavaPlugin implements Listener
                     if (mapped == null || mapped.getPlugin() != claims)
                         throw new AssertionError("Missing GP3D command /" + alias);
                 }
+                break;
+            case "denykit":
+                trustDeny = player.addAttachment(this, "griefprevention.claimkit", false);
+                break;
+            case "fillkit":
+                player.removeAttachment(trustDeny);
+                trustDeny = null;
+                for (int slot = 1; slot < 36; slot++) player.getInventory().setItem(slot, new ItemStack(1, 64));
+                break;
+            case "freekit":
+                if (((CraftPlayer) player).getHandle().inventory.items[0] != null) throw new AssertionError("Partial kit");
+                player.getInventory().clear();
+                break;
+            case "kit":
+                net.minecraft.server.ItemStack[] slots = ((CraftPlayer) player).getHandle().inventory.items;
+                if (slots[0] == null || slots[0].id != 284 || slots[0].count != 1
+                        || slots[1] == null || slots[1].id != 280 || slots[1].count != 1 || slots[2] != null)
+                    throw new AssertionError("Expected one golden shovel and one stick");
+                player.getInventory().clear();
                 break;
             case "blockmenus":
                 blockMenus = Boolean.parseBoolean(args[1]);

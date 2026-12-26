@@ -17,7 +17,7 @@ import time
 import urllib.request
 from zipfile import ZipFile
 
-from client26 import VERSIONS, connect, protection
+from client26 import VERSIONS, connect, glow, protection
 
 INSTALLER = "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-installer/0.15.1/quilt-installer-0.15.1.jar"
 SHA256 = "0a229138caa1b87fd8f5622038410696f98bb85871a279640e7002404c4d0dc2"
@@ -53,6 +53,80 @@ def concurrent_logins(wire, port, total, pairs, console, wait_for):
             wait_for("disconnect", *(name + " left the game" for name in names))
             console("list", "There are 0 of a max of")
             print(f"Verified concurrent clients {len(names)}, pairs {start + pairs}/{total}", flush=True)
+
+
+def claim_kit(wire, port, phase, console, data):
+    """Exercise both spellings and verify the real server inventory, including failed deliveries."""
+    received = b"you received your claim kit"
+    cooldown = b"you can claim another kit in "
+
+    def check_default(name):
+        console(f"clear {name} golden_shovel", "Removed 1 item")
+        console(f"clear {name} stick", "Removed 1 item")
+        console(f"execute unless items entity {name} container.* *", "Test passed")
+
+    def reload(entries):
+        (data / "config.yml").write_text(
+            "GriefPrevention:\n  Claims:\n    InitialBlocks: 1000\n    ClaimKitDelay: 0\n"
+            f"    ClaimKit: {entries}\n")
+        console("gpreload", "messages, settings and command aliases reloaded")
+
+    console("claimkit", "This command can only be used by players.")
+    with connect(wire, port) as owner:
+        if phase == "create":
+            owner.command("claim create 5", b"claim created!")
+            owner.command("claimkit", received)
+            owner.command("claim kit", cooldown)
+            check_default(owner.name)
+        else:
+            owner.command("claimslist", b" = 879 blocks")
+            owner.command("claim kit", cooldown)
+            console("execute unless items entity LegacyQA container.* *", "Test passed")
+            with connect(wire, port, "LegacyGuest") as guest:
+                # One empty slot fits the shovel but not the whole kit. Do not drop items or
+                # consume the guest's cooldown. A second account has an independent receipt.
+                console("give LegacyGuest stone 2240", "Gave ")
+                guest.command("claimkit", b"make room in your inventory")
+                console("clear LegacyGuest", "Removed 2240 item")
+                console("execute unless entity @e[type=item]", "Test passed")
+                guest.command("claim kit", received)
+                guest.command("claimkit", cooldown)
+                check_default(guest.name)
+                guest.command("claim kit LegacyQA", b"don't have permission")
+                console("claimkit LegacyQA", "Gave a claim kit to LegacyQA.")
+                check_default(owner.name)
+                console("claimkit NotHere", "Could not find player NotHere.")
+                console("op LegacyGuest", "Made LegacyGuest a server operator")
+                guest.command("claim kit LegacyQA", b"gave a claim kit to legacyqa")
+                check_default(owner.name)
+                console("deop LegacyGuest", "Made LegacyGuest no longer a server operator")
+                guest.command("claimkit LegacyQA", b"don't have permission")
+                owner.command("claimkit", cooldown)
+
+            (data / "alias.yml").write_text(
+                "subcommands:\n  claim:\n    kit:\n      commands: [kit, tools]\n      standalone: [gettools]\n")
+            reload("['STICK 3', 'missing:unknown_item 1']")
+            owner.wait("commands", "gettools")
+            owner.command("claim tools", b"configured incorrectly")
+            reload("[]")
+            owner.command("gettools", b"claim kits are disabled")
+            console("execute unless items entity LegacyQA container.* *", "Test passed")
+
+            # Exactly two empty slots remain for the unstackable tools. The ordinary sticks must
+            # merge with each other while the first, customized stack stays intact.
+            console("give LegacyQA stone 2048", "Gave ")
+            console("give LegacyQA stick[custom_data={kit_test:1}] 10", "Gave ")
+            console("give LegacyQA stick 58", "Gave ")
+            messages = data / "messages.yml"
+            messages.write_text(messages.read_text().replace("You received your claim kit.", "Test kit delivered."))
+            reload("['STICK 4', 'minecraft:stick 2', 'GOLDEN_SHOVEL 2']")
+            owner.command("claimkit", b"test kit delivered")
+            console("clear LegacyQA stick[custom_data={kit_test:1}]", "Removed 10 item")
+            console("clear LegacyQA stick", "Removed 64 item")
+            console("clear LegacyQA golden_shovel", "Removed 2 item")
+            console("clear LegacyQA", "Removed 2048 item")
+            console("execute unless entity @e[type=item]", "Test passed")
+    print(f"Verified {phase} claim kit", flush=True)
 
 
 def run(args, directory, port, phase, launch):
@@ -145,6 +219,10 @@ def run(args, directory, port, phase, launch):
                     print(f"Verified paired login {attempt}", flush=True)
         elif args.protection:
             protection(VERSIONS[args.minecraft], port, phase, console, not args.allow_cross_claim_hoppers)
+        elif args.glow:
+            glow(VERSIONS[args.minecraft], port, phase, console)
+        elif args.claim_kit and args.minecraft in VERSIONS:
+            claim_kit(VERSIONS[args.minecraft], port, phase, console, directory / "plugins/GriefPreventionData")
         elif args.menu:
             # Pre-1.17 uses the older inventory transaction protocol and a
             # different field descriptor for the menu's slot list.
@@ -192,7 +270,8 @@ def player_session(args, port, phase):
     client = [sys.executable, CLIENT.with_name("client26.py")] if args.minecraft in VERSIONS else ["node", CLIENT]
     if args.menu:
         client = ["node", CLIENT.with_name("menu.cjs")]
-    session = subprocess.run([*client, args.minecraft, str(port), phase], text=True,
+    flags = ["--claim-kit"] if args.claim_kit else []
+    session = subprocess.run([*client, args.minecraft, str(port), phase, *flags], text=True,
                              stdout=subprocess.PIPE, timeout=45)
     print(session.stdout)
     if session.returncode or "Verified " + phase not in session.stdout:
@@ -228,6 +307,10 @@ def main():
     mode.add_argument("--login-control", action="store_true", help="Check repeated vanilla logins without installing GP3D")
     mode.add_argument("--login-pairs", type=int, help="Check N pairs of vanilla logins with the supplied NeoForge mods")
     mode.add_argument("--menu", action="store_true", help="Test pre-1.17 open chest transfers after revocation")
+    mode.add_argument("--claim-kit", action="store_true",
+                      help="Test kit delivery, inventory limits, reload and cooldown persistence")
+    mode.add_argument("--glow", action="store_true",
+                      help="Test immediate personal and global glow refresh on active 26.3+ claim boundaries")
     mode.add_argument("--protection", action="store_true",
                       help="Check players, blocks, chests, pistons, water, TNT and (on 26.4+) entities")
     args = parser.parse_args()
@@ -258,6 +341,8 @@ def main():
         parser.error("--quilt-standalone requires Quilt on 26.4 or 26.4.1")
     if args.protection and args.minecraft not in VERSIONS:
         parser.error("--protection requires a supported client26.py version")
+    if args.glow and args.minecraft not in ("26.3", "26.4", "26.4.1"):
+        parser.error("--glow requires 26.3, 26.4 or 26.4.1")
     cache = args.gradle_home / "caches/griefprevention3d"
     family = "neoforge" if args.platform == "neoforge" else "fabric"
     base = cache / (family + "-servers")
@@ -343,7 +428,9 @@ def main():
         if not args.boot_only:
             run(args, server, port, "restart", launch)
         check = ("boot" if args.boot_only else "protection and restart" if args.protection
-                 else "menu and restart" if args.menu else "client and restart")
+                 else "glow and restart" if args.glow
+                 else "menu and restart" if args.menu else "claim kit and restart" if args.claim_kit
+                 else "client and restart")
         print(f"PASS {check} {args.platform}, Minecraft {args.minecraft}, cache {base.name}")
 
 

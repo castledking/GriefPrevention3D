@@ -125,6 +125,11 @@ def release_clients(port, restart, log):
     # A "Done" log alone doesn't exercise the server's protocol pipeline.
     check_status(port)
     with release_session("ClaimOwner", port, log) as owner, release_session("GuestTester", port, log) as guest:
+        def complete(player, prefix, expected):
+            actual = player.complete(prefix)
+            if actual != expected:
+                raise AssertionError(f"Tab {prefix!r} returned {actual}, expected {expected}")
+
         def command(player, action, expected):
             time.sleep(.4)  # Respect vanilla chat spam limits while exercising multiple edits.
             before = len(player.chats)
@@ -175,6 +180,13 @@ def release_clients(port, restart, log):
         def staff_accounts():
             with release_session("StaffTester", port, log) as staff:
                 fixture(staff, "prepare")
+                complete(staff, "/aclaim ign", ["ignore"])
+                complete(staff, "/claim kit Gue", ["GuestTester"])
+                complete(staff, "/claimkit Cl", ["ClaimOwner"])
+                command(guest, "/claim kit ClaimOwner", "You lack permission")
+                command(staff, "/claimkit GuestTester", "Gave a claim kit to GuestTester.")
+                command(guest, "/claim kit", "You can claim another kit in ")
+                command(staff, "/claim kit NobodyOnline", "Use the exact name")
                 command(staff, "/claimslist ClaimOwner", "(5, 105) 49")
                 command(staff, "/adjustbonusclaimblocks ClaimOwner 12", "Bonus claim blocks for ClaimOwner: 12")
                 command(staff, "/aclaim blocks bonus ClaimOwner -2", "Bonus claim blocks for ClaimOwner: 10")
@@ -215,6 +227,7 @@ def release_clients(port, restart, log):
                 fixture(staff, "carried")
                 staff.chat("/deop StaffTester")
                 fixture(staff, "revoked")
+                complete(staff, "/claim tools Gue", [])
                 take(staff, window, 1, 5)
                 fixture(staff, "retained")
                 command(staff, "/ignoreclaims", "You lack permission")
@@ -225,7 +238,22 @@ def release_clients(port, restart, log):
 
         fixture(owner, "prepare")
         fixture(guest, "prepare")
+        complete(guest, "/claimk", ["/claimkit"])
+        complete(guest, "/claim k", ["kit"])
+        complete(guest, "/claim kit Cl", [])
+        complete(guest, "/aclaim", [])
+        complete(guest, "/ct Cl", ["ClaimOwner"])
+        complete(guest, "/hel", ["/help"])
+        complete(guest, "hi Cl", ["ClaimOwner"])
+        if restart:
+            complete(guest, "/claim to", ["tools"])
+            complete(guest, "/getto", ["/gettools"])
+            complete(guest, "/gettools Cl", [])
         if not restart:
+            command(guest, "/claim kit extra extra", "Usage: /claim kit")
+            command(guest, "/claimkit", "You received your claim kit.")
+            command(guest, "/claim kit", "You can claim another kit in ")
+            fixture(guest, "kit")
             command(guest, "/claim help", "/claim create [radius]")
             command(guest, "/aclaim create 2", "You lack permission")
             fixture(guest, "cacheOutside")
@@ -263,6 +291,8 @@ def release_clients(port, restart, log):
             fixture(guest, "pvp")
             staff_accounts()
         else:
+            for label in ("/claimkit", "/claim tools", "/gettools"):
+                command(guest, label, "You can claim another kit in ")
             markers("rectangle")
             fixture(guest, "deferred")
             chest(True)
@@ -380,6 +410,9 @@ def check(args, loader, platform, game):
         (folder / "ops.json").write_text(json.dumps([{"uuid": str(profile), "name": "StaffTester", "level": 4}]))
         shutil.copyfile(args.eula, folder / "eula.txt")
     for attempt in (0, 1):
+        if attempt:
+            with (folder / "config/GriefPrevention3D/alias.yml").open("x") as aliases:
+                aliases.write("subcommands:\n  claim:\n    kit:\n      commands: [kit, tools]\n      standalone: [gettools]\n")
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]

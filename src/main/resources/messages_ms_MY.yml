@@ -191,6 +191,14 @@ Messages:
   CreateClaimInsufficientBlocks: Anda tidak mempunyai cukup blok untuk menuntut keseluruhan kawasan itu. Anda memerlukan {0} blok lagi.
   AbandonClaimAdvertisement: Untuk memadam kawasan tuntutan lain dan membebaskan beberapa blok, gunakan /abandonclaim.
   CreateClaimFailOverlapShort: Kawasan yang anda pilih bertindih dengan kawasan tuntutan sedia ada.
+  ClaimKitReceived: "Anda telah menerima kit tuntutan."
+  ClaimKitGiven: "Kit tuntutan diberikan kepada {0}."
+  ClaimKitOtherCooldown: "{0} boleh menerima kit lagi dalam {1}."
+  ClaimKitOtherNoSpace: "{0} memerlukan lebih ruang inventori untuk kit ini."
+  ClaimKitCooldown: "Anda boleh mendapatkan kit seterusnya dalam {0}."
+  ClaimKitNoSpace: "Kosongkan ruang dalam inventori untuk semua item kit tuntutan."
+  ClaimKitInvalid: "Tetapan kit tuntutan tidak betul. Hubungi pentadbir."
+  ClaimKitDisabled: "Kit tuntutan dilumpuhkan pada pelayan ini."
   CreateClaimSuccess: Kawasan tuntutan telah dicipta! Gunakan /trust untuk berkongsinya dengan rakan.
   RescueAbortedMoved: Anda bergerak! Penyelamatan dibatalkan.
   OnlyOwnersModifyClaims: Hanya {0} boleh mengubah suai kawasan tuntutan ini.

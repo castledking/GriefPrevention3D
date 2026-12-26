@@ -2,6 +2,8 @@ package com.griefprevention.fabric;
 
 import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.claims.ClaimFlag;
+import com.griefprevention.claims.ClaimKit;
+import com.griefprevention.claims.ClaimKitCooldown;
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.claims.ClaimTrustLevel;
 import com.griefprevention.fabric.FabricDenialFeedback.TextMode;
@@ -62,6 +64,63 @@ final class FabricClaimCommands
     {
         ModPlatform.current().onPlayerDisconnect((player, server) ->
                 this.pendingPvpToggles.remove(player.getUUID()));
+    }
+
+    /** Both command spellings use the sender's permissions and the recipient's account. */
+    boolean kit(@NotNull FabricCommandSender sender, @NotNull String @NotNull [] args)
+    {
+        if (args.length > 1) return false;
+        if (!sender.checkPermission(FabricPermissionDefaults.CLAIM_KIT)) return true;
+        if (args.length == 1 && !sender.checkPermission(FabricPermissionDefaults.CLAIM_KIT_OTHERS)) return true;
+        ServerPlayer player = args.length == 0 ? sender.requirePlayer()
+                : sender.server().getPlayerList().getPlayerByName(args[0]);
+        if (player == null)
+        {
+            if (args.length == 1) sender.sendError(MessageKey.CLAIM_EXPIRY_PLAYER_NOT_FOUND, args[0]);
+            return true;
+        }
+        boolean other = player != sender.player();
+        String name = FabricPlayerLookup.nameOf(player);
+        ClaimKit kit = this.settings.claimKit();
+        if (kit != null && kit.items().isEmpty())
+        {
+            sender.sendError(MessageKey.CLAIM_KIT_DISABLED);
+            return true;
+        }
+        FabricClaimKit resolved = kit == null ? null : FabricClaimKit.resolve(kit, this.logger);
+        if (resolved == null)
+        {
+            sender.sendError(MessageKey.CLAIM_KIT_INVALID);
+            return true;
+        }
+        try
+        {
+            long remaining = ClaimKitCooldown.grant(this.claims.dataFolder(), player.getUUID(),
+                    sender.hasPermission(FabricPermissionDefaults.CLAIM_KIT_BYPASS) ? 0 : this.settings.claimKitDelay(),
+                    () -> resolved.give(player.getInventory()));
+            if (remaining > 0)
+            {
+                String wait = ClaimKitCooldown.format(remaining);
+                if (other) sender.sendError(MessageKey.CLAIM_KIT_OTHER_COOLDOWN, name, wait);
+                else sender.sendError(MessageKey.CLAIM_KIT_COOLDOWN, wait);
+            }
+            else if (remaining < 0)
+            {
+                if (other) sender.sendError(MessageKey.CLAIM_KIT_OTHER_NO_SPACE, name);
+                else sender.sendError(MessageKey.CLAIM_KIT_NO_SPACE);
+            }
+            else
+            {
+                this.feedback.send(player, TextMode.SUCCESS, MessageKey.CLAIM_KIT_RECEIVED);
+                if (other) sender.send(TextMode.SUCCESS, MessageKey.CLAIM_KIT_GIVEN, name);
+            }
+        }
+        catch (IOException exception)
+        {
+            this.logger.error("Could not update the claim kit cooldown for {}.", player.getUUID(), exception);
+            sender.sendError(MessageKey.CLAIM_KIT_INVALID);
+        }
+        return true;
     }
 
     /**
@@ -828,6 +887,7 @@ final class FabricClaimCommands
         try
         {
             this.claims.claimBlockService().setGlowEnabled(player.getUUID(), newValue);
+            this.visualization.refreshGlow(player);
             sender.sendText(TextMode.SUCCESS, "Glow " + (newValue ? "enabled" : "disabled") + ".");
         }
         catch (IOException exception)
@@ -866,7 +926,7 @@ final class FabricClaimCommands
 
         if (this.settings.setVisualizationGlow(newState))
         {
-            this.visualization.clearAll();
+            this.visualization.refreshGlow(sender.server());
             sender.sendText(TextMode.SUCCESS, "Visualization glow " + (newState ? "enabled" : "disabled") + " globally.");
         }
         else

@@ -191,6 +191,14 @@ Messages:
   CreateClaimInsufficientBlocks: Você não tem blocos suficientes para proteger toda essa área. Você precisa de mais {0} blocos.
   AbandonClaimAdvertisement: Para deletar outro terreno protegido e liberar alguns blocos, use /abandonclaim.
   CreateClaimFailOverlapShort: A área selecionada sobrepõe um terreno protegido existente.
+  ClaimKitReceived: "Você recebeu seu kit de proteção de terrenos."
+  ClaimKitGiven: "Kit de proteção de terrenos entregue a {0}."
+  ClaimKitOtherCooldown: "{0} poderá receber outro kit em {1}."
+  ClaimKitOtherNoSpace: "{0} precisa de mais espaço no inventário para o kit."
+  ClaimKitCooldown: "Você poderá receber outro kit em {0}."
+  ClaimKitNoSpace: "Libere espaço no inventário para o kit completo."
+  ClaimKitInvalid: "O kit de proteção está configurado incorretamente. Entre em contato com um administrador."
+  ClaimKitDisabled: "Os kits de proteção estão desativados neste servidor."
   CreateClaimSuccess: Terreno protegido criado! Use /trust para compartilhá-lo com amigos.
   RescueAbortedMoved: Você se moveu! Resgate cancelado.
   OnlyOwnersModifyClaims: Somente {0} pode modificar este terreno protegido.

@@ -9,6 +9,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -41,15 +42,30 @@ class CommandPermissionLayoutTest
         YamlConfiguration plugin = load("plugin.yml");
 
         for (String node : Arrays.asList("trust", "untrust", "trustlist", "containertrust", "accesstrust",
-                "managetrust", "claimpvp", "claimalerts", "toggleclaimalerts", "scrollresize"))
+                "managetrust", "claimpvp", "claimalerts", "toggleclaimalerts", "scrollresize", "claimkit"))
         {
             assertTrue(plugin.getBoolean("permissions.griefprevention.claims.children.griefprevention." + node),
                     "griefprevention." + node + " should be a child of griefprevention.claims");
         }
 
         assertEquals("griefprevention.trustlist", plugin.getString("commands.trustlist.permission"));
+        assertEquals("griefprevention.claimkit", plugin.getString("commands.claimkit.permission"));
+        assertTrue(plugin.getBoolean("permissions.griefprevention.claimkit.default"));
         assertEquals("griefprevention.claimpvp", plugin.getString("commands.claimpvp.permission"));
         assertEquals("griefprevention.toggleclaimalerts", plugin.getString("commands.claimtogglealerts.permission"));
+    }
+
+    @Test
+    void kitStaffPermissionsAreChildrenOnlyOfAdminWildcard()
+    {
+        YamlConfiguration plugin = load("plugin.yml");
+        for (String suffix : Arrays.asList("others", "bypass"))
+        {
+            String node = "griefprevention.claimkit." + suffix;
+            assertEquals("op", plugin.getString("permissions." + node + ".default"));
+            assertTrue(plugin.getBoolean("permissions.griefprevention.admin.*.children." + node));
+            assertFalse(plugin.contains("permissions.griefprevention.admin.children." + node));
+        }
     }
 
     @Test

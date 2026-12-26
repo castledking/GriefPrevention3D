@@ -103,6 +103,7 @@ class Client:
         self.name = name
         self.loc = None
         self.chats = []
+        self.completions = []
         self.blocks = []
         self.opened = []
         self.error = None
@@ -159,6 +160,10 @@ class Client:
                         self.blocks.append((struct.unpack(">iBi", body[:9]), body[9:]))
                     elif kind == 0x2d:
                         self.opened.append(body)
+                    elif kind == 0x3a:  # Tab Complete (protocol 5 has no transaction ID).
+                        data = io.BytesIO(body)
+                        self.completions.append([data.read(_read_varint(data)).decode()
+                                                 for _ in range(_read_varint(data))])
                     elif kind == 0x3f:
                         self._plugin_message(body)
                     elif kind == 0x40:
@@ -185,6 +190,12 @@ class Client:
 
     def chat(self, text):
         self.send(1, _utf(text))
+
+    def complete(self, prefix):
+        index = len(self.completions)
+        self.send(0x14, _utf(prefix))
+        self.wait(lambda: len(self.completions) > index, f"tab completion for {prefix!r}")
+        return self.completions[index]
 
     def click(self, x, y, z, item=-1):
         stack = struct.pack(">h", item)

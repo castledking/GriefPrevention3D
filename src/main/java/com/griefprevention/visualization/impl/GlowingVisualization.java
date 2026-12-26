@@ -13,7 +13,7 @@ import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
-import org.bukkit.entity.EntityType;
+import me.ryanhamshire.GriefPrevention.compat.CompatUtil;
 import org.bukkit.entity.Player;
 import me.ryanhamshire.GriefPrevention.PlayerData;
 import org.bukkit.util.Transformation;
@@ -392,7 +392,7 @@ public class GlowingVisualization extends FakeBlockVisualization {
         Location loc = new Location(world, pos.x(), y, pos.z());
         
         // Skip if location is in an unloaded chunk - release reserved key
-        if (!loc.getChunk().isLoaded()) {
+        if (!world.isChunkLoaded(pos.x() >> 4, pos.z() >> 4)) {
             synchronized (t) {
                 t.keys.remove(posKey);
             }
@@ -414,7 +414,9 @@ public class GlowingVisualization extends FakeBlockVisualization {
                 }
             }
             
-            if (!player.isOnline() || !loc.getChunk().isLoaded()) {
+            if (!player.isOnline() || player.getWorld() != world
+                    || !CompatUtil.ownsChunk(world, pos.x() >> 4, pos.z() >> 4)
+                    || !world.isChunkLoaded(pos.x() >> 4, pos.z() >> 4)) {
                 // Release reserved key on early exit
                 synchronized (t) {
                     if (t.gen == myGen) t.keys.remove(posKey);
@@ -424,30 +426,20 @@ public class GlowingVisualization extends FakeBlockVisualization {
             
             BlockDisplay display = null;
             try {
-                Entity entity = world.spawnEntity(loc, EntityType.BLOCK_DISPLAY);
-                if (!(entity instanceof BlockDisplay)) {
-                    entity.remove();
-                    synchronized (t) {
-                        if (t.gen == myGen) t.keys.remove(posKey);
-                    }
-                    return;
+                // Hide before the entity tracker sees it. A spawn followed by hiding sends a
+                // transient display to nearby players and two spawns to the intended viewer.
+                try {
+                    display = world.spawn(loc, BlockDisplay.class, marker -> marker.setVisibleByDefault(false));
+                } catch (NoSuchMethodError legacyConsumer) {
+                    // Early 1.19.4 servers have Bukkit's Consumer instead of java.util.function.Consumer.
+                    display = world.spawn(loc, BlockDisplay.class);
+                    display.setVisibleByDefault(false);
                 }
-                display = (BlockDisplay) entity;
 
                 // Tag this display for identification
                 display.addScoreboardTag(TAG_BASE);      // base tag for all GP displays
                 display.addScoreboardTag(playerTag);     // per-player tag
                 display.addScoreboardTag(typeTag);       // type tag (subdiv vs outline)
-
-                // Make per-player only
-                display.setVisibleByDefault(false);
-                // Paper/Folia-compatible per-player visibility
-                // Note: showEntity method may not be available in all Bukkit versions
-                try {
-                    player.showEntity(plugin, display);
-                } catch (Exception e) {
-                    // Fallback for older Bukkit versions
-                }
 
                 display.setBlock(blockData);
                 display.setGlowing(true);
@@ -477,13 +469,14 @@ public class GlowingVisualization extends FakeBlockVisualization {
                 display.setGlowColorOverride(override != null ? override : defaultGlowColor(blockData.getMaterial()));
 
                 // Sanity check: if spawn succeeded but entity is instantly invalid, release key
-                if (display == null || !display.isValid()) {
+                if (!display.isValid()) {
                     synchronized (t) {
                         if (t.gen == myGen) t.keys.remove(posKey);
                     }
                     return;
                 }
 
+                player.showEntity(plugin, display);
                 // Track display and its key for this player (if track still valid)
                 synchronized (t) {
                     if (t.gen != myGen) {

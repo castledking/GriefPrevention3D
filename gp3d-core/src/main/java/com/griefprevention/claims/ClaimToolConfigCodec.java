@@ -196,7 +196,7 @@ public final class ClaimToolConfigCodec
         return bool(claims.get("AllowTrappedInAdminClaims"), false, "Claims.AllowTrappedInAdminClaims");
     }
 
-    public synchronized @NotNull ClaimToolSettings decode(@NotNull String input) throws ClaimToolConfigException
+    private @NotNull Map<String, Object> readRoot(@NotNull String input) throws ClaimToolConfigException
     {
         final Object loaded;
         try
@@ -209,10 +209,20 @@ public final class ClaimToolConfigCodec
         }
         if (loaded == null)
         {
-            return ClaimToolSettings.upstreamDefaults();
+            return Collections.emptyMap();
         }
 
-        Map<String, Object> root = optionalMap(stringMap(loaded, "config root").get(ROOT), ROOT);
+        return optionalMap(stringMap(loaded, "config root").get(ROOT), ROOT);
+    }
+
+    synchronized @Nullable Object readClaimSetting(@NotNull String input, @NotNull String key) throws ClaimToolConfigException
+    {
+        return optionalMap(readRoot(input).get(CLAIMS), ROOT + "." + CLAIMS).get(key);
+    }
+
+    public synchronized @NotNull ClaimToolSettings decode(@NotNull String input) throws ClaimToolConfigException
+    {
+        Map<String, Object> root = readRoot(input);
         Map<String, Object> claims = optionalMap(root.get(CLAIMS), ROOT + "." + CLAIMS);
         Map<String, ClaimWorldMode> modes = new LinkedHashMap<>();
         for (Map.Entry<String, Object> entry : optionalMap(claims.get(MODE), ROOT + "." + CLAIMS + "." + MODE).entrySet())

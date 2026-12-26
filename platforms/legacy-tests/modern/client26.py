@@ -21,13 +21,17 @@ class Wire(NamedTuple):
     system_chat: int
     open_screen: int
     block_ack: int
+    block_update: int
+    chunk_batch_finished: int
+    remove_entities: int
+    entity_data: int
 
 
 VERSIONS = {
-    "26.2": Wire(776, 14, 32, 44, 61, 72, 121, 59, 4),
-    "26.3": Wire(777, 15, 32, 45, 62, 73, 124, 60, 4),
-    "26.4": Wire(778, 15, 33, 46, 63, 74, 125, 61, 5),
-    "26.4.1": Wire(779, 15, 33, 46, 63, 74, 125, 61, 5),
+    "26.2": Wire(776, 14, 32, 44, 61, 72, 121, 59, 4, 8, 11, 77, 99),
+    "26.3": Wire(777, 15, 32, 45, 62, 73, 124, 60, 4, 8, 11, 78, 101),
+    "26.4": Wire(778, 15, 33, 46, 63, 74, 125, 61, 5, 9, 12, 79, 102),
+    "26.4.1": Wire(779, 15, 33, 46, 63, 74, 125, 61, 5, 9, 12, 79, 102),
 }
 
 
@@ -73,6 +77,7 @@ class Client:
         self.sequence = 0
         self.entities = {}
         self.last_position = None
+        self.markers = None
 
     def send(self, packet_id, payload=b""):
         packet = varint(packet_id) + payload
@@ -105,6 +110,10 @@ class Client:
                         raise ValueError("Invalid compressed packet")
                     frame = io.BytesIO(decoded)
             packet_id = number(frame)
+            if self.state == "play" and self.markers is not None:
+                start = frame.tell()
+                self.markers.observe(wire, packet_id, frame)
+                frame.seek(start)  # let the existing entity tracker process the same packet
             if self.state == "login":
                 if packet_id == 2:  # login finished
                     # 26.4+ applies the compression option only after the uncompressed login ACK.
@@ -144,7 +153,13 @@ class Client:
                     self.state = "play"
             elif packet_id == wire.disconnect:
                 raise RuntimeError(f"Disconnected: {frame.read(256)!r}")
-            elif packet_id == 12 and wire.protocol >= 778:  # acknowledge chunk batches for entity tracking
+            elif event == "commands" and packet_id == (17 if wire.protocol >= 778 else 16):
+                # The server sends a fresh command tree after /gpreload. Check the literal's
+                # length-prefixed name in the commands packet independently of executing it.
+                if string(expected) in frame.read():
+                    print(f"Verified /{expected} in the refreshed client command tree", flush=True)
+                    return
+            elif packet_id == wire.chunk_batch_finished and (wire.protocol >= 778 or self.markers is not None):
                 self.send(11, struct.pack(">f", 8.0))
             elif packet_id == 1 and wire.protocol >= 778:  # add entity
                 entity = number(frame)
@@ -198,7 +213,7 @@ class Client:
         self.send(7, string(command))
         self.wait("chat", expected)
 
-    def chest(self, allowed, rate_limited=False, hold=False):
+    def chest(self, allowed, rate_limited=False, hold=False, *, claims_total=1000):
         # Main hand, packed BlockPos, west face, local hit coordinates, two flags, sequence.
         self.sequence += 1
         hit = block_position(102, -60, 100) + struct.pack(">Bfff??", 4, 0, 0.5, 0.5, False, False)
@@ -213,7 +228,7 @@ class Client:
             else:
                 self.wait("chat", b"permission to use that")
             # Flush any screen queued after the denial with another server round trip.
-            self.command("claimslist", b"1000 total")
+            self.command("claimslist", f"{claims_total} total".encode())
         print(f"Verified chest {'open' if allowed else 'denied'} for {self.name}", flush=True)
 
     def shift_click(self, window, slot):
@@ -286,6 +301,114 @@ def play(wire, port, phase):
     with connect(wire, port) as player:
         player.command(command, expected)
     print("Verified " + phase)
+
+
+class Markers:
+    """Watch clientbound boundary packets, including the glowing entity flag."""
+    def __init__(self):
+        self.blocks = {}
+        self.displays = {}
+        self.glowing = set()
+        self.spawns = 0
+
+    def observe(self, wire, packet, frame):
+        if packet == wire.block_update:
+            pos = frame.read(8)
+            self.blocks[pos] = number(frame)
+        elif packet == 1:  # add entity
+            entity = number(frame)
+            frame.read(16)
+            if number(frame) == 15:  # minecraft:block_display
+                self.displays[entity] = struct.unpack(">ddd", frame.read(24))
+                self.spawns += 1
+        elif packet == wire.entity_data:  # shared flags are first (index 0, byte serializer)
+            entity = number(frame)
+            if entity in self.displays and frame.read(2) == b"\x00\x00":
+                if frame.read(1)[0] & 0x40:
+                    self.glowing.add(entity)
+                else:
+                    self.glowing.discard(entity)
+        elif packet == wire.remove_entities:
+            for _ in range(number(frame)):
+                entity = number(frame)
+                self.displays.pop(entity, None)
+                self.glowing.discard(entity)
+
+
+def glow(wire, port, phase, console, *, paper=False):
+    # The sole claim is 11 x 11 in a stone flat world. Draw it once per connection.
+    corners = {(x, -61, z) for x in (95, 105) for z in (95, 105)}
+    nibs = {(x, -61, z) for x in (96, 104) for z in (95, 105)}
+    boundary = corners | nibs | {(z, y, x) for x, y, z in nibs}
+    positions = {block_position(*pos) for pos in boundary}
+    if not paper:
+        if phase == "create":
+            console("forceload add 80 80 127 127", "Marked 9 chunks")
+        console("tick sprint 50", "Sprint completed")
+    with connect(wire, port) as owner, connect(wire, port, "LegacyGuest") as staff:
+        # Require a fresh, acknowledged teleport before testing a hit on a restored player.
+        # A repeated correction to the saved spawn must not satisfy this barrier.
+        x = 100.5 if phase == "create" else 100.25
+        for player, z in [(owner, 100.5), (staff, 101.5)]:
+            console(f"tp {player.name} {x} -60 {z} 0 0")
+            player.wait("position", (x, -60, z))
+        if phase == "create":
+            console("op LegacyGuest", "Made LegacyGuest a server operator")
+        if paper:
+            time.sleep(.75)  # Paper tracks real displays only after the client receives its chunks.
+        owner.markers = markers = Markers()
+        staff.markers = observer = Markers()
+        if phase == "create":
+            owner.command("claim create 5", b"claim created!")
+        else:
+            # Inspect the saved claim once. Every subsequent update must come from the toggle alone.
+            console("give LegacyQA stick", "Gave ")
+            console("execute if items entity LegacyQA weapon.mainhand minecraft:stick", "Test passed")
+            owner.sequence += 1
+            hit = block_position(102, -61, 100) + struct.pack(">Bfff??", 1, .5, 1, .5, False, False)
+            owner.send(66, varint(0) + hit + varint(owner.sequence))
+            owner.wait("chat", b"claimed by legacyqa")
+        if paper:
+            time.sleep(.5)  # Paper schedules the initial visualization after the command reply.
+        owner.command("claimslist", b" = 879 blocks")  # flush updates after the creation message
+        blocks = {pos: markers.blocks.get(pos) for pos in positions}
+        corner_states = {blocks[block_position(*pos)] for pos in corners}
+        nib_states = {blocks[block_position(*pos)] for pos in boundary - corners}
+        if (None in blocks.values() or len(corner_states) != 1 or len(nib_states) != 1
+                or corner_states == nib_states):
+            raise RuntimeError(f"Missing corner or nib block updates, received {markers.blocks}")
+
+        def verify(label, enabled):
+            if paper:
+                time.sleep(.5)  # The viewer's scheduler and the Paper entity tracker each tick separately.
+            owner.command("claimslist", b"1000 total")
+            staff.command("claimslist", b"1000 total")
+            expected = boundary if enabled else set()
+            if (set(markers.displays.values()) != expected or len(markers.displays) != len(expected)
+                    or markers.glowing != set(markers.displays)):
+                raise RuntimeError(f"{label}: incorrect displays {markers.displays}, glowing {markers.glowing}")
+            if any(markers.blocks[pos] != state for pos, state in blocks.items()):
+                raise RuntimeError(f"{label}: lost fake blocks")
+            if observer.spawns or positions.intersection(observer.blocks):
+                raise RuntimeError(f"{label}: marker leaked to another client")
+            print(f"Verified {label}: 12 private markers, {len(expected)} glowing displays", flush=True)
+
+        verify(phase, False)
+        if phase == "create":
+            staff.command("gpglow on", b"glow enabled globally")
+            verify("global on", True)
+            owner.command("claim glow off", b"glow disabled")
+            verify("personal off", False)
+            staff.command("gpglow off", b"glow disabled globally")
+            staff.command("gpglow on", b"glow enabled globally")
+            verify("personal opt-out across global toggle", False)
+        else:
+            owner.command("claimglow on", b"glow enabled")
+            verify("personal on with persisted global setting", True)
+            staff.command("gpglow toggle", b"glow disabled globally")
+            verify("global toggle", False)
+        if markers.spawns != len(boundary):
+            raise RuntimeError(f"Expected one display per marker, saw {markers.spawns} spawns")
 
 
 def boundary_effects(console, claimed):

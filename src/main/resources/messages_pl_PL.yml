@@ -191,6 +191,14 @@ Messages:
   CreateClaimInsufficientBlocks: Nie masz wystarczającej liczby bloków, aby oznaczyć cały ten obszar. Potrzebujesz {0} więcej bloków.
   AbandonClaimAdvertisement: Aby usunąć inny teren i zwolnić bloki, użyj /abandonclaim.
   CreateClaimFailOverlapShort: Zaznaczony obszar nachodzi na istniejący teren.
+  ClaimKitReceived: "Otrzymano zestaw do ochrony działki."
+  ClaimKitGiven: "Gracz {0} otrzymał zestaw do ochrony działki."
+  ClaimKitOtherCooldown: "Gracz {0} może otrzymać kolejny zestaw za {1}."
+  ClaimKitOtherNoSpace: "Gracz {0} ma za mało miejsca w ekwipunku na zestaw."
+  ClaimKitCooldown: "Kolejny zestaw możesz odebrać za {0}."
+  ClaimKitNoSpace: "Zrób w ekwipunku miejsce na cały zestaw."
+  ClaimKitInvalid: "Zestaw do ochrony działki jest błędnie skonfigurowany. Skontaktuj się z administratorem."
+  ClaimKitDisabled: "Zestawy do ochrony działek są wyłączone na tym serwerze."
   CreateClaimSuccess: Teren utworzony! Użyj /trust, aby udostępnić go znajomym.
   RescueAbortedMoved: Poruszyłeś się! Ratunek anulowany.
   OnlyOwnersModifyClaims: Tylko {0} może modyfikować ten teren.

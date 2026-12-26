@@ -22,6 +22,8 @@ import com.google.common.cache.CacheBuilder;
 import com.google.common.collect.MapMaker;
 import com.griefprevention.api.ClaimToolHandlerRegistry;
 import com.griefprevention.claims.ClaimBounds;
+import com.griefprevention.claims.ClaimKit;
+import com.griefprevention.claims.ClaimKitCooldown;
 import com.griefprevention.claims.ClaimTrustCommandPermissions;
 import com.griefprevention.claims.ClaimTrustIdentifier;
 import com.griefprevention.claims.editor.BukkitClaimEditMessages;
@@ -251,6 +253,7 @@ public class GriefPrevention extends JavaPlugin {
     public int config_claims_minimumDistance; // minimum distance between top-level claims. 0 = disabled.
     public boolean config_claims_preventLavaPlaceNearClaims; // whether to prevent lava placement near claims when minimum distance is set
 
+    private volatile @Nullable BukkitClaimKit claimKit;
     public Material config_claims_investigationTool; // which material will be used to investigate claims with a right
     // click
     public Material config_claims_modificationTool; // which material will be used to create/resize claims with a right
@@ -640,14 +643,13 @@ public class GriefPrevention extends JavaPlugin {
         // special interaction-related events
         pluginManager.registerEvents(new InteractionProtectionHandler(), this);
 
-        // sulfur cube punch protection (Minecraft 26.2+)
-        // PlayerAnimationEvent exists on all Bukkit versions; the handler is a no-op on pre-26.2 servers
-        // because no entity will match the "SULFUR_CUBE" type name.
-        pluginManager.registerEvents(new SulfurCubeHandler(this, this.dataStore), this);
-        // Paper reports a melee hit before it lands, which also stops the knockback and fire aspect
-        // a block-holding cube takes without a damage event.
-        registerIfClassPresent(pluginManager, "io.papermc.paper.event.player.PrePlayerAttackEntityEvent", () ->
-            new PaperSulfurCubeAttackHandler(this, this.dataStore));
+        // Arm swings exist on 1.7.10, but World#getNearbyEntities does not. Only servers with
+        // sulfur cubes need the swing, projectile and Paper pre-attack listeners.
+        if (SulfurCubeHandler.SUPPORTED) {
+            pluginManager.registerEvents(new SulfurCubeHandler(this, this.dataStore), this);
+            registerIfClassPresent(pluginManager, "io.papermc.paper.event.player.PrePlayerAttackEntityEvent", () ->
+                new PaperSulfurCubeAttackHandler(this, this.dataStore));
+        }
         // A cushion is an entity but not a living one, so a hit on it raises a break event instead
         // of a damage event and the entity damage handler never sees it.
         CushionBreakHandler.registerIfAvailable(this, this.dataStore);
@@ -1655,6 +1657,17 @@ public class GriefPrevention extends JavaPlugin {
         );
         outConfig.set("GriefPrevention.Claims.InvestigationTool", this.config_claims_investigationTool.name());
         outConfig.set("GriefPrevention.Claims.ModificationTool", this.config_claims_modificationTool.name());
+        Object kit = config.get(ClaimKit.PATH, ClaimKit.DEFAULT_ITEMS);
+        Object kitDelay = config.get(ClaimKitCooldown.PATH, ClaimKitCooldown.DEFAULT_SECONDS);
+        outConfig.set(ClaimKit.PATH, kit);
+        outConfig.set(ClaimKitCooldown.PATH, kitDelay);
+        try {
+            this.claimKit = new BukkitClaimKit(ClaimKit.parse(kit), ClaimKitCooldown.parse(kitDelay));
+        } catch (IllegalArgumentException invalid) {
+            // Keep the original entry for the administrator to correct, including on /gpreload.
+            this.claimKit = null;
+            getLogger().warning(invalid.getMessage());
+        }
         outConfig.set("GriefPrevention.Claims.Expiration.ChestClaimDays", this.config_claims_chestClaimExpirationDays);
         outConfig.set("GriefPrevention.Claims.Expiration.UnusedClaimDays", this.config_claims_unusedClaimExpirationDays);
         outConfig.set("GriefPrevention.Claims.Expiration.AllClaims.DaysInactive", this.config_claims_expirationDays);
@@ -2013,6 +2026,10 @@ public class GriefPrevention extends JavaPlugin {
 
             syncOptionalCommand(commandMap, knownCommands, prefix, "claim", claimEnabled);
             syncOptionalCommand(commandMap, knownCommands, prefix, "aclaim", aclaimEnabled);
+            CommandAliasConfiguration.Subcommand kit = claimRoot == null ? null : claimRoot.getSubcommand("kit");
+            boolean kitEnabled = !aliasesEnabled || (this.commandAliases.isStandaloneEnabled() &&
+                (kit == null || (kit.isEnabled() && kit.getStandalone().stream().anyMatch("claimkit"::equalsIgnoreCase))));
+            syncOptionalCommand(commandMap, knownCommands, prefix, "claimkit", kitEnabled);
         } catch (Exception e) {
             this.getLogger().warning("Failed to sync alias root commands: " + e.getMessage());
         }
@@ -2299,6 +2316,9 @@ public class GriefPrevention extends JavaPlugin {
         if (sender instanceof Player) {
             player = (Player) sender;
         }
+
+        // The default standalone command remains available when the alias system is off.
+        if (cmd.getName().equalsIgnoreCase("claimkit")) return handleClaimKitCommand(sender, args);
 
         // Legacy administrator diagnostic command.
         if (cmd.getName().equalsIgnoreCase("gpblockinfo") && player != null) {
@@ -2700,25 +2720,7 @@ public class GriefPrevention extends JavaPlugin {
                 GriefPrevention.sendMessage(player, TextMode.Err, Messages.NoPermissionForCommand);
                 return true;
             }
-            PlayerData playerData = this.dataStore.getPlayerData(player.getUniqueId());
-            playerData.shovelMode = ShovelMode.Shaped;
-            playerData.claimSubdividing = null;
-            playerData.claimResizing = null;
-            playerData.claimMerging = null;
-            playerData.mergeEdgeIndex = null;
-            playerData.mergeSecondEdgeIndex = null;
-            playerData.mergeFirstDepthPoint = null;
-            playerData.mergeSecondDepthPoint = null;
-            playerData.lastShovelLocation = null;
-            playerData.setClaimEditorSession(null);
-            // Always visualize nearby claims when entering shaped mode so players
-            // can see existing claim boundaries to shape against
-            Set<Claim> claims = this.dataStore.getNearbyClaims(player.getLocation());
-            if (!claims.isEmpty()) {
-                BoundaryVisualization.mergeNearbyClaims(player, claims);
-            }
-            GriefPrevention.sendMessage(player, TextMode.Instr, Messages.ShapedClaimsMode);
-
+            enterShapedMode(player, ShovelMode.Shaped, Messages.ShapedClaimsMode);
             return true;
         }
         // mergeclaims
@@ -2762,7 +2764,7 @@ public class GriefPrevention extends JavaPlugin {
                 GriefPrevention.sendMessage(player, TextMode.Err, Messages.NoPermissionForCommand);
                 return true;
             }
-            this.enterShapedSubdivideMode(player);
+            this.enterShapedMode(player, ShovelMode.ShapedSubdivide, Messages.ShapedSubdivisionMode);
 
             return true;
         }
@@ -2879,14 +2881,6 @@ public class GriefPrevention extends JavaPlugin {
             }
             return this.handleWitherExplosionsCommand(sender, args);
         } else if (cmd.getName().equalsIgnoreCase("claimglow") && player != null) {
-            if (!player.hasPermission("griefprevention.glow")) {
-                GriefPrevention.sendMessage(player, TextMode.Err, Messages.NoPermissionForCommand);
-                return true;
-            }
-            if (!this.config_visualizationGlow) {
-                GriefPrevention.sendMessage(player, TextMode.Err, "Visualization glow is not enabled on this server.");
-                return true;
-            }
             return this.handleClaimGlowCommand(sender, args);
         } else if (cmd.getName().equalsIgnoreCase("gpglow") && sender instanceof Player) {
             if (!sender.hasPermission("griefprevention.debug")) {
@@ -5287,6 +5281,70 @@ public class GriefPrevention extends JavaPlugin {
         return true;
     }
 
+    public boolean handleClaimKitCommand(CommandSender sender, String[] args) {
+        if (args.length > 1) return false;
+        if (!checkCommandPermission(sender, "griefprevention.claimkit")) return true;
+        if (args.length == 0 && !(sender instanceof Player)) {
+            sender.sendMessage(dataStore.getMessage(Messages.CommandRequiresPlayer));
+            return true;
+        }
+        if (args.length == 1 && !checkCommandPermission(sender, "griefprevention.claimkit.others")) return true;
+        Player target = args.length == 0 ? (Player) sender : getServer().getPlayerExact(args[0]);
+        if (target == null || (sender != target && sender instanceof Player && !((Player) sender).canSee(target))) {
+            kitReply(sender, TextMode.Err, Messages.ClaimExpiryPlayerNotFound, args[0]);
+            return true;
+        }
+        boolean bypass = sender.hasPermission("griefprevention.claimkit.bypass");
+        if (target == sender) giveClaimKit(sender, target, bypass);
+        else SchedulerUtil.runLaterEntity(this, target, () -> {
+            if (target.isOnline()) giveClaimKit(sender, target, bypass);
+        }, 1L);
+        return true;
+    }
+
+    // Inventory access must run on the recipient's region. Localized feedback to a different
+    // player may read their placeholders, so send that on the command sender's region.
+    private void giveClaimKit(CommandSender sender, Player target, boolean bypass) {
+        BukkitClaimKit kit = this.claimKit;
+        boolean other = sender != target;
+        String name = target.getName();
+        if (kit == null || kit.disabled()) {
+            kitResult(sender, other, TextMode.Err, kit == null ? Messages.ClaimKitInvalid : Messages.ClaimKitDisabled);
+            return;
+        }
+        try {
+            long remaining = kit.grant(target.getUniqueId(), target.getInventory(), bypass);
+            if (remaining > 0) {
+                String wait = ClaimKitCooldown.format(remaining);
+                if (other) kitResult(sender, true, TextMode.Err, Messages.ClaimKitOtherCooldown, name, wait);
+                else sendMessage(target, TextMode.Err, Messages.ClaimKitCooldown, wait);
+            } else if (remaining < 0) {
+                if (other) kitResult(sender, true, TextMode.Err, Messages.ClaimKitOtherNoSpace, name);
+                else sendMessage(target, TextMode.Err, Messages.ClaimKitNoSpace);
+            } else {
+                sendMessage(target, TextMode.Success, Messages.ClaimKitReceived);
+                if (other) kitResult(sender, true, TextMode.Success, Messages.ClaimKitGiven, name);
+            }
+        } catch (IOException error) {
+            getLogger().log(Level.WARNING, "Could not access claim kit cooldowns", error);
+            kitResult(sender, other, TextMode.Err, Messages.ClaimKitInvalid);
+        }
+    }
+
+    private void kitResult(CommandSender sender, boolean other, ChatColor mode, Messages key, String... args) {
+        if (other && sender instanceof Player) {
+            Player staff = (Player) sender;
+            SchedulerUtil.runLaterEntity(this, staff, () -> {
+                if (staff.isOnline()) sendMessage(staff, mode, key, args);
+            }, 1L);
+        } else kitReply(sender, mode, key, args);
+    }
+
+    private void kitReply(CommandSender sender, ChatColor mode, Messages key, String... args) {
+        if (sender instanceof Player) sendMessage((Player) sender, mode, key, args);
+        else sender.sendMessage(mode + dataStore.getMessage(key, args));
+    }
+
     public boolean handleClaimsListCommand(CommandSender sender, String[] args) {
         if (!(sender instanceof Player)) return false;
         Player player = (Player) sender;
@@ -5388,12 +5446,7 @@ public class GriefPrevention extends JavaPlugin {
                     GriefPrevention.sendMessage(player, TextMode.Err, Messages.NoPermissionForCommand);
                     return true;
                 }
-                playerData.shovelMode = ShovelMode.Shaped;
-                playerData.claimSubdividing = null;
-                playerData.claimResizing = null;
-                playerData.lastShovelLocation = null;
-                playerData.setClaimEditorSession(null);
-                GriefPrevention.sendMessage(player, TextMode.Instr, Messages.ShapedClaimsMode);
+                enterShapedMode(player, ShovelMode.Shaped, Messages.ShapedClaimsMode);
                 break;
             case "shapedsubdivide":
             case "shapedsub":
@@ -5408,7 +5461,7 @@ public class GriefPrevention extends JavaPlugin {
                     GriefPrevention.sendMessage(player, TextMode.Err, Messages.NoPermissionForCommand);
                     return true;
                 }
-                this.enterShapedSubdivideMode(player);
+                this.enterShapedMode(player, ShovelMode.ShapedSubdivide, Messages.ShapedSubdivisionMode);
                 break;
             case "2d":
                 if (!checkCommandPermission(player, "griefprevention.subdivideclaims")) return true;
@@ -5452,12 +5505,11 @@ public class GriefPrevention extends JavaPlugin {
     }
 
     /**
-     * Puts a player into shaped subdivision mode and shows the claims they can subdivide, so the
-     * boundaries they have to stay inside are visible before the first corner goes down.
+     * Start either shaped mode with nearby boundaries visible before the first corner goes down.
      */
-    private void enterShapedSubdivideMode(@NotNull Player player) {
+    private void enterShapedMode(@NotNull Player player, ShovelMode mode, Messages instruction) {
         PlayerData playerData = this.dataStore.getPlayerData(player.getUniqueId());
-        playerData.shovelMode = ShovelMode.ShapedSubdivide;
+        playerData.shovelMode = mode;
         playerData.claimSubdividing = null;
         playerData.claimResizing = null;
         playerData.claimMerging = null;
@@ -5472,7 +5524,7 @@ public class GriefPrevention extends JavaPlugin {
         if (!claims.isEmpty()) {
             BoundaryVisualization.mergeNearbyClaims(player, claims);
         }
-        GriefPrevention.sendMessage(player, TextMode.Instr, Messages.ShapedSubdivisionMode);
+        GriefPrevention.sendMessage(player, TextMode.Instr, instruction);
     }
 
     public boolean handleRestrictSubclaimCommand(CommandSender sender, String[] args) {
@@ -6489,10 +6541,15 @@ public class GriefPrevention extends JavaPlugin {
         if (!(sender instanceof Player)) return false;
         Player player = (Player) sender;
 
+        if (!checkCommandPermission(sender, "griefprevention.glow")) return true;
+        if (!this.config_visualizationGlow) {
+            sendMessage(player, TextMode.Err, "Visualization glow is not enabled on this server.");
+            return true;
+        }
         PlayerData playerData = this.dataStore.getPlayerData(player.getUniqueId());
-        if (args.length == 0) {
-            // Toggle
-            playerData.glowEnabled = !playerData.glowEnabled;
+        boolean previous = playerData.isGlowEnabled();
+        if (args.length == 0 || (args.length == 1 && "toggle".equalsIgnoreCase(args[0]))) {
+            playerData.glowEnabled = !previous;
         } else if (args.length == 1) {
             if ("on".equalsIgnoreCase(args[0])) {
                 playerData.glowEnabled = true;
@@ -6507,17 +6564,14 @@ public class GriefPrevention extends JavaPlugin {
 
         this.dataStore.savePlayerData(player.getUniqueId(), playerData);
 
-        // Refresh any active visualization so the new glow setting takes effect.
-        PlayerData pd = this.dataStore.getPlayerData(player.getUniqueId());
-        if (pd.getVisibleBoundaries() != null) {
-            pd.setVisibleBoundaries(null);
-        }
+        if (playerData.glowEnabled != previous) BoundaryVisualization.refreshGlow(player, playerData);
 
         GriefPrevention.sendMessage(player, TextMode.Success, "Glow " + (playerData.glowEnabled ? "enabled" : "disabled") + ".");
         return true;
     }
 
     public boolean handleGpGlowCommand(CommandSender sender, String[] args) {
+        boolean previous = this.config_visualizationGlow;
         if (!(sender instanceof Player)) return false;
         Player player = (Player) sender;
 
@@ -6546,11 +6600,16 @@ public class GriefPrevention extends JavaPlugin {
         } catch (IOException exception) {
             GriefPrevention.AddLogEntry("Unable to write to the configuration file at \"" + DataStore.configFilePath + "\"");
         }
-        // Refresh any active visualizations so the new glow setting takes effect.
-        for (Player online : Bukkit.getOnlinePlayers()) {
-            PlayerData pd = this.dataStore.getPlayerData(online.getUniqueId());
-            if (pd != null && pd.getVisibleBoundaries() != null) {
-                pd.setVisibleBoundaries(null);
+        if (previous != this.config_visualizationGlow) {
+            for (Player online : Bukkit.getOnlinePlayers()) {
+                if (online == player) {
+                    BoundaryVisualization.refreshGlow(player, dataStore.getPlayerData(player.getUniqueId()));
+                } else {
+                    // Folia owns each viewer's world and visible boundaries on their entity thread.
+                    SchedulerUtil.runLaterEntity(this, online, () -> {
+                        if (online.isOnline()) BoundaryVisualization.refreshGlow(online, dataStore.getPlayerData(online.getUniqueId()));
+                    }, 1L);
+                }
             }
         }
 

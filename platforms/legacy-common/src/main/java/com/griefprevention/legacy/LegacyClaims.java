@@ -1,6 +1,7 @@
 package com.griefprevention.legacy;
 
 import com.griefprevention.claims.ClaimBounds;
+import com.griefprevention.claims.ClaimKitCooldown;
 import com.griefprevention.claims.ClaimOwnership;
 import com.griefprevention.claims.ClaimPlacement;
 import com.griefprevention.claims.ClaimSnapshot;
@@ -18,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,6 +31,7 @@ import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -56,6 +59,7 @@ public final class LegacyClaims
     {
         String render(String key, String fallback, Object... args);
     }
+    public final LegacyCommands commands;
     private final ClaimSnapshotIndex index = new ClaimSnapshotIndex();
     private Map<Long, ClaimDocument> documents = new LinkedHashMap<>();
     private long nextId;
@@ -77,6 +81,7 @@ public final class LegacyClaims
         index.rebuild(loaded.snapshots());
         nextId = loaded.nextClaimId();
         accounts = new LegacyAccounts(folder);
+        commands = new LegacyCommands(folder, LOG);
         try (Reader reader = new java.io.InputStreamReader(
                 LegacyClaims.class.getResourceAsStream("/gp3d-legacy.properties"), StandardCharsets.UTF_8))
         {
@@ -162,6 +167,13 @@ public final class LegacyClaims
         online.remove(id);
         staff.quit(id);
         accounts.quit(id);
+    }
+
+    /** Resolve names from the same connected sessions used for kit and trust commands. */
+    public synchronized List<String> suggestions(UUID id, String label, String[] args, boolean operator)
+    {
+        if (!online.containsKey(id)) return Collections.emptyList();
+        return commands.suggest(label, args, operator, online.values());
     }
 
     public synchronized void accrue(UUID id)
@@ -339,6 +351,58 @@ public final class LegacyClaims
         ClaimSnapshot target = at(world, tx, ty, tz);
         return FluidFlowPolicy.mayFlow(at(world, x, y, z), target,
                 target != null && documents.get(target.id()).inheritNothing(), index::get);
+    }
+
+    /** Resolve only authenticated, connected recipients. Permission checks precede name lookup. */
+    public synchronized <P, T> String giveKit(P sender, Map<P, UUID> connected, String[] args,
+            boolean others, boolean bypass, LegacyKit<T> items, Function<P, T[]> slots,
+            Consumer<P> changed, BiConsumer<P, String> notify)
+    {
+        if (args.length < 1 || args.length > 2 || !"kit".equals(args[0])) return message("kitusage");
+        if (!online.containsKey(connected.get(sender))) return message("identity");
+        P recipient = sender;
+        if (args.length == 2)
+        {
+            if (!others) return message("owner");
+            recipient = null;
+            for (Map.Entry<P, UUID> entry : connected.entrySet())
+            {
+                if (!args[1].equals(online.get(entry.getValue()))) continue;
+                if (recipient != null) return message("identity");
+                recipient = entry.getKey();
+            }
+            if (recipient == null) return message("identity");
+        }
+        if (accounts.kit == null) return message("kitinvalid");
+        if (accounts.kit.items().isEmpty()) return message("kitdisabled");
+        P target = recipient;
+        UUID id = connected.get(target);
+        String name = online.get(id);
+        BooleanSupplier grant = items.prepare(accounts.kit, slots.apply(target), () -> changed.accept(target));
+        if (grant == null) return message("kitinvalid");
+        try
+        {
+            long remaining = ClaimKitCooldown.grant(folder, id, bypass ? 0 : accounts.kitDelay, grant);
+            if (sender != target)
+            {
+                if (remaining > 0)
+                {
+                    String wait = ClaimKitCooldown.format(remaining);
+                    return format("kitothercooldown", "", name, wait).replace("{0}", name).replace("{1}", wait);
+                }
+                if (remaining < 0) return format("kitotherspace", "", name).replace("{0}", name);
+                notify.accept(target, message("kitreceived"));
+                return format("kitgiven", "", name).replace("{0}", name);
+            }
+            if (remaining <= 0) return message(remaining == 0 ? "kitreceived" : "kitspace");
+            String wait = ClaimKitCooldown.format(remaining);
+            return format("kitcooldown", "", wait).replace("{0}", wait);
+        }
+        catch (IOException failure)
+        {
+            LOG.log(Level.WARNING, "Could not record claim kit for " + id, failure);
+            return message("io");
+        }
     }
 
     private String message(String key)
