@@ -213,6 +213,13 @@ class Client:
         self.send(7, string(command))
         self.wait("chat", expected)
 
+    def enter_test_area(self, console, z):
+        # Require a new position before the first interaction. A correction to
+        # the previous logout position must not acknowledge this teleport.
+        x = 100.25 if self.last_position == (100.5, -60, z) else 100.5
+        console(f"tp {self.name} {x} -60 {z} 0 0")
+        self.wait("position", (x, -60, z))
+
     def chest(self, allowed, rate_limited=False, hold=False, *, claims_total=1000):
         # Main hand, packed BlockPos, west face, local hit coordinates, two flags, sequence.
         self.sequence += 1
@@ -346,12 +353,8 @@ def glow(wire, port, phase, console, *, paper=False):
             console("forceload add 80 80 127 127", "Marked 9 chunks")
         console("tick sprint 50", "Sprint completed")
     with connect(wire, port) as owner, connect(wire, port, "LegacyGuest") as staff:
-        # Require a fresh, acknowledged teleport before testing a hit on a restored player.
-        # A repeated correction to the saved spawn must not satisfy this barrier.
-        x = 100.5 if phase == "create" else 100.25
-        for player, z in [(owner, 100.5), (staff, 101.5)]:
-            console(f"tp {player.name} {x} -60 {z} 0 0")
-            player.wait("position", (x, -60, z))
+        owner.enter_test_area(console, 100.5)
+        staff.enter_test_area(console, 101.5)
         if phase == "create":
             console("op LegacyGuest", "Made LegacyGuest a server operator")
         if paper:
@@ -560,10 +563,9 @@ def protection(wire, port, phase, console, guard_hoppers=True, *, churn=None):
         console("gamerule minecraft:block_drops false", "block_drops is now set to")
     console("tick sprint 50", "Sprint completed")
     with connect(wire, port) as owner, connect(wire, port, "LegacyGuest") as guest:
+        owner.enter_test_area(console, 100.5)
+        guest.enter_test_area(console, 101.5)
         if phase == "create":
-            for player, z in [(owner, 100.5), (guest, 101.5)]:
-                console(f"tp {player.name} 100.5 -60 {z} 0 0")
-                player.wait("position", (100.5, -60, z))
             console("setblock 102 -60 100 minecraft:chest", "Changed the block at 102, -60, 100")
             guest.chest(True)
             place_torch()
@@ -580,7 +582,7 @@ def protection(wire, port, phase, console, guard_hoppers=True, *, churn=None):
                 guest.hit_cow(console, False)
                 storage_cart(console, guest, False)
             if churn:
-                churn(rotate_access)
+                churn(rotate_access, owner)
             owner.command("containertrust LegacyGuest", b"permission to access containers")
             guest.chest(True)
             guest.break_torch(console, False)
@@ -607,7 +609,7 @@ def protection(wire, port, phase, console, guard_hoppers=True, *, churn=None):
             guest.break_torch(console, False)
             owner.chest(True)
             if churn:
-                churn(rotate_access)
+                churn(rotate_access, owner)
             boundary_effects(console, True)
             hopper_effects(console, guard_hoppers)
             owner.command("abandonclaim", b"1000 available claim blocks")

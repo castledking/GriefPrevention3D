@@ -66,6 +66,26 @@ The extended fixture uses Peaceful difficulty in survival mode. In an earlier 26
 
 All three companion runs completed the full suite, including the post-abandonment checks. Across six boots the logs show 372 joins, 372 departures, 372 server-thread registrations and 744 event-loop registrations. The short empty controls passed this time. Earlier empty controls reproduced the same `neoforge:vanilla_filter` errors. The ordinary JAR still fails on all three builds, so both Minecraft versions remain on hold.
 
+## Reconnecting visitors
+
+The [modern runner](../legacy-tests/modern/README.md#neoforge-login-control) can also track a returning visitor through three successive login batches during protected gameplay.
+
+1. A visitor tries a claimed chest and must receive the permission denial. The owner grants container trust. The visitor opens the chest and disconnects.
+2. The same visitor reconnects and opens the chest without a second grant. After all ten visitors leave, the owner removes that visitor's trust by name.
+3. The visitor reconnects and must receive the chest denial again. In all three batches a block interaction must leave the protected torch intact.
+
+Each boot repeats this sequence twice. The harness checks both non-operator residents and the number of joins and departures for each visitor by name. It advances 75 ticks between batches to account for the extra trust commands. Earlier fixtures timed out waiting for a chest after a visitor rejoined and when the guest returned after restart. Both logged a vanilla `build.tooHigh` response. The harness now waits for a fresh teleport to a distinct position for each player so a correction for the previous logout position cannot satisfy the check.
+
+The diagnostic run forces early adapter linkage and logs filter registrations from both threads. To check whether these operations affect timing, the second run launches the same standalone JAR without the verification JVM property. It still requires the expected GP3D status before and after restart, checks all gameplay actions and rejects unexpected diagnostics.
+
+The 20.0.0 standalone JAR under test was 1,322,194 bytes, SHA-256 `e23b2cbe6ab393d34543f4735f537735e71275d8534c5e67650c6a11a7adf61f`. The ordinary 20.0.0 control had SHA-256 `91375a660c3112c642dd74bd659f9880fc1385794b0fd1d72a8742fbbdd714cb`. The loader rejected the standalone build on 26.4.0.33-beta. On 26.4.1.5-beta it also rejected a second copy of the filter supplied by the companion. Both refusals occurred before world startup.
+
+On 2026-12-26 the standalone build passed both launch modes on 26.4.0.4-beta, 26.4.0.34-beta and 26.4.1.5-beta. Each test completed 124 logins across two boots with default transport and packet compression. The six runs recorded 744 joins and 744 departures, 24 offline revocation cycles and 72 protected torch checks by the returning visitor. Each diagnostic run recorded 124 server-thread and 248 event-loop registrations. Each normal run recorded zero diagnostic messages. A separate 26.4.1.5-beta glow run verified all twelve private boundary markers through seven display states, including a restart.
+
+With the same visitor workload and diagnostics disabled, the ordinary JAR logged duplicate `neoforge:vanilla_filter` handlers on all three betas. The 26.4.0.4-beta run failed during batch one, 26.4.0.34-beta during batch five and 26.4.1.5-beta during batch two. An earlier 26.4.1.5-beta run completed all 124 logins, illustrating why one green run cannot clear this issue. The ordinary JAR passed the full 124-login test on NeoForge 26.3.0.118.
+
+These Java 25 tests used offline protocol clients in isolated loopback networks. They exercise the tested login paths, inventory transfers, claim boundaries and restart. They do not cover authenticated accounts, modded networking or long-running public servers. Both Minecraft versions remain on hold.
+
 ## Reproduce
 
 From the repository root, use a matching installed server with an existing accepted EULA. The runner copies the server libraries into a temporary directory. Run each command independently because a control can fail intermittently.
@@ -94,6 +114,9 @@ run_login_test "$single" --neo-standalone --login-pairs 30
 run_login_test "$single" --neo-standalone --login-pairs 30 --nio
 run_login_test "$single" --neo-standalone --login-pairs 30 --no-compression
 run_login_test "$single" --neo-standalone --protection
+run_login_test "$single" --neo-standalone --protection --churn-pairs 30 --concurrent-pairs 5 --rejoin-trust
+run_login_test "$single" --normal-startup --protection --churn-pairs 30 --concurrent-pairs 5 --rejoin-trust
+run_login_test "$gp" --normal-startup --protection --churn-pairs 30 --concurrent-pairs 5 --rejoin-trust
 run_login_test --login-control --concurrent-pairs 5
 run_login_test "$gp" --protection --churn-pairs 30 --concurrent-pairs 5
 run_login_test "$gp" --neo-compat "$compat" --protection --churn-pairs 30 --concurrent-pairs 5

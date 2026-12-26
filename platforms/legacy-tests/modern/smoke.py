@@ -31,7 +31,7 @@ SERVER_ERRORS = (
 )
 
 
-def concurrent_logins(wire, port, total, pairs, console, wait_for, *, gameplay=None):
+def concurrent_logins(wire, port, total, pairs, console, wait_for, *, gameplay=None, owner=None):
     """Overlap the configuration-to-play transitions of several local clients."""
     names = [f"LegacyQA{i:02}" for i in range(2 * pairs)]
     residents = 2 if gameplay else 0
@@ -44,7 +44,7 @@ def concurrent_logins(wire, port, total, pairs, console, wait_for, *, gameplay=N
 
                 def join(name, stack):
                     ready.wait(timeout=15)
-                    stack.enter_context(connect(wire, port, name))
+                    return stack.enter_context(connect(wire, port, name))
 
                 futures = [pool.submit(join, name, sessions.enter_context(ExitStack())) for name in names]
                 try:
@@ -55,15 +55,33 @@ def concurrent_logins(wire, port, total, pairs, console, wait_for, *, gameplay=N
                         gameplay()
                 finally:
                     wait(futures)
-                for job in futures:
-                    job.result()
+                players = [job.result() for job in futures]
                 console("list", f"There are {len(names) + residents} of a max of")
+                if owner:
+                    # Follow one visitor across three batches. Keep the grant
+                    # through logout, revoke offline, then verify a fresh denial.
+                    step = (start // pairs) % 3
+                    visitor = players[0]
+                    visitor.enter_test_area(console, 99.5)
+                    if step != 1:
+                        # First interaction of the session must get a real
+                        # permission denial, not merely a block acknowledgement.
+                        visitor.chest(False)
+                    if step == 0:
+                        owner.command(f"containertrust {visitor.name}", b"permission to access containers")
+                    if step != 2:
+                        visitor.chest(True)
+                    visitor.break_torch(console, False)
             wait_for("disconnect", *(name + " left the game" for name in names))
             console("list", f"There are {residents} of a max of")
+            if owner and step == 1:
+                owner.command(f"untrust {visitor.name}", f"revoked {visitor.name.lower()}".encode())
+            if owner and step == 2:
+                print(f"Verified visitor trust across logout and offline revocation for {visitor.name}", flush=True)
             if gameplay:
-                # Two non-op trust commands per burst otherwise trigger the
+                # Two or three non-op trust commands per burst otherwise trigger the
                 # vanilla spam limit. Advance game time between bursts only.
-                console("tick sprint 50", "Sprint completed")
+                console("tick sprint 75" if owner else "tick sprint 50", "Sprint completed")
             print(f"Verified concurrent clients {len(names)}, pairs {start + pairs}/{total}", flush=True)
 
 
@@ -142,13 +160,17 @@ def claim_kit(wire, port, phase, console, data):
 
 
 def run(args, directory, port, phase, launch):
+    # Verification eagerly links all adapter classes and prints from both threads
+    # during configuration. Repeat the gameplay control without those timing changes.
+    diagnostics = [] if args.normal_startup else ["-Dgriefprevention3d.verifyMixins=true"]
     process = subprocess.Popen([args.java, "-XX:ActiveProcessorCount=3", "-Xmx1536m",
-                                "-Dgriefprevention3d.verifyMixins=true", *launch, "nogui"],
+                                *diagnostics, *launch, "nogui"],
                                cwd=directory, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True)
     output = queue.Queue()
     errors = []
     observed_filters = Counter()
+    arrivals, departures = Counter(), Counter()
     decisions = []
 
     def read():
@@ -161,6 +183,14 @@ def run(args, directory, port, phase, launch):
                 observed_filters[line.split("registration completed on ", 1)[1].strip()] += 1
             if "GP3D NeoForge filter enabled=" in line:
                 decisions.append(line.split("filter enabled=", 1)[1].strip())
+            if args.churn_pairs:
+                message = line.partition("System chat: ")[2].strip()
+                if message.endswith(" joined the game"):
+                    arrivals[message.removesuffix(" joined the game")] += 1
+                if message.endswith(" left the game"):
+                    departures[message.removesuffix(" left the game")] += 1
+                if args.normal_startup and "GriefPrevention3D verified " in line:
+                    errors.append(line)
             output.put(line)
         output.put(None)
 
@@ -232,9 +262,9 @@ def run(args, directory, port, phase, launch):
         elif args.protection:
             wire = VERSIONS[args.minecraft]
 
-            def churn(gameplay):
+            def churn(gameplay, owner):
                 concurrent_logins(wire, port, args.churn_pairs, args.concurrent_pairs, console, wait_for,
-                                  gameplay=gameplay)
+                                  gameplay=gameplay, owner=owner if args.rejoin_trust else None)
 
             protection(wire, port, phase, console, not args.allow_cross_claim_hoppers,
                        churn=churn if args.churn_pairs else None)
@@ -271,6 +301,15 @@ def run(args, directory, port, phase, launch):
         thread.join(5)
     if process.returncode or errors:
         raise RuntimeError(f"Server failed ({process.returncode}): {errors}")
+    if args.churn_pairs:
+        batches = args.churn_pairs // args.concurrent_pairs
+        expected = Counter({"LegacyQA": 1, "LegacyGuest": 1})
+        expected.update({f"LegacyQA{i:02}": batches for i in range(2 * args.concurrent_pairs)})
+        if arrivals != expected or departures != expected:
+            raise RuntimeError(f"Expected {expected} sessions, got {arrivals} arrivals and {departures} departures")
+        if args.normal_startup and (decisions or observed_filters):
+            raise RuntimeError("Unexpected verification output at normal startup")
+        print(f"Verified {sum(arrivals.values())} joins and departures by name on {phase}", flush=True)
     active = args.neo_compat or args.neo_standalone
     if args.neo_ranged:
         loader = Path(launch[0]).parent.name
@@ -318,6 +357,10 @@ def main():
                         help="Start this many pairs simultaneously in each repeated-login round")
     parser.add_argument("--churn-pairs", type=int,
                         help="Connect this many extra pairs per boot during NeoForge protection checks")
+    parser.add_argument("--rejoin-trust", action="store_true",
+                        help="Check a visitor's container trust across logout, offline revocation and rejoin")
+    parser.add_argument("--normal-startup", action="store_true",
+                        help="Repeat a NeoForge churn test without eager adapter linkage or Mixin diagnostics")
     parser.add_argument("--allow-cross-claim-hoppers", action="store_true",
                         help="Run the protection suite with HoppersRequireBuildTrust explicitly disabled")
     compat = parser.add_mutually_exclusive_group()
@@ -346,6 +389,10 @@ def main():
     total_pairs = 10 if args.login_control else args.login_pairs or args.churn_pairs
     if args.concurrent_pairs and (not total_pairs or total_pairs % args.concurrent_pairs):
         parser.error("--concurrent-pairs must divide the login or churn pair count (10 for --login-control)")
+    if args.rejoin_trust and (not args.churn_pairs or args.churn_pairs % (3 * args.concurrent_pairs)):
+        parser.error("--rejoin-trust requires groups of three --churn-pairs batches")
+    if args.normal_startup and (not args.churn_pairs or args.neo_compat or args.neo_standalone or args.neo_ranged):
+        parser.error("--normal-startup requires --churn-pairs and a single JAR without --neo-* verification flags")
     if args.allow_cross_claim_hoppers and not args.protection:
         parser.error("--allow-cross-claim-hoppers requires --protection")
     if args.menu and (args.platform == "neoforge" or args.minecraft not in ("1.14", "1.14.4", "1.15.2", "1.16.5")):
@@ -388,6 +435,8 @@ def main():
           f"{'Java NIO' if args.nio else 'default transport'}, "
           f"{'no compression' if args.no_compression else 'default compression'} and "
           + (", ".join(jar.name for jar in (args.jar, args.neo_compat) if jar) or "no mods"), flush=True)
+    if args.normal_startup:
+        print("Normal startup without GP3D Mixin diagnostics", flush=True)
     build = Path("build/modern-client-test").resolve()
     build.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=build) as temp:
