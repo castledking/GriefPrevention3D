@@ -32,17 +32,29 @@ public final class TestWorld
                 player.networkHandler.disconnect("Fixture complete");
                 return;
             case "prepare":
-                for (int x = 7; x <= 10; x++)
+                // A known surface with a dip, a raised step, a pond and dyed wool.
+                // Keep the pond enclosed and put the step outside the player path.
+                for (int x = 4; x <= 12; x++)
                 {
-                    put(world, x, 103, 108, 1, 0);
-                    put(world, x, 104, 108, 0, 0);
-                    put(world, x, 105, 108, 0, 0);
+                    for (int z = 104; z <= 112; z++)
+                    {
+                        put(world, x, 102, z, 1, 0);
+                        put(world, x, 103, z, 1, 0);
+                        for (int y = 104; y <= 107; y++) put(world, x, y, z, 0, 0);
+                    }
                 }
+                put(world, 7, 103, 105, 0, 0);
+                put(world, 9, 104, 111, 1, 0);
+                put(world, 5, 103, 107, 9, 0);
+                put(world, 11, 103, 110, 35, 4);
                 put(world, 8, 103, 109, 1, 0);
                 put(world, 8, 104, 109, 54, 0);
                 put(world, 8, 105, 109, 0, 0);
                 player.inventory.items[player.inventory.selectedSlot] = null;
                 player.networkHandler.teleport(8.5, 104, 108.5, 0, 0);
+                break;
+            case "endUpdates":
+                Blocks.endUpdates(player);
                 break;
             case "stick":
                 player.inventory.items[player.inventory.selectedSlot] = Blocks.stick();

@@ -3,6 +3,7 @@ package com.griefprevention.historical;
 import com.griefprevention.protection.BlockPoint;
 import net.minecraft.block.Block;
 import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.block.material.Material;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.packet.BlockUpdatePacket;
@@ -29,6 +30,13 @@ public final class Game
     static UUID profile(ServerPlayerEntity player) { return null; }
     static boolean admin(ServerPlayerEntity player) { return player.server.playerManager.isOp(player.name); }
     static boolean stick(ItemStack stack) { return stack.getItem() == Item.STICK; }
+
+    static boolean solid(World world, int x, int y, int z)
+    {
+        if (y < 0 || y > MAX_Y || !world.isChunkLoaded(x, y, z)) return false;
+        Material material = world.getMaterial(x, y, z);
+        return material != Material.SNOW_LAYER && (material.isSolid() || material.isLiquid());
+    }
 
     static boolean normalPiston(World world, int x, int y, int z)
     {

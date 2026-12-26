@@ -13,6 +13,7 @@ import net.minecraft.entity.vehicle.ChestMinecartEntity;
 import net.minecraft.entity.vehicle.HopperMinecartEntity;
 import net.minecraft.inventory.Inventory;
 import net.minecraft.item.ItemStack;
+import net.minecraft.network.packet.s2c.play.BlockUpdateS2CPacket;
 import net.minecraft.item.Items;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.network.packet.c2s.play.PlayerInteractEntityC2SPacket;
@@ -227,5 +228,10 @@ final class Blocks
     static Block byId(int id) { return Block.byId(id); }
     static int get(World w, int x, int y, int z) { return Block.getId(w.getBlock(x, y, z)); }
     static void put(World w, int x, int y, int z, int id, int data) { w.setBlockWithMetadata(x, y, z, byId(id), data, 3); }
+    static void endUpdates(ServerPlayerEntity p)
+    {
+        p.networkHandler.sendPacket(new BlockUpdateS2CPacket(8, 100, 108, p.world));
+    }
+
     static void reply(ServerPlayerEntity p, String message) { p.sendMessage(new LiteralText(message)); }
 }

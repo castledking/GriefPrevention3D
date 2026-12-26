@@ -1,6 +1,7 @@
 package com.griefprevention.historical;
 
 import com.griefprevention.legacy.LegacyClaims;
+import com.griefprevention.legacy.LegacySurface;
 import com.griefprevention.protection.BlockPoint;
 import net.minecraft.block.DispenserBlock;
 import net.minecraft.block.FireBlock;
@@ -154,7 +155,7 @@ public final class HistoricalServer
         if (previous != null) previous.restore(player);
         Preview preview = new Preview(player.world);
         boolean success = claims.command(id, Game.admin(player), world(player.world), x, y, z, args,
-                message -> Game.message(player, message), point -> preview.show(player, point));
+                message -> Game.message(player, message), point -> preview.show(player, point), preview);
         if (success && !"show".equalsIgnoreCase(args[0]) && !"blocks".equalsIgnoreCase(args[0])
                 && !"pvp".equalsIgnoreCase(args[0]))
             connected.forEach((viewer, actor) -> OpenWindows.recheck(claims, (ServerPlayerEntity) viewer, actor));
@@ -304,7 +305,7 @@ public final class HistoricalServer
         }
     }
 
-    private static final class Preview
+    private static final class Preview implements LegacySurface
     {
         final World world;
         final int start = ticks;
@@ -313,6 +314,12 @@ public final class HistoricalServer
         Preview(World world)
         {
             this.world = world;
+        }
+
+        @Override
+        public boolean solid(int x, int y, int z)
+        {
+            return Game.solid(world, x, y, z);
         }
 
         void show(ServerPlayerEntity player, BlockPoint point)

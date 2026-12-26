@@ -8,6 +8,7 @@ import net.minecraft.entity.vehicle.MinecartEntity;
 import net.minecraft.inventory.Inventory;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.network.packet.BlockUpdatePacket;
 import net.minecraft.network.packet.PlayerInteractEntityPacket;
 import net.minecraft.server.ServerPlayerInteractionManager;
 import net.minecraft.server.entity.living.player.ServerPlayerEntity;
@@ -83,5 +84,10 @@ final class Blocks
     static Block byId(int id) { return Block.BY_ID[id]; }
     static int get(World w, int x, int y, int z) { return w.getBlock(x, y, z); }
     static void put(World w, int x, int y, int z, int id, int data) { w.setBlockWithMetadata(x, y, z, id, data); }
+    static void endUpdates(ServerPlayerEntity p)
+    {
+        p.networkHandler.sendPacket(new BlockUpdatePacket(8, 100, 108, p.world));
+    }
+
     static void reply(ServerPlayerEntity p, String message) { p.networkHandler.sendMessage(message); }
 }

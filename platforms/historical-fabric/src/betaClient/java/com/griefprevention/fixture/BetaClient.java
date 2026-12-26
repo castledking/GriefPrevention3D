@@ -19,6 +19,8 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.Socket;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 
@@ -29,7 +31,8 @@ public final class BetaClient implements Closeable
     private final Socket socket;
     private final DataInputStream input;
     private final DataOutputStream output;
-    private int x, z, markers, opens;
+    private final List<BlockUpdatePacket> updates = new ArrayList<>();
+    private int x, z, opens;
     private int heldWindow = -1;
     private boolean keepOpen;
 
@@ -94,7 +97,7 @@ public final class BetaClient implements Closeable
                 z = (int) Math.floor(move.z);
                 send(new PlayerMovePacket__PositionAndAngles(move.x, move.y, move.minY, move.z, move.yaw, move.pitch, true));
             }
-            if (packet instanceof BlockUpdatePacket && ((BlockUpdatePacket) packet).block == 41) markers++;
+            if (packet instanceof BlockUpdatePacket) updates.add((BlockUpdatePacket) packet);
             if (packet instanceof OpenInventoryMenuPacket)
             {
                 int id = ((OpenInventoryMenuPacket) packet).menuId;
@@ -149,11 +152,40 @@ public final class BetaClient implements Closeable
         send(click);
     }
 
-    private void show(int expected) throws IOException
+    private void endUpdates() throws IOException
     {
-        markers = 0;
-        command("show", "Claim #");
-        await(packet -> markers == expected, "gold block markers");
+        // Beta queues block packets separately from chat. Follow them with a
+        // sentinel on the same queue so both clients have seen every update.
+        send(new ChatMessagePacket("/fixture endUpdates"));
+        await(packet -> packet instanceof BlockUpdatePacket && ((BlockUpdatePacket) packet).x == 8
+                && ((BlockUpdatePacket) packet).y == 100 && ((BlockUpdatePacket) packet).z == 108, "block update queue");
+    }
+
+    private void outline(BetaClient guest, int expected, boolean stick) throws IOException
+    {
+        updates.clear();
+        guest.updates.clear();
+        if (stick) click();
+        else command("show", "Claim #");
+        command("blocks", "Remaining claim blocks");
+        endUpdates();
+        guest.endUpdates();
+        if (guest.updates.stream().anyMatch(p -> p.block == 41)) throw new AssertionError("Guest saw private markers");
+        if (updates.stream().filter(p -> p.block == 41).count() != expected)
+            throw new AssertionError("Expected " + expected + " boundary markers");
+        if (expected != 24) return;
+        for (int x = 5; x <= 11; x++)
+            for (int z = 105; z <= 111; z++)
+            {
+                if (x != 5 && x != 11 && z != 105 && z != 111) continue;
+                int y = x == 7 && z == 105 ? 102 : x == 9 && z == 111 ? 104 : 103;
+                int block = x == 5 && z == 107 ? 9 : x == 11 && z == 110 ? 35 : 1;
+                BlockUpdatePacket last = null;
+                for (BlockUpdatePacket p : updates)
+                    if (p.x == x && p.y == y && p.z == z && (p.block == 41 || last != null)) last = p;
+                if (last == null || last.block != block || last.metadata != (block == 35 ? 4 : 0))
+                    throw new AssertionError("Missing or unrestored marker at " + x + "," + y + "," + z);
+            }
     }
 
     @Override
@@ -206,6 +238,8 @@ public final class BetaClient implements Closeable
             {
                 owner.command("claim 4", "Created claim #");
                 owner.command("resize 3", "Updated claim #");
+                owner.fixture("stick");
+                owner.outline(guest, 24, true);
                 guest.fixture("environment");
                 guest.fixture("machine");
                 guest.fixture("denied");
@@ -219,14 +253,10 @@ public final class BetaClient implements Closeable
                 guest.fixture("safe");
                 owner.command("pvp", "Updated claim #");
                 guest.fixture("pvp");
-                owner.fixture("stick");
-                owner.markers = 0;
-                owner.click();
-                owner.await(packet -> owner.markers == 4, "stick visualization");
             }
             else
             {
-                owner.show(4);
+                owner.outline(guest, 24, false);
                 guest.fixture("deferred");
                 guest.fixture("allowed");
                 guest.fixture("stock");
@@ -251,15 +281,16 @@ public final class BetaClient implements Closeable
                 guest.chest(false);
                 owner.command("delete", "Updated claim #");
                 owner.command("3d 2 4", "Created claim #");
-                owner.show(8);
+                owner.outline(guest, 40, false);
                 guest.fixture("volume");
                 owner.command("sub 1 2", "Created claim #");
                 owner.command("delete", "Updated claim #");
                 owner.command("delete", "Updated claim #");
+                owner.fixture("prepare");
                 int x = owner.x, z = owner.z;
                 owner.command(String.format("shape %d,%d %d,%d %d,%d %d,%d %d,%d %d,%d",
                         x - 2, z - 2, x + 3, z - 2, x + 3, z + 1, x + 1, z + 1, x + 1, z + 3, x - 2, z + 3), "Created claim #");
-                owner.show(6);
+                owner.outline(guest, 20, false);
                 guest.fixture("shape");
                 guest.chest(false);
                 owner.command("delete", "Updated claim #");

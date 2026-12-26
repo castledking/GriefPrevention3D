@@ -9,6 +9,7 @@ import net.minecraft.block.DropperBlock;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.entity.BrewingStandBlockEntity;
 import net.minecraft.block.entity.HopperBlockEntity;
+import net.minecraft.block.material.Material;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.vehicle.HopperMinecartEntity;
@@ -83,6 +84,13 @@ public final class Game
 
     static boolean admin(ServerPlayerEntity player) { return player.canUseCommand(3, "gp3d"); }
     static boolean stick(ItemStack stack) { return stack.getItem() == Items.STICK; }
+
+    static boolean solid(World world, int x, int y, int z)
+    {
+        if (y < 0 || y > MAX_Y || !world.isChunkLoaded(x, y, z)) return false;
+        Material material = world.getBlock(x, y, z).getMaterial();
+        return material != Material.SNOW_LAYER && (material.isSolid() || material.isLiquid());
+    }
 
     static boolean normalPiston(World world, int x, int y, int z)
     {

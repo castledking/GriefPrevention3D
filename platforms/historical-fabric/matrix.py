@@ -91,10 +91,34 @@ def release_clients(port, restart):
             player.chat("/fixture " + action)
             player.wait_chat("verified " + action, since=before)
 
-        def markers(count):
-            before = len(owner.blocks)
-            command(owner, "show", "Claim #")
-            owner.wait(lambda: sum(p[0] == 41 for _, p in owner.blocks[before:]) == count, "boundary markers")
+        def perimeter():
+            result = {}
+            for x in range(5, 12):
+                for z in range(105, 112):
+                    if x in (5, 11) or z in (105, 111):
+                        y = {(7, 105): 102, (9, 111): 104}.get((x, z), 103)
+                        result[x, y, z] = {(5, 107): (9, 0), (11, 110): (35, 4)}.get((x, z), (1, 0))
+            return result
+
+        def markers(expected, stick=False):
+            before, other = len(owner.blocks), len(guest.blocks)
+            if stick:
+                owner.click(8, 104, 109, item=280)
+            else:
+                command(owner, "show", "Claim #")
+            command(owner, "blocks", "Remaining claim blocks")
+            fixture(owner, "endUpdates")
+            fixture(guest, "endUpdates")
+            if any(data[0] == 41 for _, data in guest.blocks[other:]):
+                raise AssertionError("Private markers reached the guest")
+            shown = [pos for pos, data in owner.blocks[before:] if data[0] == 41]
+            if len(shown) != len(expected) or set(shown) != set(expected):
+                raise AssertionError(f"Expected {len(expected)} boundary markers, got {shown}")
+            if isinstance(expected, dict):
+                restored = dict(owner.blocks[before:])
+                for pos, state in expected.items():
+                    if restored.get(pos) != bytes(state):
+                        raise AssertionError(f"Marker restoration at {pos}, got {restored.get(pos)}")
 
         def chest(allowed, hold=False):
             before = len(guest.opened)
@@ -112,9 +136,7 @@ def release_clients(port, restart):
             command(owner, "claim 4", "Created claim #")
             command(owner, "resize 3", "Updated claim #")
             fixture(owner, "stick")
-            before = len(owner.blocks)
-            owner.click(8, 104, 109, item=280)
-            owner.wait(lambda: sum(p[0] == 41 for _, p in owner.blocks[before:]) == 4, "stick visualization")
+            markers(perimeter(), stick=True)
             fixture(guest, "environment")
             fixture(guest, "machine")
             fixture(guest, "denied")
@@ -129,7 +151,7 @@ def release_clients(port, restart):
             command(owner, "pvp", "Updated claim #")
             fixture(guest, "pvp")
         else:
-            markers(4)
+            markers(perimeter())
             fixture(guest, "deferred")
             chest(True)
             fixture(guest, "allowed")
@@ -154,14 +176,19 @@ def release_clients(port, restart):
             command(owner, "delete", "Updated claim #")
             chest(True)
             command(owner, "3d 2 4", "Created claim #")
-            markers(8)
+            markers({(x, y, z) for x in range(6, 11) for y in range(104, 108) for z in range(106, 111)
+                     if sum((x in (6, 10), y in (104, 107), z in (106, 110))) >= 2})
             fixture(guest, "volume")
             chest(False)
             command(owner, "sub 1 2", "Created claim #")
             command(owner, "delete", "Updated claim #")
             command(owner, "delete", "Updated claim #")
+            fixture(owner, "prepare")
             command(owner, "shape 6,106 11,106 11,109 9,109 9,111 6,111", "Created claim #")
-            markers(6)
+            outline = {(x, 106) for x in range(6, 12)} | {(6, z) for z in range(106, 112)}
+            outline |= {(11, z) for z in range(106, 110)} | {(x, 109) for x in range(9, 12)}
+            outline |= {(9, z) for z in range(109, 112)} | {(x, 111) for x in range(6, 10)}
+            markers({(x, 104 if (x, z) == (9, 111) else 103, z) for x, z in outline})
             fixture(guest, "shape")
             chest(False)
             command(owner, "delete", "Updated claim #")
