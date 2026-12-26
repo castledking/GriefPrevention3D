@@ -218,12 +218,16 @@ public final class BetaSmoke implements Closeable
 
     private static void first(BetaSmoke owner, BetaSmoke guest) throws IOException
     {
-        owner.command("/gp3d claim 4", "Created claim #");
+        owner.command("/gpfixture commands", "ready=commands");
+        owner.command("/claim help", "/claim create");
+        owner.command("/claim blocks", "Remaining claim blocks");
+        owner.command("/claim create 4", "Created claim #");
+        owner.command("/claimslist", "Remaining claim blocks");
         owner.terrainPreview(guest);
         owner.build("100 100 100", true);
         guest.build("104 100 100", false);
         guest.build("105 100 100", true);
-        owner.command("/gp3d pvp", "Updated claim #");
+        owner.command("/claimpvp", "Updated claim #");
         guest.command("/gpfixture events", "ready=events");
         guest.command("/gpfixture spread", "ready=spread");
         guest.fight(owner, 104); // victim inside, attacker outside
@@ -241,20 +245,33 @@ public final class BetaSmoke implements Closeable
         owner.torch(true);
         guest.dig(false);
         owner.dig(true);
-        owner.command("/gp3d trust GuestTest container", "Updated claim #");
+        owner.command("/accesstrust GuestTest", "Updated claim #");
+        guest.chest(102, 100, 0);
+        owner.command("/gpfixture denyct", "ready=denyct");
+        // Bukkit builds use different messages for a denied shortcut. Check the actual chest.
+        owner.send(new Packet3Chat("/ct GuestTest"));
+        owner.command("/gpfixture sync", "ready=sync");
+        guest.chest(102, 100, 0);
+        owner.command("/claim trust GuestTest container", "You lack permission");
+        guest.chest(102, 100, 0);
+        owner.command("/gpfixture allowct", "ready=allowct");
+        owner.command("/containertrust GuestTest", "Updated claim #");
+        owner.command("/trustlist", "container - GuestTest");
         guest.chest(102, 100, 27);
         guest.build("100 100 100", false);
-        owner.command("/gp3d trust GuestTest build", "Updated claim #");
+        owner.command("/trust GuestTest", "Updated claim #");
         guest.torch(true);
         guest.dig(true);
-        owner.command("/gp3d resize 3", "Updated claim #");
+        owner.command("/claim resize 3", "Updated claim #");
         owner.hold(280);
         owner.click(102, 100, 100);
-        owner.waitFor(packet -> packet instanceof Packet53BlockChange && ((Packet53BlockChange) packet).material == 41
-                && ((Packet53BlockChange) packet).a == 97 && ((Packet53BlockChange) packet).c == 97, "stick marker");
-        owner.command("/gp3d show", "Claim #");
+        owner.waitFor(packet -> packet instanceof Packet53BlockChange && ((Packet53BlockChange) packet).material == 89
+                && ((Packet53BlockChange) packet).a == 97 && ((Packet53BlockChange) packet).b == 99
+                && ((Packet53BlockChange) packet).c == 97, "resized glowstone corner");
+        owner.command("/claim show", "Claim #");
         owner.waitFor(packet -> packet instanceof Packet53BlockChange && ((Packet53BlockChange) packet).material == 1
-                && ((Packet53BlockChange) packet).a == 97 && ((Packet53BlockChange) packet).c == 97, "marker restored");
+                && ((Packet53BlockChange) packet).a == 97 && ((Packet53BlockChange) packet).b == 99
+                && ((Packet53BlockChange) packet).c == 97, "marker restored");
     }
 
     private void terrainPreview(BetaSmoke guest) throws IOException
@@ -262,30 +279,32 @@ public final class BetaSmoke implements Closeable
         command("/gpfixture terrain", "ready=terrain");
         previewPackets(false); // Drain the terrain setup on both connections.
         guest.previewPackets(false);
-        List<String> gold = new ArrayList<>();
+        List<String> markers = new ArrayList<>();
         List<String> originals = new ArrayList<>();
         for (int x = 96; x <= 104; x++)
         {
             for (int z = 96; z <= 104; z++)
             {
-                if (x != 96 && z != 96 && x != 104 && z != 104) continue;
+                // Four glowstone corners, with a single gold step along each adjoining edge.
+                int distance = Math.min(x - 96, 104 - x) + Math.min(z - 96, 104 - z);
+                if (distance > 1) continue;
                 int y = BetaFixture.surface(x, z);
                 String position = x + "," + y + "," + z + "=";
                 int id = BetaFixture.surfaceId(y);
-                gold.add(position + "41:0");
+                markers.add(position + (distance == 0 ? "89:0" : "41:0"));
                 originals.add(position + id + (id == 35 ? ":11" : ":0"));
             }
         }
-        if (gold.size() != 32) throw new AssertionError("Expected a 9x9 outline");
-        send(new Packet3Chat("/gp3d show"));
-        checkPreview("show", gold, previewPackets(false));
+        if (markers.size() != 12) throw new AssertionError("Expected four corners and eight gold markers");
+        send(new Packet3Chat("/claim show"));
+        checkPreview("show", markers, previewPackets(false));
         checkPreview("show observer", Collections.emptyList(), guest.previewPackets(false));
         hold(280);
         click(102, 100, 100);
         List<String> replacement = previewPackets(false);
-        int split = Math.min(32, replacement.size());
+        int split = Math.min(originals.size(), replacement.size());
         checkPreview("replacement restore", originals, replacement.subList(0, split));
-        checkPreview("stick", gold, replacement.subList(split, replacement.size()));
+        checkPreview("stick", markers, replacement.subList(split, replacement.size()));
         checkPreview("stick observer", Collections.emptyList(), guest.previewPackets(false));
         checkPreview("timeout restore", originals, previewPackets(true));
         checkPreview("timeout observer", Collections.emptyList(), guest.previewPackets(false));
@@ -307,8 +326,9 @@ public final class BetaSmoke implements Closeable
             if (!(packet instanceof Packet53BlockChange)) return false;
             Packet53BlockChange change = (Packet53BlockChange) packet;
             if (change.a == 100 && change.b == 0 && change.c == 100) return true;
-            // Reject any stray gold, including gold above or below the expected ground.
-            if (change.material == 41 || (includeTerrain && Math.max(Math.abs(change.a - 100), Math.abs(change.c - 100)) == 4))
+            // Collect both marker materials anywhere, including unwanted mid-edge or off-height blocks.
+            if (change.material == 41 || change.material == 89
+                    || (includeTerrain && Math.max(Math.abs(change.a - 100), Math.abs(change.c - 100)) == 4))
                 changes.add(change.a + "," + change.b + "," + change.c + "=" + change.material + ":" + change.data);
             return false;
         }, "preview packet barrier");
@@ -324,17 +344,26 @@ public final class BetaSmoke implements Closeable
         System.out.println("PASS preview " + stage + " changes=" + actual.size());
     }
 
-    private void verifyFrame(String name, List<String> expected) throws IOException
+    private static List<String> flatMarkers(int[][] corners, int[][] nibs)
     {
-        send(new Packet3Chat("/gp3d show"));
+        List<String> markers = new ArrayList<>();
+        for (int[] corner : corners) markers.add(corner[0] + ",99," + corner[1] + "=89:0");
+        for (int[] nib : nibs) markers.add(nib[0] + ",99," + nib[1] + "=41:0");
+        return markers;
+    }
+
+    private void verifyMarkers(String name, List<String> expected, BetaSmoke observer) throws IOException
+    {
         send(new Packet3Chat("/gpfixture barrier"));
         checkPreview(name, expected, throughBarrier(false));
+        observer.send(new Packet3Chat("/gpfixture barrier"));
+        checkPreview(name + " observer", Collections.emptyList(), observer.throughBarrier(false));
     }
 
     private static void restart(BetaSmoke owner, BetaSmoke guest) throws IOException
     {
         guest.build("100 100 100", true);
-        owner.command("/gp3d untrust GuestTest", "Updated claim #");
+        owner.command("/untrust GuestTest", "Updated claim #");
         guest.build("103 100 100", false);
         guest.build("104 100 100", true);
         // After the resize, x=103 belongs to the owner while x=104 is wilderness.
@@ -344,21 +373,21 @@ public final class BetaSmoke implements Closeable
         owner.placeChest(104, "54,54 held=empty");
         guest.chest(104, 98, 0);
         owner.chest(104, 98, 54);
-        owner.command("/gp3d trust GuestTest container", "Updated claim #");
+        owner.command("/claim trust GuestTest container", "Updated claim #");
         guest.command("/gpfixture seedwindow", "ready=seedwindow");
         guest.openWindow(104, 98, 54);
         // A change that retains access must leave the same window usable.
-        owner.command("/gp3d trust GuestTest build", "Updated claim #");
+        owner.command("/claim trust GuestTest build", "Updated claim #");
         guest.slot(0, 3, true);
         guest.slot(54, 0, true);
         owner.checkResult("window", "diamonds=", "0,5 player=3 cursor=0");
-        owner.command("/gp3d untrust GuestTest", "Updated claim #");
+        owner.command("/claim untrust GuestTest", "Updated claim #");
         guest.verifyClosed(27, 5, "window", "0,5 player=3 cursor=0");
         guest.chest(104, 98, 0);
         guest.overflow(owner, 64, 0); // Full inventory, entire cursor drops.
         guest.overflow(owner, 63, 3); // One diamond still fits, two drop.
         guest.storageCart(owner);
-        owner.command("/gp3d delete", "Updated claim #");
+        owner.command("/abandonclaim", "Updated claim #");
         guest.build("100 100 100", true);
         // Open in wilderness. Put three diamonds on the cursor, then claim just
         // one half of the inventory and retry a transfer through the old window.
@@ -366,7 +395,7 @@ public final class BetaSmoke implements Closeable
         guest.openWindow(104, 98, 54);
         guest.slot(0, 3, true);
         owner.checkResult("window", "diamonds=", "0,5 player=0 cursor=3");
-        owner.command("/gp3d 3d 3 4", "Created claim #");
+        owner.command("/claim 3d 3 4", "Created claim #");
         guest.verifyClosed(27, 5, "window", "0,5 player=3 cursor=0");
         List<String> volume = new ArrayList<>();
         for (int x = 97; x <= 103; x++)
@@ -377,7 +406,8 @@ public final class BetaSmoke implements Closeable
                             + (y == 100 || y == 103 ? 1 : 0);
                     if (faces >= 2) volume.add(x + "," + y + "," + z + "=41:0");
                 }
-        owner.verifyFrame("3D", volume);
+        owner.send(new Packet3Chat("/claim show"));
+        owner.verifyMarkers("3D", volume, guest);
         guest.blockWindow(owner, 54, 27);
         guest.blockWindow(owner, 61, 3);
         guest.blockWindow(owner, 23, 9);
@@ -385,41 +415,55 @@ public final class BetaSmoke implements Closeable
         guest.build("100 100 100", false);
         guest.build("100 103 100", false);
         guest.build("100 104 100", true);
-        owner.command("/gp3d extend east 1", "Updated claim #");
+        owner.command("/claim extend east 1", "Updated claim #");
         guest.build("104 100 100", false);
-        owner.command("/gp3d sub 2 2", "Created claim #");
-        owner.command("/gp3d trust GuestTest build", "Updated claim #");
+        owner.command("/claim sub 2 2", "Created claim #");
+        owner.command("/restrictsubclaim", "Updated claim #");
+        owner.command("/claim restrictsubclaim", "Updated claim #");
+        owner.command("/claim trust GuestTest build", "Updated claim #");
         guest.build("100 101 100", true);
         guest.build("100 102 100", false);
-        owner.command("/gp3d sub 1 1", "Created claim #");
+        owner.command("/claim sub 1 1", "Created claim #");
         guest.build("100 100 100", false);
         guest.build("100 101 100", true);
-        owner.command("/gp3d delete", "Updated claim #");
-        owner.command("/gp3d delete", "Updated claim #");
-        owner.command("/gp3d delete", "Updated claim #");
+        owner.command("/claim abandon", "Updated claim #");
+        owner.command("/claim abandon", "Updated claim #");
+        owner.command("/claim abandon", "Updated claim #");
         // Reverse the double chest. A notch leaves x=103 in wilderness but
         // claims x=104, so the second backing inventory must also be checked.
         guest.command("/gpfixture seedwindow", "ready=seedwindow");
         guest.openWindow(103, 98, 54);
-        owner.command("/gp3d shape 98,97 101,97 101,100 104,100 104,97 106,97 106,102 98,102", "Created claim #");
+        owner.command("/claim shape 98,97 101,97 101,100 104,100 104,97 106,97 106,102 98,102", "Created claim #");
         guest.verifyClosed(0, 3, "window", "3,5 player=0 cursor=0");
         guest.build("103 100 99", true);
         guest.build("104 100 99", false);
-        owner.command("/gp3d delete", "Updated claim #");
-        owner.command("/gp3d shape 98,98 104,98 104,101 101,101 101,104 98,104", "Created claim #");
+        owner.command("/claim abandon", "Updated claim #");
+        owner.command("/claim shape 98,98 104,98 104,101 101,101 101,104 98,104", "Created claim #");
         owner.command("/gpfixture prepare", "ready=prepare");
-        List<String> outline = new ArrayList<>();
-        for (int x = 98; x <= 104; x++)
-            for (int z = 98; z <= 104; z++)
-                if (x == 98 || z == 98 || (x == 104 && z <= 101) || (z == 104 && x <= 101)
-                        || (x == 101 && z >= 101) || (z == 101 && x >= 101))
-                    outline.add(x + ",99," + z + "=41:0");
-        owner.verifyFrame("L shape", outline);
+        List<String> outline = flatMarkers(
+                new int[][]{{98,98}, {104,98}, {104,101}, {101,101}, {101,104}, {98,104}},
+                new int[][]{{99,98}, {103,98}, {104,99}, {104,100}, {103,101}, {102,101},
+                        {101,102}, {101,103}, {100,104}, {99,104}, {98,103}, {98,99}});
+        owner.send(new Packet3Chat("/claim show"));
+        owner.verifyMarkers("L shape", outline, guest);
+        owner.hold(280);
+        owner.click(102, 100, 100);
+        owner.verifyMarkers("L shape stick", outline, guest);
+        owner.hold(0);
         guest.build("99 100 103", false);
         guest.build("103 100 99", false);
         guest.build("103 100 103", true);
+        // The one-block east edge has only corners. On the two-block south
+        // edge the two inward steps meet at (99,104), which must appear once.
+        owner.command("/claim abandon", "Updated claim #");
+        owner.command("/claim shape 98,98 104,98 104,99 100,99 100,104 98,104", "Created claim #");
+        owner.send(new Packet3Chat("/claim show"));
+        owner.verifyMarkers("short edges", flatMarkers(
+                new int[][]{{98,98}, {104,98}, {104,99}, {100,99}, {100,104}, {98,104}},
+                new int[][]{{99,98}, {103,98}, {103,99}, {101,99}, {100,100}, {100,103},
+                        {99,104}, {98,103}, {98,99}}), guest);
         owner.command("/gpfixture nether 100", "ready=nether");
-        owner.command("/gp3d claim 2", "Created claim #");
+        owner.command("/claim 2", "Created claim #");
         guest.bed(owner, 105, false);
         guest.bed(owner, 124, true);
     }
@@ -587,10 +631,10 @@ public final class BetaSmoke implements Closeable
 
     private void blockWindow(BetaSmoke owner, int type, int size) throws IOException
     {
-        owner.command("/gp3d trust GuestTest container", "Updated claim #");
+        owner.command("/containertrust GuestTest", "Updated claim #");
         command("/gpfixture seedblock " + type, "ready=seedblock");
         openWindow(102, 100, size);
-        owner.command("/gp3d untrust GuestTest", "Updated claim #");
+        owner.command("/untrust GuestTest", "Updated claim #");
         verifyClosed(0, 3, "window block", "3 player=0 cursor=0");
     }
 
@@ -612,13 +656,13 @@ public final class BetaSmoke implements Closeable
 
         // Reverse on the same rails and repeat the crossing with container trust.
         owner.command("/gpfixture roll east", "cart crossed 103 to 104");
-        owner.command("/gp3d trust GuestTest container", "Updated claim #");
+        owner.command("/containertrust GuestTest", "Updated claim #");
         openCart(cart, true);
         owner.command("/gpfixture roll west", "cart crossed 104 to 103");
         slot(1, 5, true);
         slot(28, 0, true);
         owner.checkResult("cartstate", "diamonds=", "7 player=8 cursor=0 x=103");
-        owner.command("/gp3d untrust GuestTest", "Updated claim #");
+        owner.command("/untrust GuestTest", "Updated claim #");
         verifyClosed(2, 7, "cartstate", "7 player=8 cursor=0 x=103");
         command("/gpfixture clearcart", "ready=clearcart");
     }
@@ -639,7 +683,7 @@ public final class BetaSmoke implements Closeable
 
     private void overflow(BetaSmoke owner, int lastStack, int collected) throws IOException
     {
-        owner.command("/gp3d trust GuestTest container", "Updated claim #");
+        owner.command("/containertrust GuestTest", "Updated claim #");
         command("/gpfixture seedwindow", "ready=seedwindow");
         openWindow(104, 98, 54);
         owner.command("/gpfixture fillwindow " + lastStack, "ready=fillwindow");
@@ -648,7 +692,7 @@ public final class BetaSmoke implements Closeable
         int excess = 3 - (64 - lastStack);
         owner.checkResult("overflow", "diamonds=", "0,5 player=" + initial + " cursor=3 dropped=0 owner=" + collected);
         dropped = null;
-        owner.command("/gp3d untrust GuestTest", "Updated claim #");
+        owner.command("/untrust GuestTest", "Updated claim #");
         verifyClosed(27, 5, "overflow", "0,5 player=2304 cursor=0 dropped=" + excess + " owner=" + collected);
         if (dropped == null) waitFor(packet -> dropped != null, "overflow item spawn");
         if (dropped.i != excess) throw new AssertionError("Unexpected overflow amount " + dropped.i);

@@ -1,6 +1,8 @@
 package com.griefprevention.poseidon;
 
 import com.griefprevention.legacy.LegacyClaims;
+import com.griefprevention.legacy.LegacyCommands;
+import com.griefprevention.legacy.LegacyMarker;
 import com.griefprevention.protection.BlockPoint;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -19,9 +21,8 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Level;
 
@@ -116,29 +117,65 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
     {
         if (!(sender instanceof Player))
         {
-            sender.sendMessage("Use /gp3d in game.");
+            sender.sendMessage("Use /claim in game.");
             return true;
         }
         Player player = (Player) sender;
-        execute(player, player.getLocation(), args);
+        Location at = player.getLocation();
+        String[] action = LegacyCommands.parse(command.getName(), args, at.getYaw(), at.getPitch());
+        if (action == null) return false;
+        execute(player, at, action);
         return true;
+    }
+
+    // Check the normalized action so a subcommand cannot bypass a denied shortcut.
+    private static String permission(String[] action)
+    {
+        if (action.length == 0) return "claims";
+        switch (action[0])
+        {
+            case "claim": case "3d": return "createclaims";
+            case "admin": return "adminclaims";
+            case "shape": return "shapedclaims";
+            case "sub": return action.length == 3 ? "3dsubdivideclaims" : "subdivideclaims";
+            case "subshape": return "shapedsubdivideclaims";
+            case "trust":
+                if (action.length == 3)
+                {
+                    if ("access".equalsIgnoreCase(action[2])) return "accesstrust";
+                    if ("container".equalsIgnoreCase(action[2])) return "containertrust";
+                    if ("manage".equalsIgnoreCase(action[2])) return "managetrust";
+                }
+                return "trust";
+            case "untrust": case "trustlist": return action[0];
+            case "list": return "claimslist";
+            case "delete": return "abandonclaim";
+            case "restrict": return "restrictsubclaim";
+            case "pvp": return "claimpvp";
+            case "resize": case "expand": case "extend": return "extendclaim";
+            case "merge": return "mergeclaims";
+            default: return "claims";
+        }
     }
 
     void execute(Player player, Location at, String[] args)
     {
         UUID id = actor(player);
         if (!ready || id == null || !player.hasPermission("griefprevention.claims")) return;
+        if (!player.hasPermission("griefprevention." + permission(args)))
+        {
+            send(player, "You lack permission to use this command.");
+            return;
+        }
         World world = at.getWorld();
-        Set<BlockPoint> points = new LinkedHashSet<>();
-        boolean success = claims.command(id, player.hasPermission("griefprevention.adminclaims"),
+        Map<BlockPoint, LegacyMarker> points = new LinkedHashMap<>();
+        boolean success = claims.commandWithMarkers(id, player.hasPermission("griefprevention.adminclaims"),
                 world.getName(), at.getBlockX(), at.getBlockY(), at.getBlockZ(), args,
-                message -> send(player, message), points::add, (x, y, z) -> solid(world, x, y, z));
+                message -> send(player, message), points::put, (x, y, z) -> solid(world, x, y, z));
         // A previously accessible inventory can become protected on creation,
         // subdivision, resize or a change in trust. Close it before the next client click.
-        if (success && !"show".equalsIgnoreCase(args[0]) && !"blocks".equalsIgnoreCase(args[0])
-                && !"pvp".equalsIgnoreCase(args[0]))
-            players.forEach(windows::recheck);
-        if (!points.isEmpty()) show(player, world, points);
+        if (success && LegacyCommands.changesAccess(args)) players.forEach(windows::recheck);
+        if (args.length > 0 && "show".equalsIgnoreCase(args[0])) show(player, world, points);
     }
 
     private static boolean solid(World world, int x, int y, int z)
@@ -159,17 +196,18 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
             player.sendMessage(message.substring(from, Math.min(message.length(), from + 119)));
     }
 
-    private void show(Player player, World world, Set<BlockPoint> points)
+    private void show(Player player, World world, Map<BlockPoint, LegacyMarker> points)
     {
         Runnable previous = previews.remove(player);
         if (previous != null) previous.run();
-        points.removeIf(point -> point.y() < 0 || point.y() > 127
+        points.keySet().removeIf(point -> point.y() < 0 || point.y() > 127
                 || !world.isChunkLoaded(point.x() >> 4, point.z() >> 4));
-        for (BlockPoint point : points)
-            player.sendBlockChange(new Location(world, point.x(), point.y(), point.z()), 41, (byte) 0); // gold
+        if (points.isEmpty()) return;
+        points.forEach((point, marker) -> player.sendBlockChange(
+                new Location(world, point.x(), point.y(), point.z()), marker.blockId(41), (byte) 0));
         Runnable restore = () -> {
             if (player.getWorld() != world) return;
-            for (BlockPoint point : points)
+            for (BlockPoint point : points.keySet())
             {
                 if (!world.isChunkLoaded(point.x() >> 4, point.z() >> 4)) continue;
                 Block block = world.getBlockAt(point.x(), point.y(), point.z());

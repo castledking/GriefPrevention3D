@@ -7,6 +7,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.Dispenser;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.PluginCommand;
 import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.entity.CraftEntity;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
@@ -37,6 +38,8 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.vehicle.VehicleDamageEvent;
 import org.bukkit.event.vehicle.VehicleMoveEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.permissions.PermissionAttachment;
+import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.Vector;
 
@@ -52,6 +55,7 @@ import java.util.Set;
 public final class BetaFixture extends JavaPlugin implements Listener
 {
     private Boat boat;
+    private PermissionAttachment trustDeny;
     private StorageMinecart cart;
     private int targetX;
     private Boolean boatCancelled, meleeCancelled, arrowCancelled, shooterlessCancelled, dispenseCancelled;
@@ -218,6 +222,29 @@ public final class BetaFixture extends JavaPlugin implements Listener
         World world = player.getWorld();
         switch (args[0])
         {
+            case "commands":
+                Plugin claims = getServer().getPluginManager().getPlugin("GriefPrevention3D-Beta");
+                if (claims == null || getServer().getPluginCommand("gp3d") != null)
+                    throw new AssertionError("Expected GP3D with no /gp3d command");
+                for (String alias : new String[]{"claim", "aclaim", "trust", "accesstrust", "containertrust",
+                        "managetrust", "untrust", "abandonclaim", "extendclaim", "restrictsubclaim", "claimpvp",
+                        "claimslist", "trustlist", "mergeclaims", "create", "ct", "tr", "ut", "at", "mt",
+                        "claimlist", "listclaims", "unclaim", "declaim", "removeclaim", "disclaim", "rsc",
+                        "expandclaim", "resizeclaim", "mergeclaim"})
+                {
+                    PluginCommand mapped = getServer().getPluginCommand(alias);
+                    if (mapped == null || mapped.getPlugin() != claims)
+                        throw new AssertionError("Missing GP3D command /" + alias);
+                }
+                break;
+            case "denyct":
+                trustDeny = player.addAttachment(this, "griefprevention.containertrust", false);
+                if (player.hasPermission("griefprevention.containertrust")) throw new AssertionError("Deny ineffective");
+                break;
+            case "allowct":
+                player.removeAttachment(trustDeny);
+                trustDeny = null;
+                break;
             case "terrain":
                 terrain(world, true);
                 getServer().getScheduler().scheduleSyncDelayedTask(this, () -> player.sendMessage("ready=terrain"), 5);

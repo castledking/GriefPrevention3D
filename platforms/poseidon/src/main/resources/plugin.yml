@@ -3,14 +3,112 @@ main: com.griefprevention.poseidon.PoseidonPlugin
 version: "${version}"
 description: Experimental server-side land protection for Beta 1.7.3
 commands:
-  gp3d:
-    description: Claim, inspect or manage land
-    usage: /gp3d
+  claim:
+    description: Create, inspect or manage claims
+    usage: /claim help
     permission: griefprevention.claims
+  aclaim:
+    description: Create administrative claims
+    usage: /aclaim create [radius]
+    permission: griefprevention.adminclaims
+  create:
+    description: Create a claim
+    usage: /create [radius]
+    permission: griefprevention.createclaims
+  trust:
+    description: Grant build trust
+    usage: /trust <player>
+    permission: griefprevention.trust
+    aliases: [tr]
+  untrust:
+    description: Revoke trust
+    usage: /untrust <player>
+    permission: griefprevention.untrust
+    aliases: [ut]
+  accesstrust:
+    description: Grant access trust
+    usage: /accesstrust <player>
+    permission: griefprevention.accesstrust
+    aliases: [at]
+  containertrust:
+    description: Grant container trust
+    usage: /containertrust <player>
+    permission: griefprevention.containertrust
+    aliases: [ct]
+  managetrust:
+    description: Grant management trust
+    usage: /managetrust <player>
+    permission: griefprevention.managetrust
+    aliases: [mt]
+  trustlist:
+    description: List direct trust in this claim
+    usage: /trustlist
+    permission: griefprevention.trustlist
+  claimslist:
+    description: List your claims and remaining claim blocks
+    usage: /claimslist
+    permission: griefprevention.claimslist
+    aliases: [claimlist, listclaims]
+  abandonclaim:
+    description: Abandon this claim
+    usage: /abandonclaim
+    permission: griefprevention.abandonclaim
+    aliases: [unclaim, declaim, removeclaim, disclaim]
+  restrictsubclaim:
+    description: Toggle parent trust inheritance
+    usage: /restrictsubclaim
+    permission: griefprevention.restrictsubclaim
+    aliases: [rsc]
+  claimpvp:
+    description: Toggle or set PvP in this claim
+    usage: /claimpvp [on|off]
+    permission: griefprevention.claimpvp
+  extendclaim:
+    description: Move the boundary in the direction you face
+    usage: /extendclaim <amount>
+    permission: griefprevention.extendclaim
+    aliases: [expandclaim, resizeclaim]
+  mergeclaims:
+    description: Merge an adjacent compatible claim
+    usage: /mergeclaims <id>
+    permission: griefprevention.mergeclaims
+    aliases: [mergeclaim]
 permissions:
   griefprevention.claims:
     default: true
-    description: Use claim commands and inspect land with a stick
   griefprevention.adminclaims:
     default: op
-    description: Manage administrative claims
+  griefprevention.createclaims:
+    default: true
+  griefprevention.trust:
+    default: true
+  griefprevention.untrust:
+    default: true
+  griefprevention.accesstrust:
+    default: true
+  griefprevention.containertrust:
+    default: true
+  griefprevention.managetrust:
+    default: true
+  griefprevention.trustlist:
+    default: true
+  griefprevention.claimslist:
+    default: true
+  griefprevention.abandonclaim:
+    default: true
+  griefprevention.restrictsubclaim:
+    default: true
+  griefprevention.claimpvp:
+    default: true
+  griefprevention.extendclaim:
+    default: true
+  griefprevention.mergeclaims:
+    default: true
+  griefprevention.shapedclaims:
+    default: true
+  griefprevention.subdivideclaims:
+    default: true
+  griefprevention.3dsubdivideclaims:
+    default: true
+  griefprevention.shapedsubdivideclaims:
+    default: true
