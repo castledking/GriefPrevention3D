@@ -128,6 +128,25 @@ public final class ForgeFixture
         {
             switch (args[0])
             {
+                case "terrain":
+                    w.func_147449_b(-4, 4, -4, Blocks.field_150348_b);
+                    w.func_147465_d(4, 3, -4, Blocks.field_150355_j, 0, 2);
+                    w.func_147465_d(-2, 4, 4, Blocks.field_150329_H, 1, 2);
+                    owner.field_71071_by.func_70299_a(owner.field_71071_by.field_70461_c, new ItemStack(Items.field_151055_y));
+                    break;
+                case "outline":
+                    for (int x = -4; x <= 4; ++x)
+                        for (int z = -4; z <= 4; ++z)
+                        {
+                            if (Math.max(Math.abs(x), Math.abs(z)) != 4) continue;
+                            if (x == -4 && z == -4)
+                                check(w.func_147439_a(x, 4, z) == Blocks.field_150348_b, "preview stone");
+                            else
+                                check(w.func_147439_a(x, 3, z) == (x == 4 && z == -4
+                                        ? Blocks.field_150355_j : Blocks.field_150349_c), "preview floor");
+                        }
+                    check(w.func_147439_a(-2, 4, 4) == Blocks.field_150329_H, "preview plant");
+                    break;
                 case "platform": w.func_147449_b(23, 5, 7, Blocks.field_150348_b); break;
                 case "rails":
                 case "reloadRails":

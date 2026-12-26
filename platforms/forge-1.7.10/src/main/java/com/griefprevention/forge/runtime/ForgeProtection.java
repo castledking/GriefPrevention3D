@@ -1,6 +1,7 @@
 package com.griefprevention.forge.runtime;
 
 import com.griefprevention.legacy.LegacyClaims;
+import com.griefprevention.legacy.LegacySurface;
 import com.griefprevention.protection.BlockPoint;
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.Mod;
@@ -14,6 +15,7 @@ import cpw.mods.fml.common.gameevent.PlayerEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import io.netty.buffer.Unpooled;
 import net.minecraft.block.Block;
+import net.minecraft.block.material.Material;
 import net.minecraft.command.CommandBase;
 import net.minecraft.command.ICommandSender;
 import net.minecraft.entity.Entity;
@@ -43,10 +45,10 @@ import net.minecraftforge.event.world.ExplosionEvent;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
-import java.util.Iterator;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** Dedicated Forge 10.13.4.1614 server. Method and field names are production FML SRG names. */
@@ -58,7 +60,7 @@ public final class ForgeProtection extends BlockGuards
     private Path folder;
     private boolean authenticated;
     private final Map<EntityPlayer, UUID> connected = new IdentityHashMap<>();
-    private final Map<EntityPlayer, Map<BlockPoint, Integer>> markers = new IdentityHashMap<>();
+    private final Map<EntityPlayerMP, Preview> markers = new IdentityHashMap<>();
     private final Map<EntityPlayer, BlockPoint> lastActive = new IdentityHashMap<>();
 
     @Mod.EventHandler public void configure(FMLPreInitializationEvent event)
@@ -152,8 +154,7 @@ public final class ForgeProtection extends BlockGuards
             if (!(sender instanceof EntityPlayerMP) || !connected.containsKey(sender)) return;
             EntityPlayerMP player = (EntityPlayerMP) sender;
             boolean op = MinecraftServer.func_71276_C().func_71203_ab().func_152596_g(player.func_146103_bH());
-            boolean success = store.command(connected.get(player), op, key(player.field_70170_p), x(player), y(player), z(player), args,
-                    message -> sender.func_145747_a(new ChatComponentText(message)), point -> show(player, point));
+            boolean success = execute(player, op, x(player), y(player), z(player), args);
             if (!success || "show".equalsIgnoreCase(args[0]) || "blocks".equalsIgnoreCase(args[0])) return;
             // A click can follow a claim edit in the same tick, before Forge's next
             // container event. Closing the window invalidates its ID immediately.
@@ -164,13 +165,51 @@ public final class ForgeProtection extends BlockGuards
         }
     }
 
+    private boolean execute(EntityPlayerMP player, boolean op, int x, int y, int z, String[] args)
+    {
+        if (args.length > 0 && "show".equalsIgnoreCase(args[0])) restore(player, markers.remove(player));
+        LegacySurface surface = (bx, by, bz) -> {
+            if (!visible(player, bx, by, bz)) return false;
+            Material material = player.field_70170_p.func_147439_a(bx, by, bz).func_149688_o();
+            return material.func_76230_c() || material.func_76224_d(); // Blocks movement or is liquid.
+        };
+        return store.command(connected.get(player), op, key(player.field_70170_p), x, y, z, args,
+                message -> player.func_145747_a(new ChatComponentText(message)), point -> show(player, point), surface);
+    }
+
+    private static boolean visible(EntityPlayerMP player, int bx, int by, int bz)
+    {
+        return by >= 0 && by <= 255 && Math.abs((long) bx - x(player)) <= 128
+                && Math.abs((long) bz - z(player)) <= 128 && player.field_70170_p.func_72899_e(bx, by, bz);
+    }
+
+    private static final class Preview
+    {
+        final World world;
+        int ticksRemaining = 160;
+        final Set<BlockPoint> points = new HashSet<>();
+
+        Preview(EntityPlayerMP player)
+        {
+            world = player.field_70170_p;
+        }
+    }
+
+    private static void restore(EntityPlayerMP player, Preview previous)
+    {
+        if (previous == null || previous.world != player.field_70170_p) return;
+        for (BlockPoint p : previous.points)
+        {
+            if (previous.world.func_72899_e(p.x(), p.y(), p.z()))
+                player.field_71135_a.func_147359_a(new S23PacketBlockChange(p.x(), p.y(), p.z(), previous.world));
+        }
+    }
+
     private void show(EntityPlayerMP player, BlockPoint point)
     {
-        World world = player.field_70170_p;
-        if (point.y() < 0 || point.y() > 255 || Math.abs(point.x() - x(player)) > 128
-                || Math.abs(point.z() - z(player)) > 128 || !world.func_72899_e(point.x(), point.y(), point.z())) return;
-        Map<BlockPoint, Integer> pending = markers.computeIfAbsent(player, ignored -> new HashMap<>());
-        if (pending.size() >= 512) return;
+        if (!visible(player, point.x(), point.y(), point.z())) return;
+        Preview pending = markers.computeIfAbsent(player, ignored -> new Preview(player));
+        if (pending.points.size() >= 512 || !pending.points.add(point)) return;
         // Construct a client-only glowstone change through the packet codec. No world writes.
         PacketBuffer buffer = new PacketBuffer(Unpooled.buffer());
         try
@@ -181,7 +220,6 @@ public final class ForgeProtection extends BlockGuards
             S23PacketBlockChange packet = new S23PacketBlockChange();
             packet.func_148837_a(buffer);
             player.field_71135_a.func_147359_a(packet);
-            pending.put(point, player.field_70173_aa + 160);
         }
         finally
         {
@@ -199,21 +237,17 @@ public final class ForgeProtection extends BlockGuards
             BlockPoint here = new BlockPoint(x(player), y(player), z(player));
             if (!here.equals(lastActive.put(player, here))) store.accrue(connected.get(player));
         }
-        Map<BlockPoint, Integer> pending = markers.get(player);
-        if (pending == null || pending.isEmpty()) return;
-        Iterator<Map.Entry<BlockPoint, Integer>> iterator = pending.entrySet().iterator();
-        while (iterator.hasNext())
-        {
-            Map.Entry<BlockPoint, Integer> entry = iterator.next();
-            if (ticks < entry.getValue()) continue;
-            BlockPoint p = entry.getKey();
-            World world = player.field_70170_p;
-            if (world.func_72899_e(p.x(), p.y(), p.z()))
-            {
-                ((EntityPlayerMP) player).field_71135_a.func_147359_a(new S23PacketBlockChange(p.x(), p.y(), p.z(), world));
-            }
-            iterator.remove();
-        }
+    }
+
+    @SubscribeEvent public void expire(TickEvent.ServerTickEvent event)
+    {
+        if (event.phase != TickEvent.Phase.END || markers.isEmpty()) return;
+        // Player ticks on 1.7.10 can depend on movement packets. Idle viewers still need restoration.
+        markers.entrySet().removeIf(entry -> {
+            if (--entry.getValue().ticksRemaining > 0) return false;
+            restore(entry.getKey(), entry.getValue());
+            return true;
+        });
     }
 
     @Override protected boolean build(EntityPlayer player, World world, int x, int y, int z)
@@ -237,8 +271,7 @@ public final class ForgeProtection extends BlockGuards
                 && held.func_77973_b() == Items.field_151055_y)
         {
             e.setCanceled(true);
-            store.command(id, false, world, e.x, e.y, e.z, new String[]{"show"},
-                    m -> e.entityPlayer.func_145747_a(new ChatComponentText(m)), p -> show((EntityPlayerMP) e.entityPlayer, p));
+            execute((EntityPlayerMP) e.entityPlayer, false, e.x, e.y, e.z, new String[]{"show"});
             return;
         }
         Block block = e.world.func_147439_a(e.x, e.y, e.z);

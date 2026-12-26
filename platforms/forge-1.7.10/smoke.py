@@ -91,6 +91,16 @@ def exercise(owner, visitor, send, wait, restart):
         visitor.wait_chat("Remaining", since=before)
         probe(phase)
 
+    glowstone = b"\x59\x00"
+
+    def outline(viewer, since, expected, columns=False):
+        viewer.wait(lambda: sum(block == glowstone for _, block in viewer.blocks[since:]) >= len(expected),
+                    f"{len(expected)} glowstone outline positions")
+        markers = [pos for pos, block in viewer.blocks[since:] if block == glowstone]
+        positions = {(x, z) for x, _, z in markers} if columns else set(markers)
+        if len(markers) != len(expected) or positions != set(expected):
+            raise AssertionError(f"Wrong preview positions: {markers}")
+
     if restart:
         probe("persisted")
         probe("reloadRails")
@@ -112,6 +122,18 @@ def exercise(owner, visitor, send, wait, restart):
         command("delete", "Updated")
         for kind, args in (("3d", "3d 2 3"), ("shape", "shape 0,0 6,0 6,2 2,2 2,6 0,6")):
             command(args, "Created claim")
+            before = len(visitor.blocks)
+            visitor.chat("/gp3d show")
+            if kind == "3d":
+                # Upper and lower loops plus the four corners between them.
+                outline(visitor, before, {(x, y, z) for x in range(-2, 3) for y in range(4, 7) for z in range(-2, 3)
+                                          if max(abs(x), abs(z)) == 2 and (y != 5 or abs(x) == abs(z))})
+            else:
+                # The saved fixtures change terrain heights. Check the L-shaped perimeter in X/Z.
+                outline(visitor, before, {(x, z) for x in range(7) for z in range(7)
+                                          if x == 0 or z == 0 or x == 6 and z <= 2 or z == 6 and x <= 2
+                                          or x == 2 and z >= 2 or z == 2 and x >= 2}, columns=True)
+            print(f"Verified {kind} preview after restart", flush=True)
             send("gp3dprobe " + kind)
             if kind == "3d":
                 wait("GP3D hopper and minecart pulls passed")
@@ -121,10 +143,41 @@ def exercise(owner, visitor, send, wait, restart):
 
     command("claim 3", "Created claim #0")
     command("resize 4", "Updated")
+    probe("terrain")
+    # A raised stone, a source block and tall grass exercise three surface rules.
+    expected = {(x, 3, z): b"\x02\x00" for x in range(-4, 5) for z in range(-4, 5)
+                if max(abs(x), abs(z)) == 4}
+    del expected[-4, 3, -4]
+    expected[-4, 4, -4] = b"\x01\x00"
+    expected[4, 3, -4] = b"\x09\x00"
+
+    before = len(owner.blocks)
     command("show", "Claim #0 (81)")
-    owner.wait(lambda: ((4, 3, 4), b"\x59\x00") in owner.blocks, "client marker")
-    if ((4, 3, 4), b"\x59\x00") in visitor.blocks:
+    outline(owner, before, expected)
+    probe("outline")
+    # A second preview should restore the previous blocks before replacing them.
+    before = len(owner.blocks)
+    messages = len(owner.chats)
+    owner.click(0, 3, 1, 280)
+    owner.wait_chat("Claim #0 (81)", since=messages)
+    outline(owner, before, expected)
+    probe("outline")
+    packets = owner.blocks[before:]
+    first = next(i for i, (_, block) in enumerate(packets) if block == glowstone)
+    if not set(expected.items()).issubset(packets[:first]):
+        raise AssertionError("Previous preview remained active when using the stick")
+    before = len(owner.blocks)
+    try:
+        owner.wait(lambda: set(expected.items()).issubset(owner.blocks[before:]), "outline expiry", timeout=15)
+    except AssertionError as failure:
+        missing = set(expected.items()).difference(owner.blocks[before:])
+        raise AssertionError(f"Did not restore {missing}, got {owner.blocks[before:]}") from failure
+    messages = len(visitor.chats)
+    visitor.chat("/gp3d blocks")
+    visitor.wait_chat("Remaining", since=messages)
+    if any(block == glowstone for _, block in visitor.blocks):
         raise AssertionError("Other player saw a private marker")
+    print("Verified 32 private terrain markers, stick replacement and timed restoration", flush=True)
     send("gp3dprobe pvp")
     wait("GP3D probe passed pvp")
     command("pvp", "Updated")
