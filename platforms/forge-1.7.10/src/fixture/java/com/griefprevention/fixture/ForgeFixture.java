@@ -16,6 +16,7 @@ import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.inventory.IInventory;
+import net.minecraft.network.play.client.C0EPacketClickWindow;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntityDispenser;
@@ -119,6 +120,57 @@ public final class ForgeFixture
         System.out.println("GP3D " + state);
     }
 
+    private static void staff(MinecraftServer server, WorldServer w, String phase)
+    {
+        EntityPlayerMP staff = server.func_71203_ab().func_152612_a("ForgeStaff");
+        EntityPlayerMP member = server.func_71203_ab().func_152612_a("ForgeMember");
+        if ("seed".equals(phase))
+        {
+            w.func_147449_b(65, 4, 65, Blocks.field_150348_b);
+            w.func_147449_b(66, 4, 64, Blocks.field_150486_ae);
+            IInventory chest = (IInventory) w.func_147438_o(66, 4, 64);
+            chest.func_70299_a(0, new ItemStack(Items.field_151045_i, 3));
+            chest.func_70299_a(1, new ItemStack(Items.field_151045_i, 5));
+            return;
+        }
+        if ("instant".equals(phase))
+        {
+            // Revoke and process a shift-click in the same tick, before a menu refresh can run.
+            int window = staff.field_71070_bA.field_75152_c;
+            check(window != 0, "open staff window");
+            server.func_71203_ab().func_152610_b(staff.func_146103_bH());
+            staff.field_71135_a.func_147351_a(new C0EPacketClickWindow() {
+                @Override public int func_149548_c() { return window; }
+                @Override public int func_149544_d() { return 1; }
+                @Override public int func_149542_h() { return 1; }
+                @Override public ItemStack func_149546_g() { return new ItemStack(Items.field_151045_i, 5); }
+            });
+            int chest = diamonds((IInventory) w.func_147438_o(66, 4, 64));
+            check(chest == 5 && diamonds(staff.field_71071_by) == 3, "same-tick de-op chest=" + chest);
+            return;
+        }
+        if ("dig".equals(phase))
+        {
+            check(w.func_147437_c(65, 4, 65), "staff dig allowed");
+            w.func_147449_b(65, 4, 65, Blocks.field_150348_b);
+            return;
+        }
+        check(w.func_147439_a(65, 4, 65) == Blocks.field_150348_b, "staff dig denied " + phase);
+        boolean op = server.func_71203_ab().func_152596_g(staff.func_146103_bH());
+        boolean allowed = "enabled".equals(phase) || "taken".equals(phase);
+        check(op == !("member".equals(phase) || "revoked".equals(phase)), "operator status " + phase);
+        check(blocked(w, staff, 66, 4, 64) != allowed, "staff build " + phase);
+        check(blocked(w, FakePlayerFactory.get(w, staff.func_146103_bH()), 66, 4, 64), "copied staff identity");
+        check(MinecraftForge.EVENT_BUS.post(new AttackEntityEvent(staff, member)), "staff PvP " + phase);
+        if ("taken".equals(phase) || "revoked".equals(phase))
+        {
+            int chest = diamonds((IInventory) w.func_147438_o(66, 4, 64));
+            check(diamonds(staff.field_71071_by) == 3 && chest == 5
+                    && (staff.field_71070_bA != staff.field_71069_bz) == allowed,
+                    "operator transfer " + phase + " chest=" + chest + " player=" + diamonds(staff.field_71071_by));
+        }
+    }
+
     private static void probe(MinecraftServer server, String[] args)
     {
         WorldServer w = server.func_71218_a(0);
@@ -128,6 +180,9 @@ public final class ForgeFixture
         {
             switch (args[0])
             {
+                case "staff":
+                    staff(server, w, args[1]);
+                    break;
                 case "terrain":
                     w.func_147449_b(-4, 4, -4, Blocks.field_150348_b);
                     w.func_147465_d(4, 3, -4, Blocks.field_150355_j, 0, 2);

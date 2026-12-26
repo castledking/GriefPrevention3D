@@ -43,6 +43,7 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
         if (bytes == null || type == null) return bytes;
         final boolean world = type.equals("net.minecraft.world.World");
         final boolean server = type.equals("net.minecraft.world.WorldServer");
+        final boolean players = type.equals("net.minecraft.server.management.ServerConfigurationManager");
         final boolean chunk = type.equals("net.minecraft.world.chunk.Chunk");
         final boolean hopper = type.equals("net.minecraft.tileentity.TileEntityHopper");
         final boolean inventory = type.equals("net.minecraft.tileentity.TileEntityChest")
@@ -60,7 +61,7 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
         final boolean fire = type.equals("net.minecraft.block.BlockFire");
         final boolean lava = type.equals("net.minecraft.block.BlockStaticLiquid");
         final boolean custom = !type.startsWith("net.minecraft.");
-        if (!custom && !machine && (machinesOnly || !(cart || piston || fluid || fire || lava || dispenser))) return bytes;
+        if (!custom && !machine && (machinesOnly || !(players || cart || piston || fluid || fire || lava || dispenser))) return bytes;
 
         ClassReader reader = new ClassReader(bytes);
         int declaredSlots = 0;
@@ -80,6 +81,17 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
         {
             MethodNode method = (MethodNode) entry;
             String key = method.name + method.desc;
+            if (players && key.equals("func_152610_b(Lcom/mojang/authlib/GameProfile;)V"))
+            {
+                // A window click can be processed before the next tick after /deop.
+                for (AbstractInsnNode insn : method.instructions.toArray())
+                {
+                    if (insn.getOpcode() != RETURN) continue;
+                    method.instructions.insertBefore(insn, new MethodInsnNode(INVOKESTATIC,
+                            "com/griefprevention/forge/runtime/ForgeProtection", "operatorsChanged", "()V", false));
+                    changes++;
+                }
+            }
             if (piston && key.equals("func_149696_a(" + WORLD + "IIIII)Z"))
             {
                 guard(method, "piston", 1, 5, IRETURN);

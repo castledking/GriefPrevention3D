@@ -60,6 +60,7 @@ import java.util.UUID;
 public final class ForgeProtection extends BlockGuards
 {
     static volatile LegacyClaims store;
+    private static ForgeProtection active;
     private Path folder;
     private boolean authenticated;
     private final Map<EntityPlayer, UUID> connected = new IdentityHashMap<>();
@@ -77,6 +78,7 @@ public final class ForgeProtection extends BlockGuards
         authenticated = event.getServer().func_71266_T();
         LegacyClaims.checkIdentityMode(folder, authenticated);
         store = new LegacyClaims(folder, 0, 255);
+        active = this;
         MachineHooks.policy = WorldHooks::machine;
         FMLCommonHandler.instance().bus().register(this);
         MinecraftForge.EVENT_BUS.register(this);
@@ -98,6 +100,7 @@ public final class ForgeProtection extends BlockGuards
         lastActive.clear();
         markers.clear();
         MachineHooks.policy = null;
+        active = null;
         store = null;
     }
 
@@ -110,10 +113,23 @@ public final class ForgeProtection extends BlockGuards
     private static int y(Entity e) { return (int) Math.floor(e.field_70163_u); }
     private static int z(Entity e) { return (int) Math.floor(e.field_70161_v); }
 
+    private static boolean hasConnection(EntityPlayer player)
+    {
+        // The respawn event precedes the handler switching its player reference.
+        return player instanceof EntityPlayerMP && !(player instanceof FakePlayer)
+                && ((EntityPlayerMP) player).field_71135_a != null;
+    }
+
+    private boolean isOperator(EntityPlayer player)
+    {
+        return connected.containsKey(player) && hasConnection(player)
+                && ((EntityPlayerMP) player).field_71135_a.field_147369_b == player
+                && MinecraftServer.func_71276_C().func_71203_ab().func_152596_g(player.func_146103_bH());
+    }
+
     private void bind(EntityPlayer player)
     {
-        if (!(player instanceof EntityPlayerMP) || player instanceof FakePlayer
-                || ((EntityPlayerMP) player).field_71135_a == null) return;
+        if (!hasConnection(player)) return;
         String name = player.func_70005_c_();
         UUID id;
         try
@@ -128,14 +144,15 @@ public final class ForgeProtection extends BlockGuards
             return;
         }
         connected.put(player, id);
-        store.join(id, name);
+        store.join(id, name, () -> isOperator(player));
     }
 
     @SubscribeEvent public void join(PlayerEvent.PlayerLoggedInEvent event) { bind(event.player); }
 
     @SubscribeEvent public void respawn(PlayerEvent.PlayerRespawnEvent event)
     {
-        // Vanilla replaces the player object. A copied profile alone never establishes a session.
+        // A replacement gets a fresh staff session. A copied profile cannot evict the real connection.
+        if (!hasConnection(event.player)) return;
         connected.keySet().removeIf(p -> p.func_110124_au().equals(event.player.func_110124_au()));
         markers.keySet().retainAll(connected.keySet());
         lastActive.keySet().retainAll(connected.keySet());
@@ -172,15 +189,23 @@ public final class ForgeProtection extends BlockGuards
             EntityPlayerMP player = (EntityPlayerMP) sender;
             String[] args = LegacyCommands.parse(label, input, player.field_70177_z, player.field_70125_A);
             if (args == null) return;
-            boolean op = MinecraftServer.func_71276_C().func_71203_ab().func_152596_g(player.func_146103_bH());
-            boolean success = execute(player, op, x(player), y(player), z(player), args);
-            if (!success || !LegacyCommands.changesAccess(args)) return;
-            // A click can follow a claim edit in the same tick, before Forge's next
-            // container event. Closing the window invalidates its ID immediately.
-            for (EntityPlayer viewer : new ArrayList<>(connected.keySet()))
-            {
-                if (!mayKeepOpen(viewer)) ((EntityPlayerMP) viewer).func_71053_j();
-            }
+            boolean success = execute(player, isOperator(player), x(player), y(player), z(player), args);
+            if (success && LegacyCommands.changesAccess(args)) recheckWindows();
+        }
+    }
+
+    public static void operatorsChanged()
+    {
+        if (active != null && store.recheckIgnoring()) active.recheckWindows();
+    }
+
+    private void recheckWindows()
+    {
+        // A click can follow a permission change before Forge's next container event.
+        // Closing a disallowed window invalidates its ID immediately.
+        for (EntityPlayer viewer : new ArrayList<>(connected.keySet()))
+        {
+            if (!mayKeepOpen(viewer)) ((EntityPlayerMP) viewer).func_71053_j();
         }
     }
 
@@ -259,9 +284,11 @@ public final class ForgeProtection extends BlockGuards
         }
     }
 
-    @SubscribeEvent public void expire(TickEvent.ServerTickEvent event)
+    @SubscribeEvent public void serverTick(TickEvent.ServerTickEvent event)
     {
-        if (event.phase != TickEvent.Phase.END || markers.isEmpty()) return;
+        if (event.phase != TickEvent.Phase.END) return;
+        operatorsChanged();
+        if (markers.isEmpty()) return;
         // Player ticks on 1.7.10 can depend on movement packets. Idle viewers still need restoration.
         markers.entrySet().removeIf(entry -> {
             if (--entry.getValue().ticksRemaining > 0) return false;

@@ -13,7 +13,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "legacy-tests"))
-from protocol5 import FmlClient
+from protocol5 import FmlClient, check_status
 
 
 def dependencies(root):
@@ -252,6 +252,109 @@ def exercise(owner, visitor, send, wait, restart):
     print("Verified access, build and container trust shortcuts against the chest", flush=True)
 
 
+def staff_checks(clients, port, send, wait, restart):
+    """Exercise temporary staff access independently of the two rail and trust clients."""
+    def connect(name):
+        player = FmlClient(name, port)
+        clients.append(player)
+        move(player)
+        return player
+
+    def move(player):
+        spawn = player.loc
+        send(f"tp {player.name} 64 4 64")
+        player.wait(lambda: player.loc is not spawn and player.loc[0] == 64.5, "staff test area")
+
+    def reconnect(player):
+        player.close()
+        wait(player.name + " lost connection")
+        clients.remove(player)
+        return connect(player.name)
+
+    def command(player, line, reply):
+        messages = len(player.chats)
+        player.chat("/" + line)
+        player.wait_chat(reply, since=messages)
+
+    def probe(phase):
+        send("gp3dprobe staff " + phase)
+        wait("GP3D probe passed staff")
+
+    def shift(slot, count):
+        body = struct.pack(">hbhbhbhh", slot, 0, slot + 1, 1, 264, count, 0, -1)
+        staff.send(0x0e, window + body)
+        command(staff, "claim blocks", "Remaining")
+
+    member = connect("ForgeMember")
+    if restart:
+        command(member, "claim blocks", "Remaining claim blocks: 137")
+        print("Verified staff account changes persisted after restart", flush=True)
+        return
+    staff = connect("ForgeStaff")
+    command(member, "claim 3", "Created claim")
+    command(member, "claim pvp", "Updated")
+    probe("seed")
+    staff.dig(65, 4, 65)
+    for line in ("claimslist ForgeMember", "adminclaimslist", "adjustbonusclaimblocks ForgeMember 9",
+                 "setaccruedclaimblocks ForgeMember 130", "deleteclaim", "ignoreclaims", "aclaim ignore"):
+        command(staff, line, "lack permission")
+    command(member, "claim blocks", "Remaining claim blocks: 51")
+    probe("member")
+
+    staff = reconnect(staff)
+    send("op ForgeStaff")
+    probe("op")
+    command(staff, "claimslist ForgeMember", "(61, 61) 49")
+    command(staff, "adjustbonusclaimblocks ForgeMember 9", "Bonus claim blocks for ForgeMember: 9")
+    command(staff, "aclaim blocks bonus ForgeMember -2", "Bonus claim blocks for ForgeMember: 7")
+    command(staff, "setaccruedclaimblocks ForgeMember 130", "Accrued claim blocks for ForgeMember: 130")
+    command(member, "claim blocks", "Remaining claim blocks: 88")
+    command(staff, "ignoreclaims", "Ignoring claims enabled")
+    staff.dig(65, 4, 65)
+    command(staff, "claim resize 2", "lack permission")
+    probe("dig")
+    probe("enabled")
+    staff.click(66, 4, 64)
+    staff.wait(lambda: staff.opened, "temporary staff container access")
+    window = staff.opened[-1][:1]
+    shift(0, 3)
+    probe("taken")
+    send("deop ForgeStaff")
+    wait("De-opped ForgeStaff")
+    staff.dig(65, 4, 65)
+    shift(1, 5)
+    probe("revoked")
+    send("op ForgeStaff")
+    probe("op")
+    command(staff, "aclaim ignore", "Ignoring claims enabled")
+    probe("enabled")
+    staff = reconnect(staff)
+    probe("op")
+    command(staff, "ignoreclaims", "Ignoring claims enabled")
+    probe("enabled")
+    staff.click(66, 4, 64)
+    staff.wait(lambda: staff.opened, "staff container after reconnect")
+    probe("instant")
+    send("op ForgeStaff")
+    probe("op")
+    command(staff, "ignoreclaims", "Ignoring claims enabled")
+    command(staff, "kill", "commands.kill.success")
+    spawn = staff.loc
+    staff.send(0x16, b"\x00")  # Protocol 5 client status, perform respawn.
+    staff.wait(lambda: staff.loc is not spawn, "operator respawn")
+    move(staff)
+    probe("op")
+    command(staff, "deleteclaim", "Deleted claim #")
+    command(member, "claim blocks", "Remaining claim blocks: 137")
+    command(staff, "aclaim create 2", "Created claim")
+    command(staff, "adminclaimslist", "(62, 62) 25")
+    command(staff, "aclaim adminlist", "(62, 62) 25")
+    command(staff, "aclaim delete", "Deleted claim #")
+    send("deop ForgeStaff")
+    wait("De-opped ForgeStaff")
+    print("Verified staff permissions, de-op with stale inventory, re-op, reconnect and respawn", flush=True)
+
+
 def run(root, java, port, restart):
     process = subprocess.Popen([java, "-Xmx896m", "-XX:ActiveProcessorCount=2",
                                 "-Dlog4j2.formatMsgNoLookups=true", "-jar", "forge.jar", "nogui"],
@@ -289,9 +392,11 @@ def run(root, java, port, restart):
         wait("Done (")
         send("list")
         wait("players online")
+        check_status(port)
         for name in ("ForgeOwner", "ForgeVisitor"):
             clients.append(FmlClient(name, port))
         exercise(*clients, send, wait, restart)
+        staff_checks(clients, port, send, wait, restart)
     finally:
         for client in clients:
             client.close()
