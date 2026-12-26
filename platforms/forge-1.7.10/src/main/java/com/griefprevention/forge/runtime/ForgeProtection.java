@@ -1,9 +1,12 @@
 package com.griefprevention.forge.runtime;
 
 import com.griefprevention.legacy.LegacyClaims;
+import com.griefprevention.legacy.LegacyCommands;
+import com.griefprevention.legacy.LegacyMarker;
 import com.griefprevention.legacy.LegacySurface;
 import com.griefprevention.protection.BlockPoint;
 import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.FMLLog;
 import cpw.mods.fml.common.Mod;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 import cpw.mods.fml.common.event.FMLServerStartingEvent;
@@ -77,7 +80,14 @@ public final class ForgeProtection extends BlockGuards
         MachineHooks.policy = WorldHooks::machine;
         FMLCommonHandler.instance().bus().register(this);
         MinecraftForge.EVENT_BUS.register(this);
-        event.registerServerCommand(new Command());
+        // CommandHandler replaces existing commands silently, including another mod's aliases.
+        Map<?, ?> registered = event.getServer().func_71187_D().func_71555_a();
+        for (String label : LegacyCommands.names())
+        {
+            if (registered.containsKey(label))
+                FMLLog.warning("GriefPrevention3D skipped /%s because it is already registered.", label);
+            else event.registerServerCommand(new Command(label));
+        }
     }
 
     @Mod.EventHandler public void stop(FMLServerStoppedEvent event)
@@ -144,18 +154,27 @@ public final class ForgeProtection extends BlockGuards
 
     private final class Command extends CommandBase
     {
+        private final String label;
+
+        Command(String label)
+        {
+            this.label = label;
+        }
+
         @Override public int compareTo(Object other) { return super.compareTo((net.minecraft.command.ICommand) other); }
-        @Override public String func_71517_b() { return "gp3d"; }
-        @Override public String func_71518_a(ICommandSender sender) { return "/gp3d claim | show | trust | blocks"; }
+        @Override public String func_71517_b() { return label; }
+        @Override public String func_71518_a(ICommandSender sender) { return "/" + label; }
         @Override public boolean func_71519_b(ICommandSender sender) { return connected.containsKey(sender); }
 
-        @Override public void func_71515_b(ICommandSender sender, String[] args)
+        @Override public void func_71515_b(ICommandSender sender, String[] input)
         {
             if (!(sender instanceof EntityPlayerMP) || !connected.containsKey(sender)) return;
             EntityPlayerMP player = (EntityPlayerMP) sender;
+            String[] args = LegacyCommands.parse(label, input, player.field_70177_z, player.field_70125_A);
+            if (args == null) return;
             boolean op = MinecraftServer.func_71276_C().func_71203_ab().func_152596_g(player.func_146103_bH());
             boolean success = execute(player, op, x(player), y(player), z(player), args);
-            if (!success || "show".equalsIgnoreCase(args[0]) || "blocks".equalsIgnoreCase(args[0])) return;
+            if (!success || !LegacyCommands.changesAccess(args)) return;
             // A click can follow a claim edit in the same tick, before Forge's next
             // container event. Closing the window invalidates its ID immediately.
             for (EntityPlayer viewer : new ArrayList<>(connected.keySet()))
@@ -173,8 +192,9 @@ public final class ForgeProtection extends BlockGuards
             Material material = player.field_70170_p.func_147439_a(bx, by, bz).func_149688_o();
             return material.func_76230_c() || material.func_76224_d(); // Blocks movement or is liquid.
         };
-        return store.command(connected.get(player), op, key(player.field_70170_p), x, y, z, args,
-                message -> player.func_145747_a(new ChatComponentText(message)), point -> show(player, point), surface);
+        return store.commandWithMarkers(connected.get(player), op, key(player.field_70170_p), x, y, z, args,
+                message -> player.func_145747_a(new ChatComponentText(message)),
+                (point, marker) -> show(player, point, marker), surface);
     }
 
     private static boolean visible(EntityPlayerMP player, int bx, int by, int bz)
@@ -205,17 +225,17 @@ public final class ForgeProtection extends BlockGuards
         }
     }
 
-    private void show(EntityPlayerMP player, BlockPoint point)
+    private void show(EntityPlayerMP player, BlockPoint point, LegacyMarker marker)
     {
         if (!visible(player, point.x(), point.y(), point.z())) return;
         Preview pending = markers.computeIfAbsent(player, ignored -> new Preview(player));
         if (pending.points.size() >= 512 || !pending.points.add(point)) return;
-        // Construct a client-only glowstone change through the packet codec. No world writes.
+        // Construct a client-only marker through the packet codec. No world writes.
         PacketBuffer buffer = new PacketBuffer(Unpooled.buffer());
         try
         {
             buffer.writeInt(point.x()).writeByte(point.y()).writeInt(point.z());
-            buffer.func_150787_b(Block.func_149682_b(Blocks.field_150426_aN));
+            buffer.func_150787_b(marker.blockId(89)); // Keep the Forge 3D frame glowstone.
             buffer.writeByte(0);
             S23PacketBlockChange packet = new S23PacketBlockChange();
             packet.func_148837_a(buffer);

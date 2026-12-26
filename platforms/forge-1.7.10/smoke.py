@@ -47,16 +47,19 @@ def dependencies(root):
 def exercise(owner, visitor, send, wait, restart):
     # At restart the saved spawn can equal the requested destination. Client.loc is replaced
     # only after the position packet has been acknowledged. Wait for both fresh packets.
-    owner_spawn, visitor_spawn = owner.loc, visitor.loc
-    send("tp ForgeOwner 0 4 0")
-    send("tp ForgeVisitor 1 4 1")
-    owner.wait(lambda: owner.loc is not owner_spawn and abs(owner.loc[0]) < 1, "owner teleport")
-    visitor.wait(lambda: visitor.loc is not visitor_spawn and abs(visitor.loc[0] - 1) < 1, "visitor teleport")
+    def position(origin):
+        for viewer, target in ((owner, origin), (visitor, origin + 1)):
+            spawn = viewer.loc
+            send(f"tp {viewer.name} {target} 4 {target}")
+            viewer.wait(lambda: viewer.loc is not spawn and abs(viewer.loc[0] - target) < 1
+                        and abs(viewer.loc[2] - target) < 1, f"{viewer.name} teleport")
 
-    def command(args, reply):
-        count = len(owner.chats)
-        owner.chat("/gp3d " + args)
-        owner.wait_chat(reply, since=count)
+    position(0)
+
+    def command(line, reply, player=owner):
+        count = len(player.chats)
+        player.chat("/" + line)
+        player.wait_chat(reply, since=count)
 
     def chest(allowed):
         count = len(visitor.opened)
@@ -67,7 +70,7 @@ def exercise(owner, visitor, send, wait, restart):
         else:
             # The reply to a later packet is a processing barrier for the interaction.
             before = len(visitor.chats)
-            visitor.chat("/gp3d blocks")
+            visitor.chat("/claim blocks")
             visitor.wait_chat("Remaining", since=before)
             if len(visitor.opened) != count:
                 raise AssertionError("Untrusted player opened chest")
@@ -87,24 +90,38 @@ def exercise(owner, visitor, send, wait, restart):
         body = struct.pack(">hbhbhbhh", slot, 0, slot + 1, 1, 264, amount, 0, -1)
         visitor.send(0x0e, window + body)
         before = len(visitor.chats)
-        visitor.chat("/gp3d blocks")
+        visitor.chat("/claim blocks")
         visitor.wait_chat("Remaining", since=before)
         probe(phase)
 
-    glowstone = b"\x59\x00"
+    glowstone, gold = b"\x59\x00", b"\x29\x00"
 
-    def outline(viewer, since, expected, columns=False):
-        viewer.wait(lambda: sum(block == glowstone for _, block in viewer.blocks[since:]) >= len(expected),
-                    f"{len(expected)} glowstone outline positions")
-        markers = [pos for pos, block in viewer.blocks[since:] if block == glowstone]
-        positions = {(x, z) for x, _, z in markers} if columns else set(markers)
-        if len(markers) != len(expected) or positions != set(expected):
-            raise AssertionError(f"Wrong preview positions: {markers}")
+    def rectangle(left, right, front, back):
+        expected = {}
+        for x, inside_x in ((left, left + 1), (right, right - 1)):
+            for z, inside_z in ((front, front + 1), (back, back - 1)):
+                expected[x, 3, z] = glowstone
+                expected[inside_x, 3, z] = gold
+                expected[x, 3, inside_z] = gold
+        return expected
+
+    def outline(viewer, since, expected):
+        def markers():
+            return [(pos, block) for pos, block in viewer.blocks[since:] if block in (glowstone, gold)]
+
+        viewer.wait(lambda: len(markers()) >= len(expected), f"{len(expected)} outline positions")
+        # A later chat packet brackets the whole preview, including any unwanted mid-edge blocks.
+        messages = len(viewer.chats)
+        send(f"tell {viewer.name} previewComplete")
+        viewer.wait_chat("previewComplete", since=messages)
+        actual = markers()
+        if len(actual) != len(expected) or dict(actual) != expected:
+            raise AssertionError(f"Unexpected preview markers: {actual}")
 
     if restart:
         probe("persisted")
         probe("reloadRails")
-        command("show", "Claim #0 (81)")
+        command("claim show", "Claim #0 (81)")
         chest(True)
         probe("window")
         window = open_double()
@@ -112,47 +129,63 @@ def exercise(owner, visitor, send, wait, restart):
         command("untrust ForgeVisitor", "Updated")
         shift(window, 28, 5, "revoked")
         chest(False)
-        command("delete", "Updated")
-        command("show", "No claim")
+        command("abandonclaim", "Updated")
+        command("claim show", "No claim")
         probe("released")
         window = open_double()
         shift(window, 28, 5, "wilderness")
         command("claim 3", "Created claim")
         shift(window, 29, 7, "split")
-        command("delete", "Updated")
-        for kind, args in (("3d", "3d 2 3"), ("shape", "shape 0,0 6,0 6,2 2,2 2,6 0,6")):
-            command(args, "Created claim")
+        command("claim abandon", "Updated")
+        for kind, args in (("3d", "3d 2 3"), ("shape", "shape 40,40 46,40 46,42 42,42 42,46 40,46")):
+            if kind == "shape":
+                position(40)  # Flat terrain outside the saved machine fixtures.
+            command("claim " + args, "Created claim")
             before = len(visitor.blocks)
-            visitor.chat("/gp3d show")
+            visitor.chat("/claim show")
             if kind == "3d":
                 # Upper and lower loops plus the four corners between them.
-                outline(visitor, before, {(x, y, z) for x in range(-2, 3) for y in range(4, 7) for z in range(-2, 3)
-                                          if max(abs(x), abs(z)) == 2 and (y != 5 or abs(x) == abs(z))})
+                expected = {(x, y, z): glowstone for x in range(-2, 3) for y in range(4, 7) for z in range(-2, 3)
+                            if max(abs(x), abs(z)) == 2 and (y != 5 or abs(x) == abs(z))}
             else:
-                # The saved fixtures change terrain heights. Check the L-shaped perimeter in X/Z.
-                outline(visitor, before, {(x, z) for x in range(7) for z in range(7)
-                                          if x == 0 or z == 0 or x == 6 and z <= 2 or z == 6 and x <= 2
-                                          or x == 2 and z >= 2 or z == 2 and x >= 2}, columns=True)
+                corners = [(40, 40), (46, 40), (46, 42), (42, 42), (42, 46), (40, 46)]
+                # Both ends of each two-block edge share the same gold marker.
+                nibs = [(41, 40), (45, 40), (46, 41), (45, 42), (43, 42),
+                        (42, 43), (42, 45), (41, 46), (40, 45), (40, 41)]
+                expected = {(x, 3, z): glowstone for x, z in corners}
+                expected.update({(x, 3, z): gold for x, z in nibs})
+            outline(visitor, before, expected)
             print(f"Verified {kind} preview after restart", flush=True)
             send("gp3dprobe " + kind)
             if kind == "3d":
                 wait("GP3D hopper and minecart pulls passed")
             wait("GP3D probe passed " + kind)
-            command("delete", "Updated")
+            command("claim abandon", "Updated")
         return
 
-    command("claim 3", "Created claim #0")
-    command("resize 4", "Updated")
+    command("gp3d blocks", "commands.generic.notFound")
+    command("aclaim create 3", "lack permission")
+    command("claim help", "/claim create [radius]")
+    command("claim create 3", "Created claim #0")
+    command("claimslist", "(-3, -3) 49")
+    # Protocol 5 look packet. Yaw -90 faces east, so only the positive X edge moves.
+    owner.send(0x05, struct.pack(">ff?", -90.0, 0.0, True))
+    command("extendclaim 1", "Updated")
+    before = len(owner.blocks)
+    command("claim show", "Claim #0 (56)")
+    outline(owner, before, rectangle(-3, 4, -3, 3))
+    command("claim resize 4", "Updated")
+    print("Verified obsolete command rejection and east-facing extension", flush=True)
     probe("terrain")
     # A raised stone, a source block and tall grass exercise three surface rules.
-    expected = {(x, 3, z): b"\x02\x00" for x in range(-4, 5) for z in range(-4, 5)
-                if max(abs(x), abs(z)) == 4}
-    del expected[-4, 3, -4]
-    expected[-4, 4, -4] = b"\x01\x00"
-    expected[4, 3, -4] = b"\x09\x00"
+    expected = rectangle(-4, 4, -4, 4)
+    expected[-4, 4, -4] = expected.pop((-4, 3, -4))
+    original = {pos: b"\x02\x00" for pos in expected}
+    original[-4, 4, -4] = b"\x01\x00"
+    original[4, 3, -4] = b"\x09\x00"
 
     before = len(owner.blocks)
-    command("show", "Claim #0 (81)")
+    command("claim show", "Claim #0 (81)")
     outline(owner, before, expected)
     probe("outline")
     # A second preview should restore the previous blocks before replacing them.
@@ -163,24 +196,25 @@ def exercise(owner, visitor, send, wait, restart):
     outline(owner, before, expected)
     probe("outline")
     packets = owner.blocks[before:]
-    first = next(i for i, (_, block) in enumerate(packets) if block == glowstone)
-    if not set(expected.items()).issubset(packets[:first]):
+    first = next(i for i, (_, block) in enumerate(packets) if block in (glowstone, gold))
+    if not set(original.items()).issubset(packets[:first]):
         raise AssertionError("Previous preview remained active when using the stick")
     before = len(owner.blocks)
     try:
-        owner.wait(lambda: set(expected.items()).issubset(owner.blocks[before:]), "outline expiry", timeout=15)
+        owner.wait(lambda: set(original.items()).issubset(owner.blocks[before:]), "outline expiry", timeout=15)
     except AssertionError as failure:
-        missing = set(expected.items()).difference(owner.blocks[before:])
+        missing = set(original.items()).difference(owner.blocks[before:])
         raise AssertionError(f"Did not restore {missing}, got {owner.blocks[before:]}") from failure
     messages = len(visitor.chats)
-    visitor.chat("/gp3d blocks")
+    visitor.chat("/claim blocks")
     visitor.wait_chat("Remaining", since=messages)
-    if any(block == glowstone for _, block in visitor.blocks):
+    probe("outline")
+    if any(block in (glowstone, gold) for _, block in visitor.blocks):
         raise AssertionError("Other player saw a private marker")
-    print("Verified 32 private terrain markers, stick replacement and timed restoration", flush=True)
+    print("Verified four private glowstone corners and eight gold markers, stick replacement and timed restoration", flush=True)
     send("gp3dprobe pvp")
     wait("GP3D probe passed pvp")
-    command("pvp", "Updated")
+    command("claimpvp", "Updated")
     send("gp3dprobe")
     wait("GP3D hopper pushes and mixed pickups passed")
     wait("GP3D event and world probes passed")
@@ -196,14 +230,26 @@ def exercise(owner, visitor, send, wait, restart):
     probe("platform")
     send("tp ForgeVisitor 23 6 7")
     visitor.wait(lambda: visitor.loc[0] == 23.5, "rail teleport")
-    visitor.chat("/gp3d 3d 2 5")
-    visitor.wait_chat("Created claim #")
+    command("claim 3d 2 5", "Created claim #", visitor)
+    command("claim sub 1 2", "Created claim #", visitor)
+    command("restrictsubclaim", "Updated", visitor)
+    command("claim abandon", "Updated", visitor)
+    print("Verified non-operator admin denial and 3D subdivision restriction", flush=True)
     send("tp ForgeVisitor 1 4 1")
     visitor.wait(lambda: visitor.loc[0] == 1.5, "return from rail test")
     probe("rails")
     wait("GP3D moving hopper rail pickups passed")
-    command("trust ForgeVisitor container", "Updated")
+    command("accesstrust ForgeVisitor", "Updated")
+    chest(False)
+    command("claim untrust ForgeVisitor", "Updated")
+    command("trust ForgeVisitor", "Updated")
     chest(True)
+    command("untrust ForgeVisitor", "Updated")
+    chest(False)
+    command("containertrust ForgeVisitor", "Updated")
+    command("trustlist", "container - ForgeVisitor")
+    chest(True)
+    print("Verified access, build and container trust shortcuts against the chest", flush=True)
 
 
 def run(root, java, port, restart):

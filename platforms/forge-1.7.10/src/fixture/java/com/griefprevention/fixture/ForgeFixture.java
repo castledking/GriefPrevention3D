@@ -131,7 +131,7 @@ public final class ForgeFixture
                 case "terrain":
                     w.func_147449_b(-4, 4, -4, Blocks.field_150348_b);
                     w.func_147465_d(4, 3, -4, Blocks.field_150355_j, 0, 2);
-                    w.func_147465_d(-2, 4, 4, Blocks.field_150329_H, 1, 2);
+                    w.func_147465_d(-3, 4, 4, Blocks.field_150329_H, 1, 2);
                     owner.field_71071_by.func_70299_a(owner.field_71071_by.field_70461_c, new ItemStack(Items.field_151055_y));
                     break;
                 case "outline":
@@ -145,7 +145,7 @@ public final class ForgeFixture
                                 check(w.func_147439_a(x, 3, z) == (x == 4 && z == -4
                                         ? Blocks.field_150355_j : Blocks.field_150349_c), "preview floor");
                         }
-                    check(w.func_147439_a(-2, 4, 4) == Blocks.field_150329_H, "preview plant");
+                    check(w.func_147439_a(-3, 4, 4) == Blocks.field_150329_H, "preview plant");
                     break;
                 case "platform": w.func_147449_b(23, 5, 7, Blocks.field_150348_b); break;
                 case "rails":
@@ -194,8 +194,8 @@ public final class ForgeFixture
                     HopperProbe.floor(w);
                     break;
                 case "shape":
-                    check(blocked(w, guest, 1, 4, 5) && blocked(w, guest, 5, 4, 1)
-                            && !blocked(w, guest, 5, 4, 5), "concave notch");
+                    check(blocked(w, guest, 41, 4, 45) && blocked(w, guest, 45, 4, 41)
+                            && !blocked(w, guest, 45, 4, 45), "concave notch");
                     break;
                 default: throw new AssertionError("Unknown probe");
             }
