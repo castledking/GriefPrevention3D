@@ -166,7 +166,11 @@ async function exercise(owner, guest, restart, logged) {
   if (!restart) {
     commands('tp GpLandOwner 100.5 100 100.5', 'tp GpGuestTest 100.5 100 101.5')
     await until('teleports', () => owner.pos.y === 100 && guest.pos.y === 100)
-    commands('fill 91 99 91 109 99 109 minecraft:stone', 'setblock 102 100 100 minecraft:chest' + stock,
+    // The teleport guarantees only the destination chunk. A fill that also touches
+    // unloaded neighbors can fail silently and leave both clients floating at Y 100.
+    commands('fill 96 99 96 108 99 108 minecraft:stone')
+    await until('home floor placed', () => logged(old ? '169 blocks filled' : 'Successfully filled 169 block(s)'))
+    commands('setblock 102 100 100 minecraft:chest' + stock,
       'give GpGuestTest iron_helmet 1', 'adjustbonusclaimblocks GpLandOwner 500',
       'summon ' + (old ? 'ArmorStand' : 'minecraft:armor_stand') + ' 100.5 100 102.5 {NoGravity:1b}')
     await until('armor stand visible', () => guest.stand !== undefined)

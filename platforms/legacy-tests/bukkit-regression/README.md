@@ -20,6 +20,10 @@ Each invocation starts a fresh offline server on a dynamically selected `127.0.0
 
 In the standard run the guest shift-clicks three diamonds from a chest after restart and tries to take five more from the same open window after revocation. The owner opens the chest independently to verify the five remain. After abandonment the guest reopens it to verify exactly three in their own inventory. Spigot 1.8.8, Paper, Purpur and Folia 1.21.11 passed this check. The separate Folia region and concurrency scenarios keep their own fixtures.
 
+The initial teleport loads the home chunk. Previously the test tried to fill a floor spanning four chunks. Paper could report an unloaded position and later disconnect the player for floating. The runner now fills a 13 × 13 floor entirely inside the destination chunk and requires the server to confirm all 169 blocks before placing the chest. Flight settings remain unchanged.
+
+On 2026-12-26 the [1.7.10 combat, siege and lightning fixes](../../bukkit-1.7.10/README.md) passed the modern regression suite with Bukkit SHA-256 `1ba6e8f48843d45f462409fc67b31306dd00b076d67373bf368e693df0d04617`. Spigot 1.8.8, Paper 1.21.11 build 133, Purpur 1.21.11 build 2568 and Folia 1.21.11 build 14 all passed the standard two-client run and restart. Folia also passed both region tests. These runs checked the existing modern scenarios. The actual lightning and siege probes ran on 1.7.10.
+
 A failed assertion or timeout gives a nonzero exit code. The printed temporary directory contains the disposable world, `initial.log`, `restart.log` and `clients.log` for diagnosis. Remove that directory after reviewing the logs. These checks cover specific Bukkit regressions. They do not establish complete protection coverage or verify rendering in a graphical client.
 
 ## Folia region changes
