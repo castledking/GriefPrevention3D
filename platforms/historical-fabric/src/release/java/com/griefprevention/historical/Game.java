@@ -5,7 +5,14 @@ import com.griefprevention.protection.BlockPoint;
 import net.minecraft.block.Block;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.DropperBlock;
+import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.block.entity.BrewingStandBlockEntity;
 import net.minecraft.block.entity.HopperBlockEntity;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.ItemEntity;
+import net.minecraft.entity.vehicle.HopperMinecartEntity;
+import net.minecraft.entity.vehicle.InventoryMinecartEntity;
+import net.minecraft.inventory.Inventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.network.packet.s2c.play.BlockUpdateS2CPacket;
@@ -14,6 +21,8 @@ import net.minecraft.server.entity.living.player.ServerPlayerEntity;
 import net.minecraft.text.LiteralText;
 import net.minecraft.world.World;
 
+import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 
 public final class Game
@@ -24,7 +33,35 @@ public final class Game
     static boolean authenticated(MinecraftServer server) { return server.isOnlineMode(); }
 
     static final int MAX_Y = 255;
-    static final Class<?>[] TARGETS = {BlockUpdateS2CPacket.class, HopperBlockEntity.class, DropperBlock.class};
+    static final Class<?>[] TARGETS = {BlockUpdateS2CPacket.class, HopperBlockEntity.class, DropperBlock.class,
+            BrewingStandBlockEntity.class, HopperMinecartEntity.class, InventoryMinecartEntity.class};
+
+    public static boolean inventory(Inventory target)
+    {
+        if (target instanceof BlockEntity) return MachineAccess.inventory((BlockEntity) target);
+        return !(target instanceof Entity) || accessible((Entity) target);
+    }
+
+    public static boolean accessible(Entity entity)
+    {
+        return MachineAccess.allowed(entity.world, (int) Math.floor(entity.x), (int) Math.floor(entity.y),
+                (int) Math.floor(entity.z));
+    }
+
+    // Both pickup paths use only the first candidate. Skip inaccessible drops without
+    // modifying the world's result list or delaying a legal pickup behind a blocked one.
+    public static List<?> eligibleDrop(List<?> items, World world, double x, double y, double z)
+    {
+        for (int i = 0; i < items.size(); ++i)
+        {
+            ItemEntity item = (ItemEntity) items.get(i);
+            if (HistoricalServer.sameClaim(world, x, y, z, item))
+                return i == 0 ? items : Collections.singletonList(item);
+        }
+        return Collections.emptyList();
+    }
+
+    static World world(BlockEntity tile) { return tile.getWorld(); }
 
     static String name(ServerPlayerEntity player) { return player.getName(); }
 

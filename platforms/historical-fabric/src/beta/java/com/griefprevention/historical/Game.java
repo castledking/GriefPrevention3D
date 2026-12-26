@@ -2,6 +2,7 @@ package com.griefprevention.historical;
 
 import com.griefprevention.protection.BlockPoint;
 import net.minecraft.block.Block;
+import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.packet.BlockUpdatePacket;
@@ -20,6 +21,8 @@ public final class Game
 
     static final int MAX_Y = 127;
     static final Class<?>[] TARGETS = {BlockUpdatePacket.class};
+
+    static World world(BlockEntity tile) { return tile.world; }
 
     static String name(ServerPlayerEntity player) { return player.name; }
     static UUID profile(ServerPlayerEntity player) { return null; }

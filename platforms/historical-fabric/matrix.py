@@ -89,6 +89,7 @@ def release_clients(port, restart):
             owner.click(8, 104, 109, item=280)
             owner.wait(lambda: sum(p[0] == 41 for _, p in owner.blocks[before:]) == 4, "stick visualization")
             fixture(guest, "environment")
+            fixture(guest, "machine")
             fixture(guest, "denied")
             chest(False)
             command(owner, "trust GuestTester container", "Updated claim #")

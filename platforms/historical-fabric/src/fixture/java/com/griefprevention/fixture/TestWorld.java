@@ -51,6 +51,10 @@ public final class TestWorld
                 shootBoat(world, null, 23, true);
                 environment(world, 12, true);
                 environment(world, 24, false);
+                TestMachine.install(player);
+                return;
+            case "machine":
+                TestMachine.verify(world);
                 break;
             case "denied":
             case "allowed":

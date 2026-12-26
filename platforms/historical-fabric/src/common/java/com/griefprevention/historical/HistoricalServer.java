@@ -6,6 +6,9 @@ import net.minecraft.block.DispenserBlock;
 import net.minecraft.block.FireBlock;
 import net.minecraft.block.FlowingLiquidBlock;
 import net.minecraft.block.PistonBaseBlock;
+import net.minecraft.block.entity.ChestBlockEntity;
+import net.minecraft.block.entity.DispenserBlockEntity;
+import net.minecraft.block.entity.FurnaceBlockEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.living.player.PlayerEntity;
 import net.minecraft.entity.projectile.ArrowEntity;
@@ -20,6 +23,7 @@ import net.minecraft.server.entity.living.player.ServerPlayerEntity;
 import net.minecraft.server.network.handler.ServerPlayNetworkHandler;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+import net.minecraft.world.chunk.WorldChunk;
 import net.minecraft.world.explosion.Explosion;
 
 import java.io.IOException;
@@ -52,7 +56,8 @@ public final class HistoricalServer
         Class<?>[] targets = {PlayerManager.class, ServerPlayerInteractionManager.class,
                 ServerPlayerEntity.class, ServerPlayNetworkHandler.class, PistonBaseBlock.class,
                 FireBlock.class, FlowingLiquidBlock.class, Explosion.class, BucketItem.class, DispenserBlock.class,
-                ArrowEntity.class};
+                ArrowEntity.class, World.class, WorldChunk.class, ChestBlockEntity.class,
+                DispenserBlockEntity.class, FurnaceBlockEntity.class};
         Path folder = Paths.get("config", "GriefPrevention3D");
         authenticated = Game.authenticated(server);
         LegacyClaims.checkIdentityMode(folder, authenticated);
@@ -211,7 +216,7 @@ public final class HistoricalServer
     }
 
     // A double chest can be opened or drained from either half. Don't cross claim boundaries.
-    private static boolean safeChest(World level, int x, int y, int z)
+    static boolean safeChest(World level, int x, int y, int z)
     {
         return claims.safeChest(world(level), x, y, z, (tx, ty, tz) -> Game.chest(level, tx, ty, tz));
     }
@@ -221,6 +226,11 @@ public final class HistoricalServer
         if (face < 0 || face >= DX.length) return false;
         int tx = x + DX[face], ty = y + DY[face], tz = z + DZ[face];
         return claims.canCross(world(level), x, y, z, tx, ty, tz) && safeChest(level, tx, ty, tz);
+    }
+
+    static boolean sameClaim(World level, int x, int y, int z, int tx, int ty, int tz)
+    {
+        return claims.canCross(world(level), x, y, z, tx, ty, tz);
     }
 
     public static boolean sameClaim(World level, double x, double y, double z, Entity entity)

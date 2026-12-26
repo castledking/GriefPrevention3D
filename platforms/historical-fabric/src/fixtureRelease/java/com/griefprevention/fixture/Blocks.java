@@ -24,6 +24,19 @@ import java.util.Random;
 
 final class Blocks
 {
+    static void insert(ChestBlockEntity chest, boolean allowed)
+    {
+        ItemStack stack = new ItemStack(byId(57));
+        ItemStack leftover = HopperBlockEntity.pushItem(chest, stack, -1);
+        if (allowed)
+        {
+            if (leftover != null || chest.removeItemQuietly(0) != stack)
+                throw new AssertionError("Allowed machine insertion");
+        }
+        else if (leftover != stack || stack.size != 1 || chest.removeItemQuietly(0) != null)
+            throw new AssertionError("Blocked machine insertion lost an item");
+    }
+
     static void hopper(World world)
     {
         // A hopper just below the 3D floor must not extract from the claimed chest.
@@ -52,6 +65,41 @@ final class Blocks
         }
         edge(world, 10, true);
         edge(world, 14, false);
+        for (boolean protectedFirst : new boolean[]{true, false})
+        {
+            mixedPickup(world, protectedFirst, true);
+            mixedPickup(world, protectedFirst, false);
+        }
+    }
+
+    private static void mixedPickup(World world, boolean protectedFirst, boolean cart)
+    {
+        double y = cart ? 106.35 : 105.35;
+        double z = cart ? 109.75 : 110.5;
+        ItemEntity gold = new ItemEntity(world, 10.95, y, z, new ItemStack(byId(41)));
+        ItemStack allowed = new ItemStack(byId(57));
+        ItemEntity diamond = new ItemEntity(world, 11.25, y, z, allowed);
+        if (!world.addEntity(protectedFirst ? gold : diamond) || !world.addEntity(protectedFirst ? diamond : gold))
+            throw new AssertionError("Mixed drop spawn");
+        ItemStack collected;
+        if (cart)
+        {
+            HopperMinecartEntity collector = new HopperMinecartEntity(world, 11.15, 106.25, z);
+            collector.transferItems();
+            collected = collector.getItem(0);
+        }
+        else
+        {
+            put(world, 11, 104, 110, 154, 0);
+            HopperBlockEntity hopper = (HopperBlockEntity) world.getBlockEntity(11, 104, 110);
+            HopperBlockEntity.pullItem(hopper);
+            collected = hopper.getItem(0);
+            hopper.setItem(0, null);
+            put(world, 11, 104, 110, 0, 0);
+        }
+        if (gold.removed || !diamond.removed || collected == null || collected.getItem() != allowed.getItem())
+            throw new AssertionError("Mixed pickup, cart=" + cart + ", protected first=" + protectedFirst);
+        gold.remove();
     }
 
     private static void edge(World world, int x, boolean blocked)

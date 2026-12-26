@@ -182,6 +182,7 @@ public final class BetaClient implements Closeable
                 owner.command("claim 4", "Created claim #");
                 owner.command("resize 3", "Updated claim #");
                 guest.fixture("environment");
+                guest.fixture("machine");
                 guest.fixture("denied");
                 guest.chest(false);
                 owner.command("trust GuestTester container", "Updated claim #");

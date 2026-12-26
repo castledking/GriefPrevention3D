@@ -1,6 +1,7 @@
 package com.griefprevention.fixture;
 
 import net.minecraft.block.Block;
+import net.minecraft.block.entity.ChestBlockEntity;
 import net.minecraft.entity.projectile.ArrowEntity;
 import net.minecraft.entity.vehicle.BoatEntity;
 import net.minecraft.item.Item;
@@ -13,6 +14,8 @@ import net.minecraft.world.World;
 
 final class Blocks
 {
+    static void insert(ChestBlockEntity chest, boolean allowed) { /* No hopper API in Beta. */ }
+
     static void hopper(World world) { /* No hoppers in Beta. */ }
 
     static ServerPlayerEntity syntheticOwner(World world)
