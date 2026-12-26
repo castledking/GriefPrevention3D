@@ -68,7 +68,14 @@ tasks.register<JavaExec>("smokePoseidon") {
     val output = layout.buildDirectory.dir("smoke")
     val server = providers.gradleProperty("poseidonServerJar")
     val java = providers.gradleProperty("poseidonJava")
+    val reject = providers.gradleProperty("poseidonRejectProtocol")
     doFirst {
+        if (reject.isPresent) {
+            require(server.isPresent && reject.get() in listOf("14", "17")) {
+                "Negative controls need an explicit poseidonServerJar and protocol 14 or 17"
+            }
+            systemProperty("gp3d.test.rejectProtocol", reject.get())
+        }
         args(output.get().asFile, tasks.jar.get().archiveFile.get().asFile, fixture.get().archiveFile.get().asFile,
             server.getOrElse(""), java.getOrElse(""))
     }

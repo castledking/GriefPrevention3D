@@ -39,6 +39,7 @@ import java.util.jar.JarFile;
 /** Real protocol 14 packets. The test client borrows only the pinned server's packet codecs. */
 public final class BetaSmoke implements Closeable
 {
+    private static final int REJECT_PROTOCOL = Integer.getInteger("gp3d.test.rejectProtocol", 0);
     private final Socket socket;
     private final DataInputStream input;
     private final DataOutputStream output;
@@ -55,7 +56,8 @@ public final class BetaSmoke implements Closeable
         System.out.println("Test server logs: " + run);
         Path plugins = Files.createDirectories(run.resolve("plugins"));
         Files.copy(Paths.get(args[1]), plugins.resolve("GP3D.jar"));
-        Files.copy(Paths.get(args[2]), plugins.resolve("fixture.jar"));
+        // Incompatible Bukkit releases cannot load the fixture's event classes.
+        if (REJECT_PROTOCOL == 0) Files.copy(Paths.get(args[2]), plugins.resolve("fixture.jar"));
         Path server = args[3].isEmpty() ? Paths.get(Packet.class.getProtectionDomain().getCodeSource().getLocation().toURI())
                 : Paths.get(args[3]).toAbsolutePath();
         String java = args[4].isEmpty() ? System.getProperty("java.home") + "/bin/java" : args[4];
@@ -124,18 +126,21 @@ public final class BetaSmoke implements Closeable
                     if (!process.isAlive() || System.nanoTime() > deadline) throw new AssertionError("Startup failed: " + log);
                     Thread.sleep(100);
                 }
-                if (pass == 2)
+                if (REJECT_PROTOCOL != 0)
+                {
+                    String reason = REJECT_PROTOCOL == 14 ? "org/bukkit/event/block/BlockPistonEvent"
+                            : "Expected Beta 1.7.3 cursor and inventory close methods";
+                    String output = read(log);
+                    if (!output.contains(reason) || !output.contains("[GP3D] Claim protection unavailable")
+                            || output.contains("[GP3D] Beta protection active"))
+                        throw new AssertionError("Expected incompatible server refusal: " + log);
+                    expectRefusal(port);
+                }
+                else if (pass == 2)
                 {
                     if (!read(log).contains("authenticated-uuid requires online-mode"))
                         throw new AssertionError("Expected identity refusal: " + log);
-                    try (BetaSmoke ignored = new BetaSmoke(port, "LandOwner"))
-                    {
-                        throw new AssertionError("Offline login admitted with authenticated-uuid");
-                    }
-                    catch (IOException expected)
-                    {
-                        if (!"Claim protection unavailable".equals(expected.getMessage())) throw expected;
-                    }
+                    expectRefusal(port);
                     if (!"name".equals(read(identity.resolveSibling("data/identity.mode")).trim()))
                         throw new AssertionError("Mode changed on rejected startup");
                     System.out.println("PASS incompatible identity mode rejects login and preserves marker");
@@ -170,6 +175,13 @@ public final class BetaSmoke implements Closeable
                 }
             }
             String output = read(log);
+            if (REJECT_PROTOCOL != 0)
+            {
+                if (process.exitValue() != 0 || !output.contains("Saving chunks") || output.contains("Exception in thread"))
+                    throw new AssertionError("Incompatible server failed to shut down: " + log);
+                System.out.println("PASS incompatible host refused protocol " + REJECT_PROTOCOL + " login");
+                return;
+            }
             int threadFailure = output.indexOf("Exception in thread");
             if (threadFailure >= 0)
             {
@@ -381,6 +393,18 @@ public final class BetaSmoke implements Closeable
         if (!result.message.equals(prefix + expected)) throw new AssertionError(result.message);
     }
 
+    private static void expectRefusal(int port) throws IOException
+    {
+        try (BetaSmoke ignored = new BetaSmoke(port, "LandOwner"))
+        {
+            throw new AssertionError("Login admitted while protection was unavailable");
+        }
+        catch (IOException expected)
+        {
+            if (!"Claim protection unavailable".equals(expected.getMessage())) throw expected;
+        }
+    }
+
     private BetaSmoke(int port, String name) throws IOException
     {
         socket = new Socket("127.0.0.1", port);
@@ -391,7 +415,14 @@ public final class BetaSmoke implements Closeable
         {
             send(new Packet2Handshake(name));
             waitFor(p -> p instanceof Packet2Handshake, "handshake");
-            send(new Packet1Login(name, 14, 0, (byte) 0));
+            if (REJECT_PROTOCOL == 17)
+            {
+                // Protocol 17 needs 16 zero bytes after the name. Protocol 14 already writes nine.
+                Packet.a(new Packet1Login(name, 17, 0, (byte) 0), output);
+                output.write(new byte[7]);
+                output.flush();
+            }
+            else send(new Packet1Login(name, 14, 0, (byte) 0));
             waitFor(p -> p instanceof Packet13PlayerLookMove, "login");
         }
         catch (IOException | AssertionError failed)

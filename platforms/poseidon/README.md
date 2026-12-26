@@ -49,13 +49,13 @@ Beta Bukkit has no portable hook for cancelling inventory clicks. After successf
 
 A storage minecart can cross a claim edge while its inventory is open. When Bukkit reports a move into a new claimed block, the adapter checks each player viewing that cart against its current position. It closes unauthorized windows without stopping the cart. Cart access follows its location, so moving a cart into wilderness makes it accessible there.
 
-An item already on the cursor is in the player's possession. The adapter tries to put it in the player's inventory, then uses the normal Beta close behavior for any overflow. Excess items drop into the world, where another player can pick them up after the pickup delay. The adapter relies on the mapped Beta server classes shared by the four tested hosts. It checks the two internal double-chest fields at startup and refuses logins on incompatible layouts.
+An item already on the cursor is in the player's possession. The adapter tries to put it in the player's inventory, then uses the normal Beta close behavior for any overflow. Excess items drop into the world, where another player can pick them up after the pickup delay. The adapter relies on the mapped Beta server classes shared by the five tested builds. It checks the two internal double-chest fields at startup and refuses logins on incompatible layouts.
 
 ### Dispensers and eggs
 
 Dispensers may fire only when the block directly in front belongs to the same claim or both blocks are in wilderness. Beta ignores the dispense event's velocity for arrows, so the adapter uses the block facing. An arrow fired from farther back can still reach a protected player. The damage listener checks the victim's PvP setting when a projectile has no shooter.
 
-Eggs may hatch inside a claim only for a player with build permission at the hatch location. Dispenser eggs bypass the player egg event. The adapter also checks the creature spawn event, allowing only a live player-thrown egg at the same position in the same world during that tick. The four tested hosts spawn the chick synchronously. Plugins that defer the spawn or change its location may lose that attribution.
+Eggs may hatch inside a claim only for a player with build permission at the hatch location. Dispenser eggs bypass the player egg event. The adapter also checks the creature spawn event, allowing only a live player-thrown egg at the same position in the same world during that tick. The five tested builds spawn the chick synchronously. Plugins that defer the spawn or change its location may lose that attribution.
 
 ## Reproduce the compatibility tests
 
@@ -73,10 +73,31 @@ The default uses the pinned Poseidon server from its [Maven repository](https://
 | [Project Poseidon V2 2.0.0-rc-5](https://github.com/legacyminecraft/Project-Poseidon-V2/releases/tag/2.0.0-rc-5) | 25 | Same plugin, loopback suite |
 | [UberBukkit 2.0.2-241217-1442-3a5552b](https://github.com/Moresteck/uberbukkit/releases/tag/2.0.2-241217-1442-3a5552b) | 8 | Same plugin, loopback suite |
 | [CraftBukkit 26bd45c2](https://hub.spigotmc.org/stash/projects/SPIGOT/repos/craftbukkit/commits/26bd45c2336259d1499b7038ecdeafe34992029b) with [Bukkit 79ac053e](https://github.com/Bukkit/Bukkit/commit/79ac053ef657886be7c0e1520310f91546aad198) | 8 | Original 2011-08-15 source compiled locally, loopback suite |
+| CraftBukkit b1092 (`git-Bukkit-0.0.0-1000-g41d06f4-b1092jnks`) | 8 | Archived binary, two protocol 14 clients, restart and offline UUID refusal |
 
 The adapter sources also compiled independently against each listed server JAR with JDK 25 and `javac --release 8`. The distributed classes target Java 8 (class file version 52). The default Gradle build uses only the pinned Poseidon V1 API.
 
 The original server was assembled from both revisions' unchanged Java sources with the Beta 1.7.3 mapped Minecraft server dependency, Guava r03, Ebean 2.7.3, jopt-simple 3.2, JLine 0.9.94, JSON.simple 1.1 and SnakeYAML 1.7. Earlier Bukkit builds that lack the required event or permissions API remain unverified.
+
+The b1092 server SHA-256 was `d704c4325011ca06489cc41d66755d1ae0a0258952274d28e9663f0b70439389`. Both the initial moving-cart build and the subsequent startup guard passed all three launches. In the rail test the guest retained three diamonds, the cart retained twelve and the cursor was empty. Container trust permitted a later transfer of five.
+
+### Incompatible CraftBukkit controls
+
+Of 15 archived server builds spanning Beta 1.2_01 through 1.8.1, only 1.7.3 b1092 compiled the unchanged adapter without missing API or server methods. Builds through Beta 1.6.6 received static checks only. The following five additional builds were used as negative controls.
+
+| Beta releases | Builds | Expected refusal |
+| --- | --- | --- |
+| 1.7, 1.7_01, 1.7.2 | b945, b950, b958 | Missing piston events. These builds also lack the permission method used by the adapter. |
+| 1.8, 1.8.1 | b1102, b1337 | The cursor getter moved. The former close method now sends a cursor update. Before the guard both servers incorrectly reported active protection. |
+
+The opt-in negative check omits the fixture, verifies the specific initialization error and requires a real disconnect packet with `Claim protection unavailable`. It fails on a successful login, a timeout or a protocol mismatch. Use protocol 14 for the first row and 17 for the second.
+
+```sh
+./gradlew -PlegacyPlatforms=true -Pjitpack=true :poseidon:smokePoseidon \
+  -PposeidonServerJar=/path/to/craftbukkit-b1102.jar -PposeidonRejectProtocol=17
+```
+
+### Positive test details
 
 The harness requests disconnects through the server console, waits for both clients to receive the expected disconnect packet and drains queued data before sending `stop`. This avoids a race in the original CraftBukkit writer when a client quits during a chunk transfer. CraftBukkit still logs `Connection reset` at info level for the kicks. Each launch checks for zero online players at plugin disable, a chunk save and exit code zero. A socket exception fails the run.
 

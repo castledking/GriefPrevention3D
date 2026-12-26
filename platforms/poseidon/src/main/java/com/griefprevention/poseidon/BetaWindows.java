@@ -9,6 +9,7 @@ import net.minecraft.server.Entity;
 import net.minecraft.server.EntityPlayer;
 import net.minecraft.server.IInventory;
 import net.minecraft.server.InventoryLargeChest;
+import net.minecraft.server.InventoryPlayer;
 import net.minecraft.server.ItemStack;
 import net.minecraft.server.TileEntity;
 import org.bukkit.Location;
@@ -18,6 +19,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.entity.StorageMinecart;
 import org.bukkit.event.vehicle.VehicleMoveEvent;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
 import java.util.Map;
 import java.util.UUID;
@@ -33,6 +36,18 @@ final class BetaWindows
 
     BetaWindows(LegacyClaims claims)
     {
+        // Beta 1.8 still has y(), but it sends a cursor update instead of closing
+        // the window. Its j() returns void. Check the exact pair before login.
+        try
+        {
+            MethodHandles.Lookup lookup = MethodHandles.publicLookup();
+            lookup.findVirtual(InventoryPlayer.class, "j", MethodType.methodType(ItemStack.class));
+            lookup.findVirtual(EntityPlayer.class, "y", MethodType.methodType(void.class));
+        }
+        catch (ReflectiveOperationException error)
+        {
+            throw new IllegalStateException("Expected Beta 1.7.3 cursor and inventory close methods", error);
+        }
         this.claims = claims;
     }
 
