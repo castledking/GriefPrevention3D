@@ -1,4 +1,4 @@
-"""Keep both 26.4 login experiments isolated from public loader builds."""
+"""Keep the 26.4 login experiments isolated from public loader builds."""
 import hashlib
 import json
 from pathlib import Path
@@ -10,6 +10,8 @@ MANIFEST = "META-INF/MANIFEST.MF"
 METADATA = "META-INF/neoforge.mods.toml"
 LOGIN = "gp3d-neocompat.mixins.json"
 FILTER = "com/griefprevention/neocompat/mixin/FilterRegistrationMixin.class"
+GATE = "com/griefprevention/neocompat/FilterVersionGate.class"
+VERSIONS = "gp3d-neocompat-versions.txt"
 ENTRY = "com/griefprevention/neocompat/NeoCompatibility.class"
 PROTECTION = "griefprevention3d-neoforge.mixins.json"
 REQUIRED = {
@@ -48,7 +50,7 @@ def verify(path, files, mod_id, configs, dependencies):
                     "Login filter must run on dedicated servers")
         for key in ("mixins", "server"):
             for cls in mixin.get(key, []):
-                target = mixin["package"].replace(".", "/") + "/" + cls + ".class"
+                target = mixin["package"].replace(".", "/") + "/" + cls.replace(".", "/") + ".class"
                 require(target in files, f"Missing {target}")
     for name, data in files.items():
         if name.endswith(".class"):
@@ -57,13 +59,40 @@ def verify(path, files, mod_id, configs, dependencies):
     return dict(name=path.name, version=mod["version"], bytes=size, sha256=hashlib.sha256(path.read_bytes()).hexdigest())
 
 
-def main(adapter_path, companion_path, standalone_path):
+def verify_ranged(split_path, ranged_path, companion):
+    split, candidate = map(contents, (split_path, ranged_path))
+    additions = {LOGIN, FILTER, GATE, VERSIONS}
+    require(additions.isdisjoint(split), "Login experiment leaked into the normal NeoForge JAR")
+    require(candidate.keys() == split.keys() | additions, "Unexpected ranged JAR contents")
+    for name in split.keys() - {METADATA}:
+        require(candidate[name] == split[name], f"Modified split file {name}")
+    require(candidate[METADATA].startswith(split[METADATA]), "Changed split loader declaration")
+    require(candidate[FILTER] == companion[FILTER], "Ranged filter differs from companion")
+    config = json.loads(candidate[LOGIN])
+    require(config["plugin"] == GATE.removesuffix(".class").replace("/", ".") and config["compatibilityLevel"] == "JAVA_17"
+            and not config.get("mixins") and not config.get("client"), "Invalid ranged server filter gate")
+    require(int.from_bytes(candidate[GATE][6:8], "big") <= 61, "Filter gate must load on Java 17")
+    versions = candidate[VERSIONS].decode().splitlines()
+    require(",".join(f"[{v}]" for v in versions) == REQUIRED["neoforge"][1], "Incorrect ranged allowlist")
+    base = tomllib.loads(split[METADATA].decode())
+    configs = [m["config"] for m in base["mixins"]]
+    deps = {d["modId"]: (d["type"], d["versionRange"], d["side"])
+            for d in base["dependencies"]["griefprevention3d"]}
+    deps["gp3d_neocompat"] = ("incompatible", "[0,)", "SERVER")
+    result = verify(ranged_path, candidate, "griefprevention3d", configs + [LOGIN], deps)
+    return dict(result, enabled_versions=versions)
+
+
+def main(adapter_path, companion_path, standalone_path, split_path, ranged_path):
+    output = Path("build/reports/login.json")
+    output.unlink(missing_ok=True)
     adapter, companion, standalone = map(contents, (adapter_path, companion_path, standalone_path))
     require(companion.keys() == {MANIFEST, METADATA, ENTRY, FILTER, LOGIN}, "Companion must contain only the login fix")
     diagnostic = verify(companion_path, companion, "gp3d_neocompat", [LOGIN], REQUIRED)
     deps = dict(REQUIRED, gp3d_neocompat=("incompatible", "[0,)", "SERVER"))
     combined = verify(standalone_path, standalone, "griefprevention3d", [PROTECTION, LOGIN], deps)
-    require(diagnostic["version"] == combined["version"], "Version mismatch")
+    ranged = verify_ranged(split_path, ranged_path, companion)
+    require(diagnostic["version"] == combined["version"] == ranged["version"], "Version mismatch")
     index = standalone["META-INF/griefprevention3d/neoforge-adapters.properties"].splitlines()
     require(b"adapters=mc26_1" in index, "Expected only the 26.x adapter")
     require({MANIFEST, "messages.yml", "alias.yml", "dev/faststats/internal/LoggerFactory.class"} <= standalone.keys(),
@@ -76,8 +105,8 @@ def main(adapter_path, companion_path, standalone_path):
         require(name.startswith("dev/faststats/") or (name.startswith("messages") and name.endswith(".yml")),
                 f"Unexpected standalone file {name}")
     require(ENTRY not in standalone and "fabric.mod.json" not in standalone, "Mixed loaders or duplicate entrypoint")
-    report = dict(publish=False, held_versions=["26.4", "26.4.1"], companion=diagnostic, standalone=combined)
-    output = Path("build/reports/login.json")
+    report = dict(publish=False, held_versions=["26.4", "26.4.1"], companion=diagnostic,
+                  standalone=combined, ranged=ranged)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, indent=2) + "\n")
 

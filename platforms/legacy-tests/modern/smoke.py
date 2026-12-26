@@ -1,5 +1,8 @@
 """Exercise real claims on the installed Fabric, Quilt or NeoForge dedicated server."""
 import argparse
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import ExitStack
 import hashlib
 import os
 from pathlib import Path
@@ -12,6 +15,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+from zipfile import ZipFile
 
 from client26 import VERSIONS, connect, protection
 
@@ -27,6 +31,30 @@ SERVER_ERRORS = (
 )
 
 
+def concurrent_logins(wire, port, total, pairs, console, wait_for):
+    """Overlap the configuration-to-play transitions of several local clients."""
+    names = [f"LegacyQA{i:02}" for i in range(2 * pairs)]
+    with ThreadPoolExecutor(max_workers=len(names)) as pool:
+        for start in range(0, total, pairs):
+            with ExitStack() as sessions:
+                # Each worker owns a separate stack. Wait for all workers before
+                # cleanup, even if one login failed while others were connecting.
+                ready = threading.Barrier(len(names))
+
+                def join(name, stack):
+                    ready.wait(timeout=15)
+                    stack.enter_context(connect(wire, port, name))
+
+                futures = [pool.submit(join, name, sessions.enter_context(ExitStack())) for name in names]
+                wait(futures)
+                for job in futures:
+                    job.result()
+                console("list", f"There are {len(names)} of a max of")
+            wait_for("disconnect", *(name + " left the game" for name in names))
+            console("list", "There are 0 of a max of")
+            print(f"Verified concurrent clients {len(names)}, pairs {start + pairs}/{total}", flush=True)
+
+
 def run(args, directory, port, phase, launch):
     process = subprocess.Popen([args.java, "-XX:ActiveProcessorCount=3", "-Xmx1536m",
                                 "-Dgriefprevention3d.verifyMixins=true", *launch, "nogui"],
@@ -34,7 +62,8 @@ def run(args, directory, port, phase, launch):
                                stderr=subprocess.STDOUT, text=True)
     output = queue.Queue()
     errors = []
-    observed_filters = set()
+    observed_filters = Counter()
+    decisions = []
 
     def read():
         for line in process.stdout:
@@ -42,8 +71,10 @@ def run(args, directory, port, phase, launch):
             # Netty's optional BSD native transport is probed by the NeoForge log appender on Linux.
             if "io.netty.channel.kqueue" not in line and any(word in line for word in SERVER_ERRORS):
                 errors.append(line)
-            if (args.neo_compat or args.neo_standalone) and "GP3D NeoForge filter registration completed on " in line:
-                observed_filters.add(line.split("registration completed on ", 1)[1].strip())
+            if "GP3D NeoForge filter registration completed on " in line:
+                observed_filters[line.split("registration completed on ", 1)[1].strip()] += 1
+            if "GP3D NeoForge filter enabled=" in line:
+                decisions.append(line.split("filter enabled=", 1)[1].strip())
             output.put(line)
         output.put(None)
 
@@ -102,13 +133,16 @@ def run(args, directory, port, phase, launch):
             # No retries. An empty control and the candidate must use identical clients.
             wire = VERSIONS[args.minecraft]
             console("list", "There are 0 of a max of")
-            for attempt in range(1, (args.login_pairs or 10) + 1):
-                with connect(wire, port), connect(wire, port, "LegacyGuest"):
-                    console("list", "There are 2 of a max of")
-                # A closed socket can precede removal from the server's player list.
-                wait_for("disconnect", "LegacyQA left the game", "LegacyGuest left the game")
-                console("list", "There are 0 of a max of")
-                print(f"Verified paired login {attempt}", flush=True)
+            if args.concurrent_pairs:
+                concurrent_logins(wire, port, args.login_pairs or 10, args.concurrent_pairs, console, wait_for)
+            else:
+                for attempt in range(1, (args.login_pairs or 10) + 1):
+                    with connect(wire, port), connect(wire, port, "LegacyGuest"):
+                        console("list", "There are 2 of a max of")
+                    # A closed socket can precede removal from the server's player list.
+                    wait_for("disconnect", "LegacyQA left the game", "LegacyGuest left the game")
+                    console("list", "There are 0 of a max of")
+                    print(f"Verified paired login {attempt}", flush=True)
         elif args.protection:
             protection(VERSIONS[args.minecraft], port, phase, console, not args.allow_cross_claim_hoppers)
         elif args.menu:
@@ -137,8 +171,21 @@ def run(args, directory, port, phase, launch):
         thread.join(5)
     if process.returncode or errors:
         raise RuntimeError(f"Server failed ({process.returncode}): {errors}")
-    if (args.neo_compat or args.neo_standalone) and observed_filters != {"event loop", "server thread"}:
-        raise RuntimeError(f"Missing NeoForge filter registration evidence: {observed_filters}")
+    active = args.neo_compat or args.neo_standalone
+    if args.neo_ranged:
+        loader = Path(launch[0]).parent.name
+        with ZipFile(args.jar) as jar:
+            allowed = jar.read("gp3d-neocompat-versions.txt").decode().splitlines()
+        active = loader in allowed
+        expected = []
+        if args.minecraft in ("26.4", "26.4.1"):
+            expected = [f"{str(active).lower()} for {args.minecraft} / {loader}"]
+        if decisions != expected or (not active and observed_filters):
+            raise RuntimeError(f"Unexpected filter decision on {loader}: {decisions}, {observed_filters}")
+    if active and not args.boot_only:
+        minimum = 2 * args.login_pairs if args.login_pairs else 1
+        if min(observed_filters["event loop"], observed_filters["server thread"]) < minimum:
+            raise RuntimeError(f"Missing NeoForge filter registration evidence: {observed_filters}")
 
 
 def player_session(args, port, phase):
@@ -164,12 +211,16 @@ def main():
     parser.add_argument("--server-dir", type=Path)
     parser.add_argument("--nio", action="store_true", help="Set use-native-transport=false on this disposable server")
     parser.add_argument("--no-compression", action="store_true", help="Disable the server's default packet compression")
+    parser.add_argument("--concurrent-pairs", type=int, choices=range(1, 6),
+                        help="Start this many pairs simultaneously in each repeated-login round")
     parser.add_argument("--allow-cross-claim-hoppers", action="store_true",
                         help="Run the protection suite with HoppersRequireBuildTrust explicitly disabled")
     compat = parser.add_mutually_exclusive_group()
     compat.add_argument("--neo-compat", type=Path, help="Install the experimental 26.4 NeoForge login companion")
     compat.add_argument("--neo-standalone", action="store_true",
                         help="Verify the login mixin in a single experimental 26.4 NeoForge server JAR")
+    compat.add_argument("--neo-ranged", action="store_true",
+                        help="Check the ranged JAR's filter decision against the installed NeoForge version")
     parser.add_argument("--quilt-standalone", action="store_true",
                         help="Use the dedicated Quilt 26.4 adapter without Fabric API")
     mode = parser.add_mutually_exclusive_group()
@@ -180,6 +231,9 @@ def main():
     mode.add_argument("--protection", action="store_true",
                       help="Check players, blocks, chests, pistons, water, TNT and (on 26.4+) entities")
     args = parser.parse_args()
+    if args.concurrent_pairs and (not (args.login_control or args.login_pairs)
+                                  or (args.login_pairs or 10) % args.concurrent_pairs):
+        parser.error("--concurrent-pairs must divide the login pair count (10 for --login-control)")
     if args.allow_cross_claim_hoppers and not args.protection:
         parser.error("--allow-cross-claim-hoppers requires --protection")
     if args.menu and (args.platform == "neoforge" or args.minecraft not in ("1.14", "1.14.4", "1.15.2", "1.16.5")):
@@ -189,6 +243,8 @@ def main():
             parser.error("NeoForge login compatibility requires a NeoForge 26.4 or 26.4.1 client test")
         if args.neo_standalone and not args.jar:
             parser.error("--neo-standalone requires the standalone GP3D JAR")
+    if args.neo_ranged and (args.platform != "neoforge" or not args.jar):
+        parser.error("--neo-ranged requires the experimental ranged NeoForge JAR")
     if args.login_control or args.login_pairs is not None:
         if args.platform != "neoforge" or args.minecraft not in VERSIONS:
             parser.error("Paired logins require NeoForge 26.2–26.4.1")
