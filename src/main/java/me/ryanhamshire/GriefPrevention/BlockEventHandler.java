@@ -1306,6 +1306,14 @@ public class BlockEventHandler implements Listener {
         //don't track in worlds where claims are not enabled
         if (!GriefPrevention.instance.claimsEnabledForWorld(igniteEvent.getBlock().getWorld())) return;
 
+        // Stationary lava can set fire directly, without a subsequent BlockSpreadEvent.
+        if (igniteEvent.getCause() == IgniteCause.LAVA) {
+            if (!canSpread(igniteEvent.getIgnitingBlock(), igniteEvent.getBlock(), true)) {
+                igniteEvent.setCancelled(true);
+            }
+            return;
+        }
+
         if (
             igniteEvent.getCause() == IgniteCause.LIGHTNING &&
             GriefPrevention.instance.dataStore.getClaimAt(igniteEvent.getIgnitingEntity().getLocation(), false, null) !=
@@ -1458,46 +1466,25 @@ public class BlockEventHandler implements Listener {
         // Note that soul fire does not spread.
         boolean isFire = newType == Material.FIRE;
 
-        // Obey global fire rules.
-        if (isFire && !GriefPrevention.instance.config_fireSpreads) {
-            extinguishFiniteFire(spreadEvent.getSource());
+        if (!isFire && !CompatUtil.isMaterial(newType, "SCULK_VEIN") && !CompatUtil.isMaterial(newType, "MOSS_BLOCK")) {
+            return;
+        }
+        if (!canSpread(spreadEvent.getSource(), spreadEvent.getBlock(), isFire)) {
+            if (isFire) extinguishFiniteFire(spreadEvent.getSource());
             spreadEvent.setCancelled(true);
-            return;
         }
+    }
 
-        Claim spreadTo = this.dataStore.getClaimAt(
-            spreadEvent.getBlock().getLocation(),
-            false,
-            true,
-            lastBlockSpreadClaim
-        );
+    private boolean canSpread(@Nullable Block source, @NotNull Block target, boolean fire) {
+        if (fire && !GriefPrevention.instance.config_fireSpreads) return false;
 
-        // Spreading in unclaimed area is allowed.
-        if (spreadTo == null) {
-            return;
-        }
-
-        // Cache claim to reduce the strain of repeated attempts.
+        Claim spreadTo = this.dataStore.getClaimAt(target.getLocation(), false, true, lastBlockSpreadClaim);
+        if (spreadTo == null) return true;
         lastBlockSpreadClaim = spreadTo;
 
-        Claim spreadFrom = this.dataStore.getClaimAt(spreadEvent.getSource().getLocation(), false, true, spreadTo);
-
-        // Disallow spreading from other users' claims.
-        if (spreadFrom == null || !Objects.equals(spreadTo.getOwnerID(), spreadFrom.getOwnerID())) {
-            if (isFire) {
-                extinguishFiniteFire(spreadEvent.getSource());
-                spreadEvent.setCancelled(true);
-            } else if (CompatUtil.isMaterial(newType, "SCULK_VEIN") || CompatUtil.isMaterial(newType, "MOSS_BLOCK")) {
-                spreadEvent.setCancelled(true);
-            }
-            return;
-        }
-
-        // If owners match, also obey claim fire spread rules.
-        if (isFire && !GriefPrevention.instance.config_claims_firespreads) {
-            extinguishFiniteFire(spreadEvent.getSource());
-            spreadEvent.setCancelled(true);
-        }
+        if (source == null || (fire && !GriefPrevention.instance.config_claims_firespreads)) return false;
+        Claim spreadFrom = this.dataStore.getClaimAt(source.getLocation(), false, true, spreadTo);
+        return spreadFrom != null && Objects.equals(spreadTo.getOwnerID(), spreadFrom.getOwnerID());
     }
 
     private void extinguishFiniteFire(@NotNull Block fire) {

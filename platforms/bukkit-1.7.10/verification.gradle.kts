@@ -6,6 +6,7 @@ val compileBukkit1710Probe = tasks.register<JavaCompile>("compileBukkit1710Probe
     source(probeRoot.resolve("probe/LegacyProtectionProbe.java"))
     source(probeRoot.resolve("probe/LegacyLightningProbe.java"))
     source(probeRoot.resolve("probe/LegacyIgnitionProbe.java"))
+    source(probeRoot.resolve("probe/LegacyLavaProbe.java"))
     classpath = files(pluginJar, bukkit1710)
     options.release.set(8)
     options.encoding = "UTF-8"

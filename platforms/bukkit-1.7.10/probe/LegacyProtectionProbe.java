@@ -201,6 +201,9 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
                 interactions(true);
                 mechanics();
                 break;
+            case "lava":
+                new LegacyLavaProbe(this, gp, world).run();
+                break;
             case "lightning":
                 new LegacyLightningProbe(this, gp, world).start();
                 return true;
@@ -327,10 +330,13 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
                 check(at(2, 4, 6) == null && at(3, 4, 6) != null, "storage rail spans claim");
                 guest.teleport(new Location(world, 2.5, 4, 7.5));
                 guest.getInventory().remove(Material.DIAMOND);
-                for (int x = 1; x <= 5; x++) {
+                // A second push after VehicleMoveEvent can roll the open cart past X=3.
+                // Keep the real crossing and brake at the first claimed block.
+                for (int x = 1; x <= 3; x++) {
                     world.getBlockAt(x, 3, 6).setType(Material.STONE);
-                    world.getBlockAt(x, 4, 6).setTypeIdAndData(66, (byte) 1, false);
+                    world.getBlockAt(x, 4, 6).setTypeIdAndData(x == 3 ? 27 : 66, (byte) 1, false);
                 }
+                world.getBlockAt(4, 4, 6).setType(Material.STONE);
                 Location start = new Location(world, 2.5, 4.1, 6.5);
                 storage = args[0].equals("hopper-window")
                         ? world.spawn(start, HopperMinecart.class) : world.spawn(start, StorageMinecart.class);

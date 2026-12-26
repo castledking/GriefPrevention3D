@@ -8,6 +8,9 @@ import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
+import org.bukkit.event.block.BlockIgniteEvent;
+import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
@@ -30,6 +33,9 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.notNull;
 import org.mockito.MockedStatic;
 import static org.mockito.Mockito.doAnswer;
@@ -78,6 +84,87 @@ public class BlockEventHandlerTest
     void setPlugin()
     {
         GriefPrevention.instance = mock(GriefPrevention.class);
+    }
+
+    @Test
+    void lavaAndFireCannotSpreadIntoAnotherOwnersClaim()
+    {
+        checkSpread(true, true, new UUID(0, 1), PLAYER_UUID, false);
+        checkSpread(true, true, null, PLAYER_UUID, false);
+    }
+
+    @Test
+    void lavaAndFireRespectGlobalAndClaimSpreadSettings()
+    {
+        checkSpread(false, true, null, null, false);
+        checkSpread(true, false, null, null, true);
+        checkSpread(true, false, PLAYER_UUID, PLAYER_UUID, false);
+        checkSpread(true, true, PLAYER_UUID, PLAYER_UUID, true);
+    }
+
+    @Test
+    void unknownLavaSourceCannotIgniteClaim()
+    {
+        GriefPrevention.instance.config_fireSpreads = true;
+        GriefPrevention.instance.config_claims_firespreads = true;
+        SpreadSite site = new SpreadSite(PLAYER_UUID, PLAYER_UUID);
+        assertTrue(site.lavaCancelled(null));
+    }
+
+    @Test
+    void mossRespectsClaimOwnershipIndependentlyOfFireSettings()
+    {
+        assertTrue(new SpreadSite(null, PLAYER_UUID).spreadCancelled(Material.MOSS_BLOCK));
+        assertFalse(new SpreadSite(PLAYER_UUID, PLAYER_UUID).spreadCancelled(Material.MOSS_BLOCK));
+    }
+
+    private static void checkSpread(boolean global, boolean inClaims, UUID from, UUID to, boolean allowed)
+    {
+        GriefPrevention.instance.config_fireSpreads = global;
+        GriefPrevention.instance.config_claims_firespreads = inClaims;
+        SpreadSite site = new SpreadSite(from, to);
+        assertEquals(!allowed, site.spreadCancelled(Material.FIRE), "fire spread");
+        assertEquals(!allowed, site.lavaCancelled(site.source), "lava ignition");
+    }
+
+    private static final class SpreadSite
+    {
+        private final DataStore store = mock(DataStore.class);
+        private final Block source = mock(Block.class), target = mock(Block.class);
+
+        SpreadSite(UUID from, UUID to)
+        {
+            World world = mock(World.class);
+            when(GriefPrevention.instance.claimsEnabledForWorld(world)).thenReturn(true);
+            Location start = new Location(world, 7, 64, 9), end = new Location(world, 8, 65, 9);
+            when(target.getWorld()).thenReturn(world);
+            when(target.getLocation()).thenReturn(end);
+            when(source.getLocation()).thenReturn(start);
+            if (to == null) return;
+            Claim destination = mock(Claim.class);
+            when(destination.getOwnerID()).thenReturn(to);
+            when(store.getClaimAt(end, false, true, null)).thenReturn(destination);
+            if (from == null) return;
+            Claim origin = mock(Claim.class);
+            when(origin.getOwnerID()).thenReturn(from);
+            when(store.getClaimAt(start, false, true, destination)).thenReturn(origin);
+        }
+
+        boolean spreadCancelled(Material material)
+        {
+            BlockState state = mock(BlockState.class);
+            when(state.getType()).thenReturn(material);
+            BlockSpreadEvent event = new BlockSpreadEvent(target, source, state);
+            new BlockEventHandler(store).onBlockSpread(event);
+            return event.isCancelled();
+        }
+
+        boolean lavaCancelled(Block lava)
+        {
+            BlockIgniteEvent event = new BlockIgniteEvent(target, BlockIgniteEvent.IgniteCause.LAVA, lava);
+            new BlockEventHandler(store).onBlockIgnite(event);
+            return event.isCancelled();
+        }
     }
 
     @Test

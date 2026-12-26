@@ -132,6 +132,18 @@ checkers may log failed outbound lookups. Never install the probe on a live serv
   with up to 64 strikes to sample those offsets. It checks cancellation and
   the resulting block, then restores the fire rule and difficulty. All six
   hosts passed both center checks and blocked the neighboring ignition.
+* Stationary lava can ignite a block without a `BlockSpreadEvent`. With
+  `GriefPrevention.FireSpreads` enabled, CraftBukkit and Crucible each
+  reproduced six unwanted ignitions. Both native tick paths crossed from
+  wilderness into a claim with either value of `Claims.FireSpreadsInClaims`.
+  Both also started fire inside one claim with that setting off. The
+  plugin now applies the same source and destination rules to lava ignition
+  and regular fire spread. The [lava probe](probe/LegacyLavaProbe.java)
+  places lava beside oak planks and uses seeded ticks to exercise both paths.
+  It checks the source, cancellation and resulting air or fire, then restores
+  both settings and the fire tick rule. All six hosts passed 12 cases each,
+  including global spread disabled, wilderness fire allowed, same-claim
+  spread enabled and disabled, and attempted spread from wilderness into a claim.
 * The probe dispatches Bukkit events through the server plugin manager for placement,
   breaking, cow damage, player combat, explosions, fire, fluids, sticky piston movement,
   double chests and hoppers. These checks verify listener decisions. A complete in-world

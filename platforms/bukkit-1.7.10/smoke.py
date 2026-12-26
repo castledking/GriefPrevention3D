@@ -169,6 +169,7 @@ def exercise(owner, guest, console, restart, machine):
     probe("untrusted")
     probe("lightning")
     probe("ignition")
+    probe("lava")
     if isinstance(guest, FmlClient):
         probe("hybrid")
         if machine:
