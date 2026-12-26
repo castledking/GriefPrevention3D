@@ -37,6 +37,7 @@ public final class CrucibleMachine {
         }.func_149663_c("gp3d_machine");
         GameRegistry.registerBlock(machine, "gp3d_machine");
         GameRegistry.registerTileEntity(Machine.class, "gp3d_machine_tile");
+        MachineProbe.register();
     }
 
     public static void install(World world) {
@@ -71,8 +72,12 @@ public final class CrucibleMachine {
         }
         if (!world.func_147449_b(2, 4, 10, machine)) throw new AssertionError("Machine placement failed");
         Machine source = (Machine) world.func_147438_o(2, 4, 10);
-        source.foreign = new MachineProbe(world, 3, 4, 12);
-        source.local = new MachineProbe(world, 1, 4, 12);
+        source.foreign = new MachineProbe(world, 3, 4, 12, false);
+        source.local = new MachineProbe(world, 1, 4, 12, true);
+    }
+
+    public static void delayed(World world) {
+        MachineProbe.verifyDelayed(world, 1, 12);
     }
 
     public static void carts(World world) {
@@ -150,8 +155,8 @@ public final class CrucibleMachine {
             boolean controlWrite = w.func_147449_b(1, 4, 10, Blocks.field_150340_R);
             int protectedRead = count(w.func_147438_o(3, 4, 12));
             int controlRead = count(w.func_147438_o(1, 4, 12));
-            foreign.tick(false);
-            local.tick(true);
+            foreign.tick();
+            local.tick();
             foreign = null;
             System.out.println("GP3D_MACHINE_RESULT protectedWrite=" + protectedWrite
                     + " controlWrite=" + controlWrite + " protectedRead=" + protectedRead

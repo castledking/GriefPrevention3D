@@ -1,6 +1,7 @@
 package com.griefprevention.forge.runtime;
 
 import cpw.mods.fml.relauncher.ReflectionHelper;
+import net.minecraft.block.Block;
 import net.minecraft.entity.Entity;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.inventory.InventoryLargeChest;
@@ -9,33 +10,76 @@ import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 
 import java.lang.reflect.Field;
+import java.util.Random;
 
-/** Track the actual tile for one server tick. The installed platform supplies the claim lookup. */
+/** Scope a tile or scheduled block update to its source. The platform supplies the claim lookup. */
 public final class MachineHooks
 {
     @FunctionalInterface
     public interface Policy
     {
-        boolean allows(TileEntity tile, World world, int x, int y, int z);
+        boolean allows(Origin source, World world, int x, int y, int z);
     }
 
-    private static final ThreadLocal<TileEntity> MACHINE = new ThreadLocal<>();
+    private static final ThreadLocal<Origin> MACHINE = new ThreadLocal<>();
     static volatile Policy policy;
 
     private MachineHooks() {}
 
-    public static void tick(TileEntity tile)
+    static final class Origin implements AutoCloseable
     {
-        TileEntity previous = MACHINE.get();
-        MACHINE.set(tile);
-        try
+        final World world;
+        final int x, y, z;
+        private final Origin previous;
+
+        private Origin(World world, int x, int y, int z)
         {
-            tile.func_145845_h();
+            this.world = world;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            previous = MACHINE.get();
+            MACHINE.set(this);
         }
-        finally
+
+        @Override public void close()
         {
             if (previous == null) MACHINE.remove();
             else MACHINE.set(previous);
+        }
+    }
+
+    public static void tick(TileEntity tile)
+    {
+        try (Origin ignored = new Origin(tile.func_145831_w(), tile.field_145851_c, tile.field_145848_d, tile.field_145849_e))
+        {
+            tile.func_145845_h();
+        }
+    }
+
+    private static boolean vanilla(Block block)
+    {
+        return block.getClass().getName().startsWith("net.minecraft.");
+    }
+
+    public static boolean schedule(World world, int x, int y, int z, Block block)
+    {
+        // A remote machine must not start a protected custom block as a new local actor.
+        return MACHINE.get() == null || vanilla(block) || machine(world, x, y, z);
+    }
+
+    public static void scheduled(Block block, World world, int x, int y, int z, Random random)
+    {
+        // Vanilla physics has separate policies. A mod's scheduled block update may
+        // run many ticks after its initiating tile, and may have no tile of its own.
+        if (vanilla(block))
+        {
+            block.func_149674_a(world, x, y, z, random);
+            return;
+        }
+        try (Origin ignored = new Origin(world, x, y, z))
+        {
+            block.func_149674_a(world, x, y, z, random);
         }
     }
 
@@ -87,9 +131,9 @@ public final class MachineHooks
 
     public static boolean machine(World world, int x, int y, int z)
     {
-        TileEntity tile = MACHINE.get();
-        if (tile == null || world.field_72995_K) return true;
+        Origin source = MACHINE.get();
+        if (source == null || world.field_72995_K) return true;
         Policy active = policy;
-        return active != null && active.allows(tile, world, x, y, z);
+        return active != null && active.allows(source, world, x, y, z);
     }
 }

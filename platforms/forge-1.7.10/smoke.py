@@ -107,6 +107,7 @@ def exercise(owner, visitor, send, wait, restart):
         wait("GP3D cached wrapper, overridden inventory and cart checks passed, allowed=" + allowed)
     wait("GP3D retained double chest and moving cart passed")
     wait("GP3D chunk and cached inventory passed, tile tick: false true false true")
+    wait("GP3D deferred block and chest checks passed")
     send("gp3dprobe persisted")
     wait("GP3D probe passed persisted")
     chest(False)

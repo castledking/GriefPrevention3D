@@ -185,6 +185,13 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
             case "hoppers":
                 hopperReadback();
                 break;
+            case "delayed":
+                try {
+                    runFixture("delayed");
+                } catch (ReflectiveOperationException error) {
+                    throw new AssertionError("Deferred update readback failed", error);
+                }
+                break;
             case "readback":
                 hopperReadback();
                 check(world.getBlockAt(1, 4, 10).getType() == Material.GOLD_BLOCK, "wilderness control write");

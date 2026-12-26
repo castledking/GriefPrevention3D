@@ -47,6 +47,7 @@ public final class ForgeFixture
         }.func_149663_c("gp3d_test_machine");
         GameRegistry.registerBlock(machine, "gp3d_test_machine");
         GameRegistry.registerTileEntity(Machine.class, "gp3d_test_tile");
+        MachineProbe.register();
     }
 
     public static final class Machine extends TileEntity
@@ -58,8 +59,8 @@ public final class ForgeFixture
         @Override public void func_145845_h()
         {
             if (foreign == null) return;
-            foreign.tick(false);
-            localProbe.tick(true);
+            foreign.tick();
+            localProbe.tick();
             retained.tick();
             HopperProbe.insert(localChest, true);
             HopperProbe.insert(foreignChest, false);
@@ -108,6 +109,7 @@ public final class ForgeFixture
                     // Read back independently, outside the actor scope, on both sides of restart.
                     check(w.func_147438_o(2, 4, 0) instanceof IInventory && w.func_147437_c(2, 5, 0), "chest unobstructed");
                     HopperProbe.persisted(w);
+                    MachineProbe.verifyDelayed(w, -6, -3);
                     for (int x : new int[]{-4, -6})
                     {
                         IInventory inventory = (IInventory) w.func_147438_o(x, 6, -3);
@@ -200,8 +202,8 @@ public final class ForgeFixture
         source.foreignChest = (IInventory) w.func_147438_o(2, 4, 0);
         source.localChest = (IInventory) w.func_147438_o(7, 4, 0);
         source.retained = new HopperProbe.Retained(w);
-        source.foreign = new MachineProbe(w, -4, 6, -3);
-        source.localProbe = new MachineProbe(w, -6, 6, -3);
+        source.foreign = new MachineProbe(w, -4, 6, -3, false);
+        source.localProbe = new MachineProbe(w, -6, 6, -3, true);
         System.out.println("GP3D event and world probes passed");
     }
 }

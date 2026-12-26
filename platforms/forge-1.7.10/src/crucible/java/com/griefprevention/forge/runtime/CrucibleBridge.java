@@ -8,7 +8,6 @@ import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
-import net.minecraft.tileentity.TileEntity;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.common.util.ForgeDirection;
@@ -92,11 +91,11 @@ public final class CrucibleBridge extends BlockGuards
         }
     }
 
-    private boolean allows(TileEntity tile, World level, int x, int y, int z)
+    private boolean allows(MachineHooks.Origin source, World level, int x, int y, int z)
     {
         if (!plugin.isEnabled()) return false;
         Object target = claim(level, x, y, z);
-        if (tile.func_145831_w() != level) return target == null;
-        return target == claim(level, tile.field_145851_c, tile.field_145848_d, tile.field_145849_e);
+        if (source.world != level) return target == null;
+        return target == claim(level, source.x, source.y, source.z);
     }
 }

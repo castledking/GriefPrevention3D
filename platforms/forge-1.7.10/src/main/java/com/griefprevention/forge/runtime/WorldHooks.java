@@ -4,7 +4,6 @@ import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.legacy.LegacyClaims;
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
-import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
@@ -13,14 +12,12 @@ public final class WorldHooks
 {
     private WorldHooks() {}
 
-    static boolean machine(TileEntity tile, World world, int x, int y, int z)
+    static boolean machine(MachineHooks.Origin source, World world, int x, int y, int z)
     {
         LegacyClaims claims = ForgeProtection.store;
         if (claims == null || !safeChest(world, x, y, z)) return false;
-        World source = tile.func_145831_w();
-        if (source != world) return !claims.claimed(ForgeProtection.key(world), x, y, z);
-        return claims.canCross(ForgeProtection.key(world), tile.field_145851_c, tile.field_145848_d,
-                tile.field_145849_e, x, y, z);
+        if (source.world != world) return !claims.claimed(ForgeProtection.key(world), x, y, z);
+        return claims.canCross(ForgeProtection.key(world), source.x, source.y, source.z, x, y, z);
     }
 
     public static boolean piston(World world, int x, int y, int z, int action, int facing)

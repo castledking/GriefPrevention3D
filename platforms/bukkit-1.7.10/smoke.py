@@ -44,6 +44,7 @@ def exercise(owner, guest, console, restart, machine):
         probe("restart")
         if machine:
             probe("hoppers")
+            probe("delayed")
         chest()
         command("/untrust GuestTester", "Revoked")
         guest.click(8, 4, 9)
@@ -69,6 +70,8 @@ def exercise(owner, guest, console, restart, machine):
             for allowed in ("false", "true"):
                 console(None, "GP3D cached wrapper, overridden inventory and cart checks passed, allowed=" + allowed)
             result = console(None, "GP3D_MACHINE_RESULT")
+            console(None, "GP3D deferred block and chest checks passed")
+            probe("delayed")
             probe("readback")
             expected = "protectedWrite=false controlWrite=true protectedRead=-1 controlRead=1"
             if expected not in result:

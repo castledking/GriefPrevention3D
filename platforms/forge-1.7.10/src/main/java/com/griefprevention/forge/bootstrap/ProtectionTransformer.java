@@ -26,6 +26,7 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
     // Crucible supplies the Bukkit mechanics. The companion contains only the tile guards.
     private final boolean machinesOnly = getClass().getResource("/gp3d-crucible.marker") != null;
     private static final String WORLD = "Lnet/minecraft/world/World;";
+    private static final String BLOCK = "Lnet/minecraft/block/Block;";
     private static final String CHUNK = "Lnet/minecraft/world/chunk/Chunk;";
     private static final String INVENTORY = "Lnet/minecraft/inventory/IInventory;";
     private static final String OBJECT = "Ljava/lang/Object;";
@@ -41,6 +42,7 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
     {
         if (bytes == null || type == null) return bytes;
         final boolean world = type.equals("net.minecraft.world.World");
+        final boolean server = type.equals("net.minecraft.world.WorldServer");
         final boolean chunk = type.equals("net.minecraft.world.chunk.Chunk");
         final boolean hopper = type.equals("net.minecraft.tileentity.TileEntityHopper");
         final boolean inventory = type.equals("net.minecraft.tileentity.TileEntityChest")
@@ -50,7 +52,7 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                 || type.equals("net.minecraft.tileentity.TileEntityFurnace")
                 || type.equals("net.minecraft.tileentity.TileEntityBrewingStand")
                 || type.equals("net.minecraft.tileentity.TileEntityBeacon");
-        final boolean machine = world || chunk || inventory;
+        final boolean machine = world || server || chunk || inventory;
         final boolean cart = type.equals("net.minecraft.entity.item.EntityMinecartHopper");
         final boolean piston = type.equals("net.minecraft.block.BlockPistonBase");
         final boolean fluid = type.equals("net.minecraft.block.BlockDynamicLiquid");
@@ -124,6 +126,25 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                         break;
                 }
             }
+            if (server && (key.equals("func_147454_a(III" + BLOCK + "II)V") || key.equals("func_72955_a(Z)Z")))
+            {
+                // The priority overload may dispatch immediately. Normal delayed
+                // updates run later from the pending tick list, including after reload.
+                if (method.name.equals("func_147454_a"))
+                {
+                    InsnList prefix = new InsnList();
+                    prefix.add(new VarInsnNode(ALOAD, 0));
+                    for (int i = 1; i <= 3; ++i) prefix.add(new VarInsnNode(ILOAD, i));
+                    prefix.add(new VarInsnNode(ALOAD, 4));
+                    prefix.add(new MethodInsnNode(INVOKESTATIC, MACHINE, "schedule", "(" + WORLD + "III" + BLOCK + ")Z", false));
+                    insertGuard(method, prefix, RETURN);
+                    changes++;
+                }
+                MethodInsnNode call = requireCall(method, "net/minecraft/block/Block", "func_149674_a", TICK);
+                method.instructions.set(call, new MethodInsnNode(INVOKESTATIC, MACHINE, "scheduled",
+                        "(" + BLOCK + TICK.substring(1), false));
+                changes++;
+            }
             if (!world) continue;
             switch (key)
             {
@@ -157,7 +178,7 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                     break;
             }
         }
-        int expected = world ? 6 : chunk ? 5 : inventory ? 4 : fire ? 2 : custom ? declaredSlots : 1;
+        int expected = world ? 6 : server ? 3 : chunk ? 5 : inventory ? 4 : fire ? 2 : custom ? declaredSlots : 1;
         if (hopper) expected += machinesOnly ? 1 : 5; // shared insertion, native lookups, drop scan and pickup
         if (changes != expected)
             throw new IllegalStateException("GP3D did not find all required protection hooks in " + type + " (" + changes + ")");
