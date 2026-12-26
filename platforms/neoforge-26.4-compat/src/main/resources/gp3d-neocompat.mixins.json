@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8.7",
+  "package": "com.griefprevention.neocompat.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "server": ["FilterRegistrationMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

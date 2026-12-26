@@ -128,6 +128,8 @@ python3 -B "$test" 26.4.1 "$jar" --platform neoforge --java "$java" --protection
 python3 -B "$test" 26.4.1 --platform neoforge --java "$java" --login-control --nio
 ```
 
+The follow-up experiment used three NeoForge builds, including 26.4.0.34-beta. Each failed with no mods and again with GP3D alone. With the [isolated login companion](../../neoforge-26.4-compat/README.md), all 360 pairs completed across four configurations. Use `--login-pairs N` with a GP3D JAR, `--neo-compat <jar>` or both. The runner checks the server thread and event loop registration messages on each boot with the companion. Keep `--login-control` empty for comparison. These tests leave the production version holds in place.
+
 ## Protocol maintenance
 
 When adding a release, check its server's `version.json` protocol number and the packet registrations in `LoginProtocols`, `ConfigurationProtocols` and `GameProtocols`. For 26.2–26.3 the client switches framing immediately after receiving the compression threshold. For 26.4–26.4.1 it verifies the options byte in login finished and switches after sending the login acknowledgement. The client accepts only the matching Minecraft core pack and leaves loader packs to the server. Check the teleport acknowledgement structure too. Starting with 26.3 it carries the absolute position and rotation as well as the teleport ID.

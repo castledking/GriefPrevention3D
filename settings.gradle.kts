@@ -73,5 +73,7 @@ if (providers.gradleProperty("legacyPlatforms").orNull == "true") {
     if (findProject(":fabric-26.1") != null) {
         include("quilt-26.4")
         project(":quilt-26.4").projectDir = file("platforms/quilt-26.4")
+        include("neoforge-26.4-compat")
+        project(":neoforge-26.4-compat").projectDir = file("platforms/neoforge-26.4-compat")
     }
 }

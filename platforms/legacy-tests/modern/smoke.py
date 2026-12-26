@@ -34,6 +34,7 @@ def run(args, directory, port, phase, launch):
                                stderr=subprocess.STDOUT, text=True)
     output = queue.Queue()
     errors = []
+    observed_filters = set()
 
     def read():
         for line in process.stdout:
@@ -41,6 +42,8 @@ def run(args, directory, port, phase, launch):
             # Netty's optional BSD native transport is probed by the NeoForge log appender on Linux.
             if "io.netty.channel.kqueue" not in line and any(word in line for word in SERVER_ERRORS):
                 errors.append(line)
+            if args.neo_compat and "GP3D NeoForge filter registration completed on " in line:
+                observed_filters.add(line.split("registration completed on ", 1)[1].strip())
             output.put(line)
         output.put(None)
 
@@ -80,21 +83,10 @@ def run(args, directory, port, phase, launch):
                 break
         if args.quilt_standalone and not quilt_verified:
             raise RuntimeError("Standalone Quilt adapter did not verify its mixins")
-        if args.login_control:
-            # Same vanilla clients on an empty mods directory. Stop on the first failed login.
-            wire = VERSIONS[args.minecraft]
-            console("list", "There are 0 of a max of")
-            for attempt in range(1, 11):
-                with connect(wire, port), connect(wire, port, "LegacyGuest"):
-                    console("list", "There are 2 of a max of")
-                # A closed socket can precede removal from the server's player list.
-                wait_for("disconnect", "LegacyQA left the game", "LegacyGuest left the game")
-                console("list", "There are 0 of a max of")
-                print(f"Verified paired login {attempt} without GP3D", flush=True)
-        else:
+        if args.jar:
             console("gpstatus")
         # Newer servers can still be preparing the first tick when they print "Done".
-        if not args.login_control and (args.boot_only or args.minecraft in VERSIONS):
+        if args.jar and (args.boot_only or args.minecraft in VERSIONS):
             count = 0 if phase == "create" else 1
             while True:
                 line = output.get(timeout=max(0, deadline - time.monotonic()))
@@ -106,9 +98,20 @@ def run(args, directory, port, phase, launch):
                     if f"claims: {count} loaded from" not in line:
                         raise RuntimeError(f"Unexpected GP3D status: {line.rstrip()}")
                     break
-        if args.protection:
+        if args.login_control or args.login_pairs:
+            # No retries. An empty control and the candidate must use identical clients.
+            wire = VERSIONS[args.minecraft]
+            console("list", "There are 0 of a max of")
+            for attempt in range(1, (args.login_pairs or 10) + 1):
+                with connect(wire, port), connect(wire, port, "LegacyGuest"):
+                    console("list", "There are 2 of a max of")
+                # A closed socket can precede removal from the server's player list.
+                wait_for("disconnect", "LegacyQA left the game", "LegacyGuest left the game")
+                console("list", "There are 0 of a max of")
+                print(f"Verified paired login {attempt}", flush=True)
+        elif args.protection:
             protection(VERSIONS[args.minecraft], port, phase, console)
-        elif not args.boot_only and not args.login_control:
+        elif not args.boot_only:
             player_session(args, port, phase)
     finally:
         if process.poll() is None:
@@ -123,6 +126,8 @@ def run(args, directory, port, phase, launch):
         thread.join(5)
     if process.returncode or errors:
         raise RuntimeError(f"Server failed ({process.returncode}): {errors}")
+    if args.neo_compat and observed_filters != {"event loop", "server thread"}:
+        raise RuntimeError(f"Missing NeoForge filter registration evidence: {observed_filters}")
 
 
 def player_session(args, port, phase):
@@ -146,17 +151,25 @@ def main():
     parser.add_argument("--server-dir", type=Path)
     parser.add_argument("--nio", action="store_true", help="Set use-native-transport=false on this disposable server")
     parser.add_argument("--no-compression", action="store_true", help="Disable the server's default packet compression")
+    parser.add_argument("--neo-compat", type=Path, help="Install the experimental 26.4 NeoForge login companion")
     parser.add_argument("--quilt-standalone", action="store_true",
                         help="Use the dedicated Quilt 26.4 adapter without Fabric API")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--boot-only", action="store_true")
     mode.add_argument("--login-control", action="store_true", help="Check repeated vanilla logins without installing GP3D")
+    mode.add_argument("--login-pairs", type=int, help="Check N pairs of vanilla logins with the supplied NeoForge mods")
     mode.add_argument("--protection", action="store_true",
                       help="Check players, blocks, chests, pistons, water, TNT and (on 26.4+) entities")
     args = parser.parse_args()
-    if args.login_control:
-        if args.jar or args.platform != "neoforge" or args.minecraft not in VERSIONS:
-            parser.error("--login-control requires NeoForge 26.2–26.4.1 and no JAR argument")
+    if args.neo_compat and (args.platform != "neoforge" or args.minecraft not in ("26.4", "26.4.1") or args.boot_only):
+        parser.error("--neo-compat requires a NeoForge 26.4 or 26.4.1 client test")
+    if args.login_control or args.login_pairs is not None:
+        if args.platform != "neoforge" or args.minecraft not in VERSIONS:
+            parser.error("Paired logins require NeoForge 26.2–26.4.1")
+        if args.login_control and (args.jar or args.neo_compat):
+            parser.error("--login-control requires an empty mods directory")
+        if args.login_pairs is not None and (args.login_pairs < 1 or not (args.jar or args.neo_compat)):
+            parser.error("--login-pairs requires a positive count and a mod to test")
     elif not args.jar:
         parser.error("Supply the GP3D JAR")
     if args.quilt_standalone and (args.platform != "quilt" or args.minecraft not in ("26.4", "26.4.1")):
@@ -178,7 +191,7 @@ def main():
     print(f"Testing {args.platform} {args.minecraft} with "
           f"{'Java NIO' if args.nio else 'default transport'}, "
           f"{'no compression' if args.no_compression else 'default compression'} and "
-          f"{args.jar.name if args.jar else 'no mods'}", flush=True)
+          + (", ".join(jar.name for jar in (args.jar, args.neo_compat) if jar) or "no mods"), flush=True)
     build = Path("build/modern-client-test").resolve()
     build.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=build) as temp:
@@ -208,10 +221,12 @@ def main():
                 launch = ["@" + str(argfile.relative_to(server))]
         shutil.copyfile(base / "eula.txt", server / "eula.txt")
         (server / "mods").mkdir(exist_ok=True)
-        if not args.quilt_standalone and not args.login_control:
+        if args.platform != "neoforge" and not args.quilt_standalone:
             for jar in (base / "mods").glob("fabric*.jar"):
                 shutil.copy(jar, server / "mods")
-        if not args.login_control:
+        if args.neo_compat:
+            shutil.copy(args.neo_compat, server / "mods")
+        if args.jar:
             shutil.copy(args.jar, server / "mods")
             config = server / "plugins/GriefPreventionData/config.yml"
             config.parent.mkdir(parents=True)
@@ -236,6 +251,9 @@ def main():
         run(args, server, port, "create", launch)
         if args.login_control:
             print(f"PASS login control without GP3D, {args.platform}, Minecraft {args.minecraft}")
+            return
+        if args.login_pairs:
+            print(f"PASS {args.login_pairs} paired logins, {args.platform}, Minecraft {args.minecraft}, cache {base.name}")
             return
         if not args.boot_only:
             run(args, server, port, "restart", launch)
