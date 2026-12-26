@@ -11,7 +11,9 @@ import org.bukkit.block.Block;
 import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.minecart.HopperMinecart;
 import org.bukkit.event.entity.ProjectileHitEvent;
+import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.inventory.InventoryPickupItemEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.Inventory;
@@ -69,6 +71,55 @@ public class BlockEventHandlerTest
     static void afterAll()
     {
         ServerMocks.unsetBukkitServer();
+    }
+
+    @Test
+    void hopperMinecartCannotPullThroughSubdivisionFloor()
+    {
+        verify(cartPull(true, true)).setCancelled(true);
+    }
+
+    @Test
+    void hopperMinecartMayPullWithinSameClaim()
+    {
+        verify(cartPull(true, false), never()).setCancelled(true);
+    }
+
+    @Test
+    void hopperMinecartRespectsDisabledTransferChecks()
+    {
+        verify(cartPull(false, true), never()).setCancelled(true);
+    }
+
+    private static InventoryMoveItemEvent cartPull(boolean requireTrust, boolean crossesFloor)
+    {
+        GriefPrevention.instance = mock(GriefPrevention.class);
+        GriefPrevention.instance.config_claims_hoppersRequireBuildTrust = requireTrust;
+        DataStore store = mock(DataStore.class);
+        Claim parent = mock(Claim.class);
+        Claim child = mock(Claim.class);
+        World world = mock(World.class);
+        Location below = new Location(world, 21, 5, 7);
+        Location above = new Location(world, 21, 6, 7);
+        when(store.getClaimAt(below, false, null)).thenReturn(parent);
+        when(store.getClaimAt(above, false, parent)).thenReturn(crossesFloor ? child : parent);
+        when(store.getClaimAt(below, false, parent)).thenReturn(parent);
+
+        Inventory cart = mock(Inventory.class);
+        Inventory chest = mock(Inventory.class);
+        HopperMinecart holder = mock(HopperMinecart.class);
+        when(cart.getHolder()).thenReturn(holder);
+        when(cart.getLocation()).thenReturn(new Location(world, 21.5, 5.1, 7.5));
+        when(chest.getLocation()).thenReturn(above);
+        InventoryMoveItemEvent event = mock(InventoryMoveItemEvent.class);
+        when(event.getInitiator()).thenReturn(cart);
+        when(event.getSource()).thenReturn(chest);
+        when(event.getDestination()).thenReturn(cart);
+
+        new BlockEventHandler(store).onInventoryMoveItem(event);
+        if (requireTrust) verify(store).getClaimAt(below, false, null);
+        else verify(store, never()).getClaimAt(below, false, null);
+        return event;
     }
 
     @Test

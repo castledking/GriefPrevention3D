@@ -6,11 +6,13 @@ import cpw.mods.fml.common.registry.GameRegistry;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockContainer;
 import net.minecraft.block.material.Material;
+import net.minecraft.entity.item.EntityMinecartHopper;
 import net.minecraft.init.Blocks;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.tileentity.TileEntityHopper;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.MinecraftForge;
@@ -55,10 +57,39 @@ public final class CrucibleMachine {
                 throw new AssertionError("Owner-profile machine expected cancellation=" + inside
                         + " for break/place/use/multi, got " + broken + "/" + placed + "/" + used + "/" + multi);
         }
+        // Invoke the actual hybrid update outside a scheduled tile tick. Bukkit
+        // must see and cancel the cross-claim transfer, even without a tile actor.
+        for (int x : new int[]{2, 5, 15}) {
+            world.func_147449_b(x + 1, 24, 8, Blocks.field_150486_ae);
+            world.func_147465_d(x, 24, 8, Blocks.field_150438_bZ, 5, 2); // east
+            TileEntityHopper hopper = (TileEntityHopper) world.func_147438_o(x, 24, 8);
+            hopper.func_70299_a(0, new ItemStack(Blocks.field_150348_b));
+            boolean moved = hopper.func_145887_i();
+            System.out.println("GP3D_HOPPER_UPDATE x=" + x + " moved=" + moved);
+            if (moved != (x != 2)) throw new AssertionError("Hybrid hopper update at " + x);
+        }
         if (!world.func_147449_b(2, 4, 10, machine)) throw new AssertionError("Machine placement failed");
         Machine source = (Machine) world.func_147438_o(2, 4, 10);
         source.foreign = new MachineProbe(world, 3, 4, 12);
         source.local = new MachineProbe(world, 1, 4, 12);
+    }
+
+    public static void carts(World world) {
+        // The parent claim starts at x=20. A 3D child spans y=6..10 at x=21..26.
+        for (int x : new int[]{17, 24, 21}) {
+            int y = x == 24 ? 6 : 5;
+            world.func_147449_b(x, y + 1, 7, Blocks.field_150486_ae);
+            IInventory chest = (IInventory) world.func_147438_o(x, y + 1, 7);
+            chest.func_70299_a(0, new ItemStack(Blocks.field_150348_b));
+            EntityMinecartHopper cart = new EntityMinecartHopper(world);
+            cart.func_70107_b(x + 0.5, y + 0.1, 7.5);
+            boolean moved = cart.func_96112_aD();
+            System.out.println("GP3D_CART_UPDATE x=" + x + " moved=" + moved);
+            boolean allowed = x != 21;
+            if (moved != allowed || (chest.func_70301_a(0) == null) != allowed
+                    || (cart.func_70301_a(0) != null) != allowed)
+                throw new AssertionError("Hybrid hopper cart pull at " + x);
+        }
     }
 
     public static final class Machine extends TileEntity {

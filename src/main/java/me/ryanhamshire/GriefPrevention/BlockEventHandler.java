@@ -99,9 +99,10 @@ public class BlockEventHandler implements Listener {
         if (!GriefPrevention.instance.config_claims_hoppersRequireBuildTrust) return;
 
         Inventory initiator = event.getInitiator();
-        if (!(initiator.getHolder() instanceof Hopper)) return;
+        InventoryHolder holder = initiator.getHolder();
+        if (!(holder instanceof Hopper) && !(holder instanceof HopperMinecart)) return;
 
-        Location hopperLocation = CompatUtil.getInventoryLocation(initiator);
+        Location hopperLocation = transferLocation(initiator);
         if (hopperLocation == null) return;
 
         Claim hopperClaim = this.dataStore.getClaimAt(hopperLocation, false, null);
@@ -119,8 +120,16 @@ public class BlockEventHandler implements Listener {
             return crossesHopperBoundary(chest.getLeftSide(), hopperClaim)
                 || crossesHopperBoundary(chest.getRightSide(), hopperClaim);
         }
-        Location location = CompatUtil.getInventoryLocation(inventory);
+        Location location = transferLocation(inventory);
         return location != null && this.dataStore.getClaimAt(location, false, hopperClaim) != hopperClaim;
+    }
+
+    private static @Nullable Location transferLocation(Inventory inventory) {
+        Location location = CompatUtil.getInventoryLocation(inventory);
+        if (location == null || location.getY() == location.getBlockY()) return location;
+        // Claim.contains rounds fractional player heights up. A hopper cart at 5.1
+        // occupies block 5, one block below a chest on a subdivision floor at 6.
+        return new Location(location.getWorld(), location.getBlockX(), location.getBlockY(), location.getBlockZ());
     }
 
     private static final Set<Material> FIRE_BLOCKS = MaterialCompat.availableSet("FIRE", "SOUL_FIRE");

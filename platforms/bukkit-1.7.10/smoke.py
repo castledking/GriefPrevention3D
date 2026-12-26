@@ -41,6 +41,8 @@ def exercise(owner, guest, console, restart, machine):
     guest.wait(lambda: guest.loc[0] == 9.5, "guest teleport")
     if restart:
         probe("restart")
+        if machine:
+            probe("hoppers")
         chest()
         command("/untrust GuestTester", "Revoked")
         guest.click(8, 4, 9)
@@ -73,6 +75,8 @@ def exercise(owner, guest, console, restart, machine):
     probe("trusted")
     command("/extendclaim 2", "Claim resized")
     probe("geometry")
+    if machine:
+        probe("carts")
 
 
 def run(java, root, port, restart):
@@ -154,6 +158,7 @@ def main(java, server, plugin, probe, eula, libraries=None, machine=None, bridge
         data = root / "plugins/GriefPreventionData"
         data.mkdir(parents=True)
         (data / "config.yml").write_text("GriefPrevention:\n  Claims:\n    InitialBlocks: 5000\n"
+                                         "    HoppersRequireBuildTrust: true\n"
                                          "    AllowShapedClaims: true\n    AllowShapedSubClaims: true\n"
                                          "    AllowNestedSubClaims: true\n"
                                          "  PvP:\n    ProtectFreshSpawns: false\n"

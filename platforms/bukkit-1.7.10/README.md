@@ -95,6 +95,10 @@ The same test runs on Crucible and Thermos. The extra mod registers a block and 
 
 The table records the initial world-access probe. Both configurations loaded the plugin and passed the vanilla stone fake-player events. The expanded suite also exercises direct chunk writes, metadata changes and tile lookup. A chest reference obtained before the tick is used to read, extract, insert and remove stacks. The probe checks the resulting stone and both inventories through Bukkit after the tick. All three hybrid builds passed with their matching plugin and companion.
 
+The hybrid test explicitly sets `GriefPrevention.Claims.HoppersRequireBuildTrust: true`. The default is `false`. With the setting enabled, the [fixture](probe/CrucibleMachine.java) calls real hopper and hopper minecart transfers outside a scheduled tile tick. A [Bukkit listener](probe/LegacyProtectionProbe.java) observes the resulting `InventoryMoveItemEvent` decisions. The test checks both inventories and reads the stationary hopper and chest again after restart.
+
+On Crucible 5.4 and Thermos 57 and 58 alpha, the crossing push from wilderness into a claimed chest was cancelled. The cart pull initially succeeded on Crucible and Thermos 58 because the listener only handled stationary hoppers and the claim lookup rounded the cart's height of 5.1 up to the chest's floor at 6. The listener now checks the occupied block at each endpoint. All three hosts denied the pull through the floor of a 3D subdivision and allowed pushes and pulls within the same claim and in wilderness. These tests cover direct transfers, leaving moving carts on rails and custom inventory wrappers unverified.
+
 A separate test posts break, placement, right-click and multi-placement events for a Forge fake player carrying the online owner’s profile. Crucible initially allowed all four inside the claim. With the shared Forge event guards, every protected operation was denied and every wilderness control succeeded on all three builds. Omit `-Pbukkit1710Bridge=true` while retaining `-Pbukkit1710Machine=true` for an expected failing control. It may stop at the owner-profile check before testing the tile.
 
 ```sh

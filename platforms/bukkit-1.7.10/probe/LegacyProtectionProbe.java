@@ -20,8 +20,12 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Cow;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.minecart.HopperMinecart;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockBurnEvent;
@@ -43,11 +47,51 @@ import java.util.ArrayList;
 import java.util.Arrays;
 
 /** Test-only plugin, never part of a distributable. Commands assume a fresh disposable world. */
-public final class LegacyProtectionProbe extends JavaPlugin {
+public final class LegacyProtectionProbe extends JavaPlugin implements Listener {
     private GriefPrevention gp;
     private Player owner;
     private Player guest;
     private World world;
+    private boolean observeHoppers;
+    private final java.util.Set<Integer> hopperEvents = new java.util.HashSet<>();
+
+    @Override public void onEnable() {
+        Bukkit.getPluginManager().registerEvents(this, this);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onMove(InventoryMoveItemEvent event) {
+        if (!observeHoppers) return;
+        if (event.getDestination().getHolder() instanceof HopperMinecart) {
+            HopperMinecart cart = (HopperMinecart) event.getDestination().getHolder();
+            int x = cart.getLocation().getBlockX();
+            getLogger().info("GP3D_CART_EVENT x=" + x + " y=" + cart.getLocation().getY()
+                    + " cancelled=" + event.isCancelled());
+            if (event.isCancelled() == (x == 21)) hopperEvents.add(x);
+            return;
+        }
+        if (!(event.getSource().getHolder() instanceof Hopper)) return;
+        Hopper source = (Hopper) event.getSource().getHolder();
+        int x = source.getX();
+        getLogger().info("GP3D_HOPPER_EVENT x=" + x + " cancelled=" + event.isCancelled());
+        check(source.getY() == 24 && source.getZ() == 8 && event.getDestination().getHolder() instanceof Chest,
+                "unexpected hopper transfer");
+        Chest chest = (Chest) event.getDestination().getHolder();
+        check(chest.getX() == x + 1 && chest.getY() == 24 && chest.getZ() == 8, "wrong hopper destination");
+        check(event.isCancelled() == (x == 2) && hopperEvents.add(x), "unexpected hopper event at " + x);
+    }
+
+    private void hopperReadback() {
+        for (int x : new int[]{2, 5, 15}) {
+            Hopper hopper = (Hopper) world.getBlockAt(x, 24, 8).getState();
+            Chest chest = (Chest) world.getBlockAt(x + 1, 24, 8).getState();
+            ItemStack source = hopper.getInventory().getItem(0);
+            ItemStack destination = chest.getBlockInventory().getItem(0);
+            ItemStack stone = x == 2 ? source : destination;
+            check((x == 2 ? destination : source) == null && stone != null
+                    && stone.getType() == Material.STONE && stone.getAmount() == 1, "hopper contents at " + x);
+        }
+    }
 
     private static void check(boolean ok, String operation) {
         if (!ok) throw new AssertionError(operation);
@@ -107,7 +151,22 @@ public final class LegacyProtectionProbe extends JavaPlugin {
                     throw new AssertionError("Machine setup failed", error);
                 }
                 break;
+            case "carts":
+                check(at(17, 5, 7) == null && at(17, 6, 7) == null, "wilderness cart");
+                check(at(24, 6, 7).is3D() && at(24, 6, 7) == at(24, 7, 7), "same-claim cart");
+                check(at(21, 6, 7).parent == at(21, 5, 7), "cart under 3D floor");
+                try {
+                    runFixture("carts");
+                } catch (ReflectiveOperationException error) {
+                    throw new AssertionError("Cart transfer failed", error);
+                }
+                check(hopperEvents.containsAll(Arrays.asList(17, 24, 21)), "missing cart events");
+                break;
+            case "hoppers":
+                hopperReadback();
+                break;
             case "readback":
+                hopperReadback();
                 check(world.getBlockAt(1, 4, 10).getType() == Material.GOLD_BLOCK, "wilderness control write");
                 check(world.getBlockAt(3, 4, 10).getType() == Material.STONE, "protected write");
                 for (int x : new int[]{1, 3}) {
@@ -150,10 +209,26 @@ public final class LegacyProtectionProbe extends JavaPlugin {
             chest.setType(Material.CHEST);
             ((Chest) chest.getState()).getBlockInventory().setItem(0, new ItemStack(Material.DIAMOND, x));
         }
+        check(gp.config_claims_hoppersRequireBuildTrust, "hopper checks enabled");
+        check(at(2, 24, 8) == null && at(3, 24, 8) == claim, "cross-claim hopper");
+        check(at(5, 24, 8) == claim && at(6, 24, 8) == claim, "same-claim hopper");
+        check(at(15, 24, 8) == null && at(16, 24, 8) == null, "wilderness hopper");
+        runFixture("install");
+        check(hopperEvents.size() == 3 && hopperEvents.containsAll(Arrays.asList(2, 5, 15)), "missing hopper events");
+        hopperReadback();
+    }
+
+    private void runFixture(String method) throws ReflectiveOperationException {
         Object handle = world.getClass().getMethod("getHandle").invoke(world);
         ClassLoader loader = handle.getClass().getClassLoader();
-        loader.loadClass("com.griefprevention.fixture.CrucibleMachine")
-                .getMethod("install", loader.loadClass("net.minecraft.world.World")).invoke(null, handle);
+        hopperEvents.clear();
+        observeHoppers = true;
+        try {
+            loader.loadClass("com.griefprevention.fixture.CrucibleMachine")
+                    .getMethod(method, loader.loadClass("net.minecraft.world.World")).invoke(null, handle);
+        } finally {
+            observeHoppers = false;
+        }
     }
 
     // Exercise the actual Forge -> Bukkit bridge on hybrids without linking a Forge jar into
