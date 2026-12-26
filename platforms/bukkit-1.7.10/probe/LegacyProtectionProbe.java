@@ -20,6 +20,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Cow;
 import org.bukkit.entity.Item;
+import org.bukkit.entity.Minecart;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.minecart.HopperMinecart;
 import org.bukkit.entity.minecart.StorageMinecart;
@@ -43,9 +44,11 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.inventory.InventoryPickupItemEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.vehicle.VehicleMoveEvent;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.Vector;
@@ -61,7 +64,7 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
     private World world;
     private boolean observeHoppers;
     private Inventory window;
-    private StorageMinecart storage;
+    private Minecart storage;
     private boolean cancelledClick;
     private final java.util.Set<Integer> hopperEvents = new java.util.HashSet<>();
     private final java.util.Set<String> pickupEvents = new java.util.HashSet<>();
@@ -279,6 +282,7 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
                 check(cancelledClick == args[0].equals("retained"), "open chest permission after trust change");
                 break;
             case "cart-window":
+            case "hopper-window":
                 check(at(2, 4, 6) == null && at(3, 4, 6) != null, "storage rail spans claim");
                 guest.teleport(new Location(world, 2.5, 4, 7.5));
                 guest.getInventory().remove(Material.DIAMOND);
@@ -286,8 +290,11 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
                     world.getBlockAt(x, 3, 6).setType(Material.STONE);
                     world.getBlockAt(x, 4, 6).setTypeIdAndData(66, (byte) 1, false);
                 }
-                storage = world.spawn(new Location(world, 2.5, 4.1, 6.5), StorageMinecart.class);
-                window = storage.getInventory();
+                Location start = new Location(world, 2.5, 4.1, 6.5);
+                storage = args[0].equals("hopper-window")
+                        ? world.spawn(start, HopperMinecart.class) : world.spawn(start, StorageMinecart.class);
+                window = ((InventoryHolder) storage).getInventory();
+                check(window.getSize() == (args[0].equals("hopper-window") ? 5 : 27), "storage cart type");
                 window.setItem(0, new ItemStack(Material.DIAMOND, 3));
                 window.setItem(1, new ItemStack(Material.DIAMOND, 5));
                 window.setItem(2, new ItemStack(Material.DIAMOND, 7));
@@ -344,7 +351,8 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
         check(playerCount == transferred && cartCount == 15 - transferred,
                 "storage cart transfer, guest=" + playerCount + " cart=" + cartCount);
         check(cancelledClick == denied, "storage cart click, denied=" + denied);
-        // Exercise the drag hook on the same real view, independently of the wire shift-click.
+        // Exercise opening and dragging independently of the wire shift-click.
+        expect(new PlayerInteractEntityEvent(guest, storage), denied);
         ItemStack stack = new ItemStack(Material.DIAMOND);
         expect(new InventoryDragEvent(guest.getOpenInventory(), null, stack, false,
                 java.util.Collections.singletonMap(0, stack)), denied);

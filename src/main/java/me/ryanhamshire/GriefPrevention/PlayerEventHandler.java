@@ -104,7 +104,6 @@ import org.bukkit.entity.Player;
 import org.bukkit.entity.Tameable;
 import org.bukkit.entity.Vehicle;
 import org.bukkit.entity.minecart.PoweredMinecart;
-import org.bukkit.entity.minecart.StorageMinecart;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -1264,7 +1263,8 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
     private @Nullable Supplier<String> vehicleContainerDenial(
         Player player, PlayerData playerData, Vehicle vehicle, Event event
     ) {
-        boolean cart = vehicle instanceof StorageMinecart || vehicle instanceof PoweredMinecart;
+        // Hopper carts hold items too, even though Bukkit gives them a separate type from chest carts.
+        boolean cart = vehicle instanceof PoweredMinecart || (vehicle instanceof Minecart && vehicle instanceof InventoryHolder);
         if (cart && playerData.siegeData != null) return () -> dataStore.getMessage(Messages.SiegeNoContainers);
         boolean combat = cart && !instance.config_pvp_allowContainerAccess && playerData.inPvpCombat();
         if (!combat && !(instance.config_claims_preventTheft && vehicle instanceof InventoryHolder)) return null;

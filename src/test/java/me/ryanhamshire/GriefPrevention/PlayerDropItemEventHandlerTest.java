@@ -8,6 +8,7 @@ import org.bukkit.World;
 import org.bukkit.block.Chest;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.minecart.HopperMinecart;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
@@ -113,6 +114,34 @@ public class PlayerDropItemEventHandlerTest
         when(top.getHolder()).thenReturn(holder);
         when(top.getSize()).thenReturn(27);
         return top;
+    }
+
+    @Test
+    void anOpenHopperCartCannotReceiveItemsAfterSiegeStarts()
+    {
+        Player player = mock(Player.class);
+        when(player.getUniqueId()).thenReturn(PLAYER_UUID);
+        PlayerData data = new PlayerData();
+        when(dataStore.getPlayerData(PLAYER_UUID)).thenReturn(data);
+        World world = mock(World.class);
+        when(plugin.claimsEnabledForWorld(world)).thenReturn(true);
+        HopperMinecart cart = mock(HopperMinecart.class);
+        when(cart.getWorld()).thenReturn(world);
+        Inventory top = mock(Inventory.class);
+        when(top.getHolder()).thenReturn(cart);
+        when(top.getSize()).thenReturn(5);
+        InventoryClickEvent event = mock(InventoryClickEvent.class);
+        when(event.getInventory()).thenReturn(top);
+        when(event.getWhoClicked()).thenReturn(player);
+        when(event.getRawSlot()).thenReturn(6);
+        when(event.getAction()).thenReturn(InventoryAction.MOVE_TO_OTHER_INVENTORY);
+        PlayerEventHandler handler = new PlayerEventHandler(dataStore, plugin);
+
+        handler.onInventoryClick(event);
+        verify(event, never()).setCancelled(true);
+        data.siegeData = new SiegeData(player, mock(Player.class), mock(Claim.class));
+        handler.onInventoryClick(event);
+        verify(event).setCancelled(true);
     }
 
     @Test

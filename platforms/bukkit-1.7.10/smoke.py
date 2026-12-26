@@ -44,8 +44,8 @@ def exercise(owner, guest, console, restart, machine):
         guest.send(0x0e, guest.opened[-1][:1] + body)
         console(None, f"GP3D_WINDOW_CLICK slot={slot}")
 
-    def storage_window():
-        line = console("gp3dprobe cart-window", "GP3D_STORAGE_ID ")
+    def storage_window(kind):
+        line = console(f"gp3dprobe {kind}-window", "GP3D_STORAGE_ID ")
         cart = int(line.split("GP3D_STORAGE_ID ")[1].strip())
         guest.wait(lambda: guest.loc[0] == 2.5, "storage rail teleport")
         windows = len(guest.opened)
@@ -94,13 +94,18 @@ def exercise(owner, guest, console, restart, machine):
         shift_diamonds(1, 5)
         probe("retained")
         guest.send(0x0d, guest.opened[-1][:1])
-        if not isinstance(guest, FmlClient):
-            storage_window()
+        # Check the chest denial before the cart interaction events consume
+        # the same player's permission message cooldown.
         probe("setup")
         guest.wait(lambda: guest.loc[0] == 9.5, "return to single chest")
         start = len(guest.chats)
+        windows = len(guest.opened)
         guest.click(8, 4, 9)
         guest.wait_chat("permission to use", since=start)
+        if len(guest.opened) != windows:
+            raise AssertionError("Revoked guest reopened the chest")
+        storage_window("cart")
+        storage_window("hopper")
         command("/abandonclaim", "Claim abandoned")
         probe("deleted")
         return
