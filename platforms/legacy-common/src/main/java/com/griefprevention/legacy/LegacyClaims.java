@@ -8,7 +8,9 @@ import com.griefprevention.claims.ClaimPlacement;
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.claims.ClaimSnapshotIndex;
 import com.griefprevention.claims.ClaimTrustLevel;
+import com.griefprevention.claims.ShapedClaimSettings.Shortfall;
 import com.griefprevention.claims.ClaimTrustSnapshot;
+import com.griefprevention.geometry.OrthogonalPoint2i;
 import com.griefprevention.persistence.ClaimDocument;
 import com.griefprevention.persistence.ClaimFileStore;
 import com.griefprevention.persistence.PlayerDataDocument;
@@ -50,6 +52,7 @@ public final class LegacyClaims
     private final int minY, maxY;
     private final LegacyAccounts accounts;
     private final LegacyStaff staff = new LegacyStaff();
+    private final Map<UUID, LegacyShovelMode> modes = new HashMap<>();
     private final Map<UUID, String> online = new HashMap<>();
     // Display only. Permission grants and identity resolution must use live sessions.
     private final Map<UUID, String> names = new HashMap<>();
@@ -64,6 +67,7 @@ public final class LegacyClaims
         String render(String key, String fallback, Object... args);
     }
     public final LegacyCommands commands;
+    public final LegacyToolSettings tools;
     private final ClaimSnapshotIndex index = new ClaimSnapshotIndex();
     private Map<Long, ClaimDocument> documents = new LinkedHashMap<>();
     private long nextId;
@@ -85,6 +89,7 @@ public final class LegacyClaims
         index.rebuild(loaded.snapshots());
         nextId = loaded.nextClaimId();
         accounts = new LegacyAccounts(folder);
+        tools = new LegacyToolSettings(com.griefprevention.compat.Compat.readString(folder.resolve("config.yml")));
         commands = new LegacyCommands(folder, LOG);
         try (Reader reader = new java.io.InputStreamReader(
                 LegacyClaims.class.getResourceAsStream("/gp3d-legacy.properties"), StandardCharsets.UTF_8))
@@ -158,6 +163,7 @@ public final class LegacyClaims
     {
         online.put(Objects.requireNonNull(id), Objects.requireNonNull(name));
         names.put(id, name);
+        modes.remove(id);
         staff.join(id, canIgnore, canAdmin);
     }
 
@@ -170,6 +176,7 @@ public final class LegacyClaims
     public synchronized void quit(UUID id)
     {
         online.remove(id);
+        modes.remove(id);
         staff.quit(id);
         accounts.quit(id);
     }
@@ -217,6 +224,45 @@ public final class LegacyClaims
         return staff.adminMode(player);
     }
 
+    public synchronized LegacyShovelMode shovelMode(UUID id)
+    {
+        LegacyShovelMode mode = modes.getOrDefault(id, LegacyShovelMode.BASIC);
+        if (staff.adminMode(id)) return mode == LegacyShovelMode.ADMIN_3D ? mode : LegacyShovelMode.ADMIN;
+        if (mode == LegacyShovelMode.ADMIN_3D)
+        {
+            modes.remove(id);
+            return LegacyShovelMode.BASIC;
+        }
+        return mode;
+    }
+
+    private void setMode(UUID id, String name, Consumer<String> reply)
+    {
+        LegacyShovelMode mode;
+        switch (name)
+        {
+            case "2d": mode = LegacyShovelMode.SUBDIVIDE; break;
+            case "3d": mode = LegacyShovelMode.SUBDIVIDE_3D; break;
+            case "shaped": mode = LegacyShovelMode.SHAPED; break;
+            case "shapedsubdivide": mode = LegacyShovelMode.SHAPED_SUBDIVIDE; break;
+            case "admin3d": mode = LegacyShovelMode.ADMIN_3D; break;
+            default: throw new IllegalArgumentException("usage");
+        }
+        checkMode(mode.subdivision, mode.volume, mode.shaped);
+        staff.setAdminMode(id, mode == LegacyShovelMode.ADMIN_3D);
+        modes.put(id, mode);
+        reply.accept(message(name));
+        if (mode == LegacyShovelMode.SUBDIVIDE || mode == LegacyShovelMode.SUBDIVIDE_3D)
+            reply.accept(message("subvideo"));
+    }
+
+    private void checkMode(boolean sub, boolean volume, boolean shaped)
+    {
+        require(!sub || !volume || tools.allow3DSubdivisions, "disabled3d");
+        if (shaped) require(sub ? tools.shaped.allowShapedSubdivisions() : tools.shaped.allowShapedClaims(),
+                sub ? "disabledsubshape" : "disabledshape");
+    }
+
     public synchronized boolean canEdit(UUID player, ClaimSnapshot claim, boolean admin)
     {
         return online.containsKey(player) && owns(claim, player, admin);
@@ -255,7 +301,7 @@ public final class LegacyClaims
         }
         catch (IllegalArgumentException | ArithmeticException ex)
         {
-            reply.accept(message(ex.getMessage() == null ? "usage" : ex.getMessage()));
+            reply.accept(rejection(ex));
         }
         catch (IOException ex)
         {
@@ -471,6 +517,23 @@ public final class LegacyClaims
         }
     }
 
+    private static final class SizeLimit extends IllegalArgumentException
+    {
+        final int minimum;
+
+        SizeLimit(Shortfall problem, boolean resizing)
+        {
+            super(problem.rule() == Shortfall.Rule.TOO_SMALL ? "minarea" : resizing ? "resizenarrow" : "narrow");
+            minimum = problem.minimum();
+        }
+    }
+
+    private String rejection(RuntimeException ex)
+    {
+        if (ex instanceof SizeLimit) return format(ex.getMessage(), "", ((SizeLimit) ex).minimum);
+        return message(ex.getMessage() == null ? "usage" : ex.getMessage());
+    }
+
     private String message(String key)
     {
         return format(messages.getProperty(key) == null ? "usage" : key, "");
@@ -482,7 +545,8 @@ public final class LegacyClaims
         // Keep explicit overrides from pre-localization servers intact.
         if (messages.containsKey(key))
         {
-            if ("show".equals(key) || "trustlist".equals(key) || "trustdenied".equals(key))
+            if ("show".equals(key) || "trustlist".equals(key) || "trustdenied".equals(key)
+                    || "narrow".equals(key) || "resizenarrow".equals(key) || "minarea".equals(key))
                 fallback = fallback.replace("{0}", String.valueOf(args[0]));
             return LegacyMessages.color(fallback);
         }
@@ -547,9 +611,16 @@ public final class LegacyClaims
                 reply.accept(message(staff.toggleIgnore(id) ? "ignoreon" : "ignoreoff"));
                 return true;
             }
+            if ("mode".equals(op))
+            {
+                require(args.length == 2, "usage");
+                setMode(id, args[1], reply);
+                return true;
+            }
             if ("adminmode".equals(op) || "basicmode".equals(op))
             {
                 staff.setAdminMode(id, "adminmode".equals(op));
+                modes.remove(id);
                 reply.accept(message(op));
                 return true;
             }
@@ -647,7 +718,7 @@ public final class LegacyClaims
         }
         catch (IllegalArgumentException | ArithmeticException ex)
         {
-            reply.accept(message(ex.getMessage() == null ? "usage" : ex.getMessage()));
+            reply.accept(rejection(ex));
         }
         catch (IOException ex)
         {
@@ -706,6 +777,7 @@ public final class LegacyClaims
     {
         boolean sub = op.startsWith("sub"), shaped = op.endsWith("shape");
         boolean volume = "3d".equals(op) || ("sub".equals(op) && args.length == 3);
+        checkMode(sub, volume, shaped);
         boolean administrative = "admin".equals(op) || (!sub && staff.adminMode(id));
         require(!administrative || admin, "owner");
         if (sub)
@@ -724,8 +796,17 @@ public final class LegacyClaims
             require(volume ? args.length == 3 : args.length <= 2, "usage");
             int radius = args.length == 1 ? 4 : Integer.parseInt(args[1]);
             int top = volume ? Math.addExact(y, Math.subtractExact(Integer.parseInt(args[2]), 1)) : maxY;
-            bounds = LegacyGeometry.rectangle(x, volume ? y : minY, z, radius, top);
+            bounds = args.length == 1 && !sub && !administrative ? tools.defaultBounds(x, z, minY, top)
+                    : LegacyGeometry.rectangle(x, volume ? y : minY, z, radius, top);
         }
+        createBounds(id, world, sub ? current : null, administrative, volume, bounds);
+    }
+
+    private ClaimSnapshot createBounds(UUID id, String world, ClaimSnapshot current, boolean administrative,
+                                       boolean volume, ClaimBounds bounds) throws IOException
+    {
+        boolean sub = current != null;
+        require(!sub || !current.subdivision() || tools.allowNestedSubClaims, "nesteddisabled");
         ClaimSnapshot created = new ClaimSnapshot(nextId, world, sub || administrative ? null : id,
                 sub ? current.id() : null, bounds, volume, sub);
         ClaimDocument doc = ClaimDocument.create(created, System.currentTimeMillis());
@@ -734,6 +815,57 @@ public final class LegacyClaims
             doc = doc.withInheritNothing(true);
         }
         replace(doc, null);
+        return created;
+    }
+
+    /** Revalidate the original parent, mode and live authority when committing the last click. */
+    public synchronized ClaimSnapshot drawSelection(UUID id, boolean admin, String world, LegacyShovelMode mode,
+            ClaimSnapshot parent, List<BlockPoint> corners, Consumer<String> reply)
+    {
+        try
+        {
+            require(online.containsKey(id) && mode == shovelMode(id) && !world.trim().isEmpty()
+                    && world.indexOf(';') < 0, "identity");
+            require(mode != LegacyShovelMode.BASIC && mode != LegacyShovelMode.ADMIN, "usage");
+            require(mode.subdivision == (parent != null), "owner");
+            require(mode != LegacyShovelMode.ADMIN_3D || admin, "owner");
+            checkMode(mode.subdivision, mode.volume, mode.shaped);
+            if (parent != null)
+            {
+                require(parent.equals(index.get(parent.id())) && parent.worldKey().equals(world)
+                        && owns(parent, id, admin), "owner");
+                require(mode.volume || !parent.threeDimensional(), "height");
+            }
+            ClaimBounds bounds;
+            int bottom = parent == null ? minY : parent.bounds().minY();
+            if (mode.shaped)
+            {
+                List<OrthogonalPoint2i> path = new ArrayList<>();
+                for (BlockPoint p : corners) path.add(new OrthogonalPoint2i(p.x(), p.z()));
+                bounds = LegacyGeometry.shape(path, bottom, maxY);
+            }
+            else
+            {
+                require(corners.size() == 2, "usage");
+                BlockPoint a = corners.get(0), b = corners.get(1);
+                bounds = ClaimBounds.rectangle(a.x(), mode.volume ? a.y() : bottom, a.z(),
+                        b.x(), mode.volume ? b.y() : maxY, b.z());
+            }
+            ClaimSnapshot created = createBounds(id, world, parent, mode == LegacyShovelMode.ADMIN_3D, mode.volume, bounds);
+            String action = mode.subdivision ? (mode.shaped ? "subshape" : "sub") : mode.shaped ? "drawshape" : "admin";
+            reply.accept(format("created", "", created.id(), available(id), action));
+            return created;
+        }
+        catch (IllegalArgumentException | ArithmeticException ex)
+        {
+            reply.accept(rejection(ex));
+        }
+        catch (IOException ex)
+        {
+            LOG.log(Level.SEVERE, "Could not save shovel selection", ex);
+            reply.accept(message("io"));
+        }
+        return null;
     }
 
     private void changeOwner(UUID actor, ClaimDocument doc, String op, String[] args) throws IOException
@@ -881,6 +1013,13 @@ public final class LegacyClaims
         boolean creating = !documents.containsKey(claim.id());
         if (!claim.subdivision() && claim.ownerId() != null)
         {
+            ClaimBounds old = creating ? null : index.get(claim.id()).bounds();
+            // Loading, transferring and changing trust on an older small claim remain legal.
+            if (!bounds.equals(old))
+            {
+                Shortfall problem = tools.shortfall(bounds, old);
+                if (problem != null) throw new SizeLimit(problem, !creating);
+            }
             List<ClaimSnapshot> all = index.snapshots();
             UUID owner = claim.ownerId();
             boolean acquiring = creating || !owner.equals(index.get(claim.id()).ownerId());
@@ -941,12 +1080,16 @@ public final class LegacyClaims
         require(level != ClaimTrustLevel.EDIT && level != ClaimTrustLevel.NEIGHBOR, "usage");
         ClaimTrustSnapshot trust = doc.trust();
         require(owner || (allows(doc.snapshot(), actor, ClaimTrustLevel.MANAGE)
-                && level != ClaimTrustLevel.MANAGE && !trust.managerIdentifiers().contains(target)), "owner");
+                && level != ClaimTrustLevel.MANAGE), "owner");
         if (!revoke)
         {
+            require(owner || !trust.managerIdentifiers().contains(target), "owner");
             save(doc.withTrust(trust.grant(target, level)));
             return;
         }
+        UUID recipient = UUID.fromString(target);
+        // A local deny would demote an inherited manager even without a direct grant.
+        require(owner || !allows(doc.snapshot(), recipient, ClaimTrustLevel.MANAGE), "demote");
         Map<Long, ClaimDocument> updated = new LinkedHashMap<>(documents);
         for (ClaimDocument candidate : documents.values())
         {
@@ -958,13 +1101,13 @@ public final class LegacyClaims
             }
             if (ancestor.id().equals(doc.snapshot().id()))
             {
-                require(owner || !candidate.trust().managerIdentifiers().contains(target), "owner");
+                require(owner || !candidate.trust().managerIdentifiers().contains(target), "demote");
                 ClaimTrustSnapshot revoked = candidate.trust().revoke(target);
                 // An explicit grant on the parent would immediately re-enable this player.
                 // Apply a local deny when revoking inherited or public trust in the selected claim.
                 if (candidate == doc && (revoked.hasPublicPermission(ClaimTrustLevel.ACCESS)
                         || (ancestor.subdivision() && !doc.inheritNothing()
-                        && allows(index.get(ancestor.parentId()), UUID.fromString(target), ClaimTrustLevel.ACCESS))))
+                        && allows(index.get(ancestor.parentId()), recipient, ClaimTrustLevel.ACCESS))))
                 {
                     java.util.Set<String> denied = new java.util.LinkedHashSet<>(revoked.deniedIdentifiers());
                     denied.add(target);

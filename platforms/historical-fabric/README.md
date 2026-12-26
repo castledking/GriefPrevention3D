@@ -15,11 +15,15 @@ Experimental dedicated-server adapters. Pick exactly one JAR matching both the M
 | 1.7.10 | [Ornithe Gen1](https://meta.ornithemc.net/v3/versions/gen1/quilt-loader/1.7.10/0.31.0-beta.9/server/json) | Quilt 0.31.0-beta.9 | `OrnitheGen1-1.7.10.jar` | Functional tests and restart |
 | 1.7.10 | [Legacy Fabric](https://meta.legacyfabric.net/v2/versions/loader/1.7.10/0.19.3) | Fabric 0.19.3 | `LegacyFabric-1.7.10.jar` | Functional tests and restart |
 
+The release filenames label both Ornithe generations explicitly. The Beta 1.7.3 download defaults to Gen1, which works with the stock Gen1 server profiles on both loaders. The 1.7.10 download defaults to Gen2. If your server uses the other mapping generation, select the alternate file for that same Minecraft version. Install only one. Beta Gen2 on Quilt needs the [server mapping setup](#ornithe-gen2-beta-on-quilt).
+
 ## Joining Legacy Fabric 1.7.10
 
 Use a **release 1.7.10** client. Vanilla works on the baseline server. A Beta 1.7.3 client uses a different protocol. In isolated tests it showed “End of stream” before the server recorded a login, both with and without GP3D. To play Beta, use a matching Beta server such as Babric.
 
-Two vanilla 1.7.10 clients joined a local Legacy Fabric server with the staged 20.0.0 JAR. The owner received a kit, claimed 49 blocks and inspected the claim. After granting build trust, the other player's name appeared on the yellow row of `/trustlist`. The account had 51 blocks left. These gameplay tests used isolated offline profiles. The online-mode controls reached authentication, which the isolated environment could not complete.
+Before the minimum-size change, two vanilla 1.7.10 clients joined a local Legacy Fabric server. The owner received a kit, claimed 49 blocks and inspected the claim. After granting build trust, the other player's name appeared on the yellow row of `/trustlist`. These gameplay tests used isolated offline profiles. The online-mode controls reached authentication, which the isolated environment could not complete.
+
+For Beta 1.7.3, the original vanilla client and server use historical Minecraft login endpoints. A stock client joined a Babric test server on loopback in offline mode. This test does not establish public authentication support. Keep offline tests isolated. A whitelist alone cannot authenticate a player name.
 
 ## Messages and language
 
@@ -32,7 +36,46 @@ Messages:
     Text: '&eNext kit in {0}.'
 ```
 
-Beta splits long replies across chat packets and keeps the active color. Both versions support legacy color codes such as `&b`. The server uses the same owner message for `/claim show` and the investigation stick. `/claimslist` shows the world, coordinates, cost and remaining balance. `/trustlist` groups players by permission and includes a color key.
+Beta splits long replies at word boundaries where possible and carries the active color into the next packet. On 1.7.10 the client chooses line breaks according to chat width. GP3D sends styled chat components so the color survives wrapping. Both versions support legacy color codes such as `&b`. The server uses the same owner message for `/claim show` and the investigation stick. `/claimslist` shows the world, coordinates, cost and remaining balance. `/trustlist` groups players by permission and includes a color key.
+
+## Shovel modes and size limits
+
+On Babric, Legacy Fabric and either generation of Ornithe, equip the golden shovel for about 15 ticks to see the basic or administrative mode and your balance. Right-click two opposite corners to claim land. You can aim at a distant block and right-click in the air. To resize an ordinary rectangle, click its existing corner and then the new location. Changing slots cancels unfinished selections.
+
+| Mode | Commands | What to click |
+| --- | --- | --- |
+| Basic | `/basicclaims`, `/bc`, `/claim mode basic` | Opposite corners of a full-height claim |
+| Subdivision | `/subdivideclaim`, `/subdivideclaims`, `/sc`, `/claim mode 2d` | Two corners inside a parent claim |
+| 3D subdivision | `/3dsubdivideclaims`, `/3dsubdivideclaim`, `/3dsc`, `/sc3d`, `/subdivide3d`, `/3dsubdivide`, `/claim mode 3d` | Opposite corners including the intended bottom and top heights |
+| Shaped | `/shapedclaim`, `/shapedclaims`, `/claim mode shaped` | Click 4–64 corners along X or Z, then click the first column again |
+| Shaped subdivision | `/shapedsubdivideclaim`, `/shapedsubdivideclaims`, `/shapedsubdivide`, `/ssc`, `/claim mode shapedsubdivide` | Close the same kind of outline inside a parent |
+| 3D administrative | `/3dac`, `/3dadminclaims`, `/aclaim mode admin3d` | Two opposite corners, operators only |
+
+Right-click with a stick to inspect a block nearby or at a distance. Sneak and right-click to see nearby claims around your position. The [marker rules](#player-commands) apply to both actions.
+
+To customize these defaults, merge the keys into the existing sections of `plugins/GriefPreventionData/config.yml` and restart. Older files may omit the new keys. The two tools must be different. Distance and radius accept 1–512 blocks and preview duration accepts 1–12,000 ticks.
+
+```yaml
+GriefPrevention:
+  VisualizationTicks: 200
+  Claims:
+    MinimumWidth: 5
+    MinimumArea: 100
+    ShapedMinimumWidth: 1
+    ShapedMinimumArea: 25
+    Allow3DSubdivisions: true
+    AllowNestedSubClaims: true
+    AllowShapedClaims: true
+    AllowShapedSubClaims: true
+    InvestigationTool: STICK
+    ModificationTool: GOLDEN_SHOVEL
+    InvestigationDistance: 100
+    NearbyRadius: 150
+```
+
+The size checks apply to player-owned top-level claims. Existing small claims load unchanged. Subdivisions use the parent's land and cost no extra blocks. With default settings, `/claim` creates a 10×10 square. A 5×20 rectangle also qualifies. A 4×25 rectangle fails the width check.
+
+Fresh-install tests used a stock 1.7.10 client on Legacy Fabric and protocol 14 clients with an extended stone test area on Babric. Both rejected 7×7 and 4×25 selections without charging the player, accepted a 100-block rectangle, saved both 2D and 3D subdivisions, and rejected 24-block shapes while accepting 25. The broader protection matrix explicitly uses one-block minima for compact test plots.
 
 ## Claim kit
 
@@ -163,7 +206,11 @@ Each row runs twice in the same disposable directory under `build/`, with a new 
 * Two custom block entities in the test mod run once through the real world tick loop. One starts in a claim and one starts outside. Both try to replace a block, change metadata via the world and chunk, look up inventories through both APIs and use references acquired before the tick. They read, extract and insert items in chests, dispensers and furnaces, and write through a cached double chest. On 1.7.10 they also test brewing stands, hoppers and droppers. A subsequent player command checks the resulting world and slots. Both directions across the boundary must fail. Same-claim and wilderness-to-wilderness operations must work.
 * A [separate machine](src/fixture/java/com/griefprevention/fixture/RetainedMachine.java) keeps references to a stack it reads and a stack it inserts. The owner then creates a claim around the destination chest. A second machine starts inside the claim and loses access when the owner shrinks the boundary. Each machine edits the retained objects on a later tick without calling the chest again. Before the fix, both Ornithe Gen2 Fabric games reported five stone and wool metadata 4 in the newly claimed chest. With the fix both protected chests kept seven stone and five white wool. The wilderness and same-claim controls ended with five stone and five yellow wool. The server verified all four inventories again after restart.
 * On 1.7.10 the machines use the vanilla hopper insertion and loose-item pickup helpers with a single chest, a double chest, a chest minecart and a detached test tile with its own inventory implementation. The helpers must return a rejected stack intact and leave a rejected drop available. A combined inventory must reject the transfer when either half is inaccessible. The two machines exercise opposite halves.
-* Both machines also schedule a custom block with no block entity. Each tries to start a callback on its own side of the boundary and one across it. The local callback attempts a block write and a chest extraction on each side. A separately queued control inside the claim signals completion. The clients verify the markers and chest contents before and after restart. On 1.7.10 the second machine uses the separate `loadScheduledTick` queue API. The test removes the custom blocks before shutdown. It checks the persisted results of completed callbacks, leaving replay of pending ticks across restart unverified.
+* Both machines also schedule a custom block with no block entity. Each tries to start a callback on its own side of the boundary and one across it. The local callback attempts a block write and a chest extraction on each side. A separately queued control inside the claim signals completion. The clients verify the markers and chest contents before and after restart. On 1.7.10 the second machine uses the separate `loadScheduledTick` queue API.
+* [QueuedMachine](src/fixture/java/com/griefprevention/fixture/QueuedMachine.java) schedules work at X=42 and X=46 against separate blocks and chests at X=44. Shrinking the claim from radius four to three swaps which source can edit the target and take one of its two diamond blocks. Both callbacks must run exactly once, leave a local marker and produce the expected block, stack counts, item metadata and empty slots. The fixture checks these results again after restart.
+* The next pair queues while the claim is smaller. Staff expands the claim, transfers it to the guest and loses permission to resize it. The server stops with both callbacks pending. The guest verifies ownership on restart and the clients check that the two outcomes have reversed. Minecraft 1.7.10 restores the original pending ticks from Anvil. Beta 1.7.3 saves the blocks but loses its tick queue. The Beta fixture verifies that the queue is empty and explicitly reschedules unfinished work from the saved blocks and markers. Mods on Beta need their own recovery mechanism.
+
+The queued machine checks passed on all ten baseline configurations and again on Babric with StationAPI 2.0.0-alpha.6.5 and Legacy Fabric with Legacy Fabric API 1.13.5. Across 24 server boots the logs showed exactly 48 callbacks, one at each expected position per scenario. Private mod schedulers remain unverified.
 
 Before the tick checks, the Ornithe Fabric fixture on **both** games reported `Tile tick from 12 to 11, wrote=true, lookup=true, read=true, extracted=true` on a claimed target. The initial mixed pickup fixture on 1.7.10 also failed with the protected item first. The first drop was denied, but the permitted drop remained on the ground. The cached double chest test on Ornithe Fabric 1.7.10 then reported `Blocked machine insertion lost an item`. The hopper helper reported a successful transfer even though the protected chest refused the write. Before the scheduler checks, both Ornithe Fabric servers reported `Scheduled machine at 10,105, ran=true, wrote=true, took=true` on the claimed side. These cases are part of the regular suite.
 
@@ -252,7 +299,7 @@ The bundled Lifecycle Events 0.6.0 invoked shutdown twice on 1.7.10. OSL’s `Co
 
 StationAPI replaces the vanilla chunk implementation. The machine fixture initially changed protected metadata through its `FlattenedChunk` override even with the vanilla checks active. The Babric JAR alone includes an optional Mixin for that override, block entity replacement and the StationAPI block-state write paths. The metadata case is directly tested. Without StationAPI, Fabric Loader logs a warning about the absent optional `FlattenedChunk` class. The plain Babric suite passed again with the same artifact. Other versions of StationAPI and custom world heights are unverified.
 
-StationAPI on Beta and OSL 0.28.0 on 1.7.10 close their block registries before the first login. The fixture registers its custom block during block initialization on those profiles. On StationAPI it calls the public registry API. The fixture reserves numeric ID 190 on Beta and 245 on 1.7.10 in disposable worlds.
+The fixture registers its custom block during block initialization, before Beta loads saved chunks or StationAPI and OSL close their registries. Delaying registration until first use left the custom block unavailable after a plain Babric restart. On StationAPI the fixture calls the public registry API. It reserves numeric ID 190 on Beta and 245 on 1.7.10 in disposable worlds.
 
 StationAPI assigns packet types at runtime. For this probe only, three protocol clients run on a worker thread in the fixture JVM to use its loaded packet registry. All three connect over loopback TCP, submit ordinary offline logins and perform the same assertions as the baseline. This exercises server behavior with StationAPI installed. It does not establish compatibility with an unmodified client, online authentication or an independent modpack.
 

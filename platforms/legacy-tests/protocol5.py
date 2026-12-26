@@ -86,14 +86,45 @@ def check_status(port):
         time.sleep(.1)
 
 
+_COLORS = dict(zip(("black", "dark_blue", "dark_green", "dark_aqua", "dark_red", "dark_purple",
+                    "gold", "gray", "dark_gray", "blue", "green", "aqua", "red", "light_purple",
+                    "yellow", "white"), "0123456789abcdef"))
+_MODIFIERS = (("obfuscated", "k"), ("bold", "l"), ("strikethrough", "m"), ("underlined", "n"), ("italic", "o"))
+
+
 def _text(component):
-    if isinstance(component, dict):
-        return (component.get("text", component.get("translate", ""))
-                + "".join(map(_text, component.get("with", [])))
-                + "".join(map(_text, component.get("extra", []))))
-    if isinstance(component, list):
-        return "".join(map(_text, component))
-    return str(component)
+    """Flatten component styles for legacy assertions, preserving any inline codes verbatim."""
+    result = []
+    previous = ""
+
+    def visit(node, color="", modifiers=""):
+        nonlocal previous
+        if isinstance(node, list):
+            for child in node:
+                visit(child, color, modifiers)
+            return
+        if isinstance(node, dict):
+            if "color" in node:
+                color = _COLORS.get(node["color"], "")
+            modifiers = "".join(code for key, code in _MODIFIERS if node.get(key, code in modifiers))
+            text = node.get("text", node.get("translate", ""))
+        else:
+            text = str(node)
+        if text:
+            style = color + modifiers
+            if style != previous:
+                if previous and not color:
+                    result.append("§r")
+                result.extend("§" + code for code in style)
+                previous = style
+            result.append(text)
+        if isinstance(node, dict):
+            for field in ("with", "extra"):
+                for child in node.get(field, []):
+                    visit(child, color, modifiers)
+
+    visit(component)
+    return "".join(result)
 
 
 class Client:
@@ -103,6 +134,7 @@ class Client:
         self.name = name
         self.loc = None
         self.chats = []
+        self.chat_components = []
         self.completions = []
         self.blocks = []
         self.opened = []
@@ -150,7 +182,10 @@ class Client:
                         self.keep_alives += 1
                     elif kind == 2:
                         data = io.BytesIO(body)
-                        self.chats.append(_text(json.loads(data.read(_read_varint(data)))))
+                        component = json.loads(data.read(_read_varint(data)))
+                        text = _text(component)
+                        self.chat_components.append(component)
+                        self.chats.append(text)
                     elif kind == 8:
                         x, stance, z, yaw, pitch, _ = struct.unpack(">dddff?", body)
                         feet = stance - 1.62

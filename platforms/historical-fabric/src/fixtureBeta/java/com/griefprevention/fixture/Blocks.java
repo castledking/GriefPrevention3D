@@ -1,5 +1,6 @@
 package com.griefprevention.fixture;
 
+import com.griefprevention.fixture.mixin.ScheduledTicksAccess;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.global.LightningBoltEntity;
@@ -17,6 +18,7 @@ import net.minecraft.network.packet.PlayerInteractEntityPacket;
 import net.minecraft.server.ServerPlayerInteractionManager;
 import net.minecraft.server.entity.living.player.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.world.ScheduledTick;
 import net.minecraft.world.World;
 
 final class Blocks
@@ -24,12 +26,18 @@ final class Blocks
     abstract static class TickBlock extends Block
     {
         static final int ID = 190;
+        static final boolean SAVES_TICKS = false;
 
         TickBlock() { super(ID, Material.STONE); }
 
         void schedule(World world, int x, int y, int z, int delay)
         {
             world.scheduleTick(x, y, z, ID, delay);
+        }
+
+        boolean pending(World world, int x, int y, int z)
+        {
+            return ((ScheduledTicksAccess) world).gp3dTest$pending().contains(new ScheduledTick(x, y, z, ID));
         }
     }
 

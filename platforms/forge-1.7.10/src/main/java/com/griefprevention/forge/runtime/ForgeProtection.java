@@ -2,6 +2,7 @@ package com.griefprevention.forge.runtime;
 
 import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.claims.ClaimSnapshot;
+import com.griefprevention.legacy.LegacyChatPart;
 import com.griefprevention.legacy.LegacyClaims;
 import com.griefprevention.legacy.LegacyCommands;
 import com.griefprevention.legacy.LegacyDataFolder;
@@ -34,6 +35,7 @@ import net.minecraft.entity.passive.EntityPig;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.entity.projectile.EntityFireball;
+import net.minecraft.entity.projectile.EntityPotion;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.inventory.InventoryLargeChest;
@@ -43,9 +45,13 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.network.play.server.S23PacketBlockChange;
+import net.minecraft.potion.Potion;
+import net.minecraft.potion.PotionEffect;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ChatComponentText;
+import net.minecraft.util.ChatStyle;
 import net.minecraft.util.DamageSource;
+import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.world.World;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.FakePlayer;
@@ -267,7 +273,25 @@ public final class ForgeProtection extends BlockGuards
     {
         for (String line : message.split("\\r?\\n"))
         {
-            if (!line.isEmpty()) player.func_145747_a(new ChatComponentText(line));
+            List<LegacyChatPart> parts = LegacyChatPart.parse(line);
+            // A neutral parent keeps later siblings from inheriting the first run's formatting.
+            ChatComponentText root = parts.size() > 1 ? new ChatComponentText("") : null;
+            for (LegacyChatPart part : parts)
+            {
+                ChatComponentText run = new ChatComponentText(part.text);
+                ChatStyle style = run.func_150256_b();
+                if (part.color != 0)
+                    for (EnumChatFormatting color : EnumChatFormatting.values())
+                        if (color.func_96298_a() == part.color) style.func_150238_a(color);
+                if (part.bold) style.func_150227_a(true);
+                if (part.italic) style.func_150217_b(true);
+                if (part.underlined) style.func_150228_d(true);
+                if (part.strikethrough) style.func_150225_c(true);
+                if (part.obfuscated) style.func_150237_e(true);
+                if (root == null) root = run;
+                else root.func_150257_a(run);
+            }
+            if (root != null) player.func_145747_a(root);
         }
     }
 
@@ -527,6 +551,43 @@ public final class ForgeProtection extends BlockGuards
         return target.func_70097_a(damage, amount);
     }
 
+    private static boolean maySplash(EntityLivingBase source, EntityLivingBase target)
+    {
+        if (active == null || target.field_70170_p.field_72995_K || source == target) return true;
+        if (source instanceof EntityPlayer) return active.mayAttack((EntityPlayer) source, target);
+        // Keep hostile mob combat. Dispensers and unknown throwers have no grant inside claims.
+        if (source != null && target instanceof EntityPlayer) return true;
+        return active.canBuild(null, target.field_70170_p, x(target), y(target), z(target));
+    }
+
+    public static void instantSplash(Potion effect, EntityLivingBase source, EntityLivingBase target,
+                                     int amplifier, double strength)
+    {
+        // Undead reverse the effects of instant health and instant damage.
+        Potion healing = target.func_70662_br() ? Potion.field_76433_i : Potion.field_76432_h;
+        if (effect == healing || effect == Potion.field_76443_y /* saturation */ || maySplash(source, target))
+            effect.func_76402_a(source, target, amplifier, strength);
+    }
+
+    public static void timedSplash(EntityLivingBase target, PotionEffect instance, EntityPotion shot)
+    {
+        Potion effect = Potion.field_76425_a[instance.func_76456_a()];
+        if (helpful(effect, target) || maySplash(shot.func_85052_h(), target))
+            target.func_70690_d(instance);
+    }
+
+    private static boolean helpful(Potion effect, EntityLivingBase target)
+    {
+        // Unknown effects require trust. Jump boost can let fenced animals escape.
+        return effect == Potion.field_76424_c || effect == Potion.field_76422_e // speed, haste
+                || effect == Potion.field_76420_g // strength
+                || effect == Potion.field_76428_l || effect == Potion.field_76429_m // regeneration, resistance
+                || effect == Potion.field_76426_n || effect == Potion.field_76427_o // fire resistance, water breathing
+                || effect == Potion.field_76441_p || effect == Potion.field_76439_r // invisibility, night vision
+                || effect == Potion.field_76434_w || effect == Potion.field_76444_x // health boost, absorption
+                || (effect == Potion.field_76430_j && target instanceof EntityPlayer);
+    }
+
     @SubscribeEvent public void lightning(EntityStruckByLightningEvent e)
     {
         // Vanilla replaces the pig directly, before any damage check can protect it.
@@ -571,6 +632,8 @@ public final class ForgeProtection extends BlockGuards
     @SubscribeEvent public void damage(LivingAttackEvent e)
     {
         Entity source = e.source.func_76346_g();
-        if (source instanceof EntityPlayer && !mayAttack((EntityPlayer) source, e.entityLiving)) e.setCanceled(true);
+        // Instant potions also reach this event. A thrower's own hit is never PvP.
+        if (source != e.entityLiving && source instanceof EntityPlayer && !mayAttack((EntityPlayer) source, e.entityLiving))
+            e.setCanceled(true);
     }
 }

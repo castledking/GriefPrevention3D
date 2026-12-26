@@ -5,6 +5,7 @@ import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.legacy.LegacyClaims;
 import com.griefprevention.legacy.LegacyMarker;
 import com.griefprevention.legacy.LegacyOutline;
+import com.griefprevention.legacy.LegacyTarget;
 import com.griefprevention.messages.MessageKey;
 import com.griefprevention.protection.BlockPoint;
 import org.bukkit.Location;
@@ -23,8 +24,6 @@ import static com.griefprevention.poseidon.PoseidonPlugin.send;
 /** One private, replaceable set of client-side markers for each viewer. */
 final class BetaInspection
 {
-    // Exact compass bearings still have tiny sine/cosine residuals.
-    private static final double EPSILON = 1.0e-10;
     private final PoseidonPlugin plugin;
     private final LegacyClaims claims;
     private final BetaSettings settings;
@@ -146,31 +145,10 @@ final class BetaInspection
     {
         World world = eye.getWorld();
         Vector look = eye.getDirection();
-        int x = eye.getBlockX(), y = eye.getBlockY(), z = eye.getBlockZ();
-        double dx = look.getX(), dy = look.getY(), dz = look.getZ();
-        if (!Double.isFinite(dx) || !Double.isFinite(dy) || !Double.isFinite(dz)) return null;
-        double tx = boundary(eye.getX(), x, dx), ty = boundary(eye.getY(), y, dy), tz = boundary(eye.getZ(), z, dz);
-        while (y >= 0 && y < 128 && world.isChunkLoaded(x >> 4, z >> 4))
-        {
-            switch (world.getBlockTypeIdAt(x, y, z))
-            {
-                // Match the pre-tag Paper tool's transparent blocks.
-                case 0: case 8: case 9: case 10: case 11: case 31: case 32: case 51: case 78: break;
-                default: return new Location(world, x, y, z);
-            }
-            double next = Math.min(tx, Math.min(ty, tz));
-            if (next > distance) break;
-            if (tx <= next + EPSILON) { x += dx > 0 ? 1 : -1; tx += Math.abs(1 / dx); }
-            if (ty <= next + EPSILON) { y += dy > 0 ? 1 : -1; ty += Math.abs(1 / dy); }
-            if (tz <= next + EPSILON) { z += dz > 0 ? 1 : -1; tz += Math.abs(1 / dz); }
-        }
-        return null;
-    }
-
-    private static double boundary(double eye, int block, double direction)
-    {
-        if (Math.abs(direction) < EPSILON) return Double.POSITIVE_INFINITY;
-        return ((direction > 0 ? block + 1 : block) - eye) / direction;
+        BlockPoint hit = LegacyTarget.trace((x, y, z) ->
+                y < 0 || y >= 128 || !world.isChunkLoaded(x >> 4, z >> 4) ? -1 : world.getBlockTypeIdAt(x, y, z),
+                distance, eye.getX(), eye.getY(), eye.getZ(), look.getX(), look.getY(), look.getZ());
+        return hit == null ? null : new Location(world, hit.x(), hit.y(), hit.z());
     }
 
     private static boolean solid(World world, int x, int y, int z)

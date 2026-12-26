@@ -38,6 +38,10 @@ The plugin reads `plugins/GriefPreventionData/` on startup. A new installation g
 | Setting beneath `GriefPrevention` | Default | Effect |
 | --- | --- | --- |
 | `Locale` | `en` | Server-wide language. For example, `es` selects `Lang/messages_es.yml` |
+| `Claims.MinimumWidth` | `5` | Minimum length of each side of a player-owned rectangle |
+| `Claims.MinimumArea` | `100` | Minimum number of blocks in a new player-owned rectangle |
+| `Claims.ShapedMinimumWidth` | `1` | Minimum width of a shaped player claim |
+| `Claims.ShapedMinimumArea` | `25` | Minimum area of a shaped player claim |
 | `Claims.ClaimKit` | `["GOLDEN_SHOVEL 1", "STICK 1"]` | List of item names or numeric IDs with amounts. Use `[]` to disable kits |
 | `Claims.ClaimKitDelay` | `86400` | Seconds between grants per player, or `0` for no delay |
 | `Claims.InvestigationTool` | `STICK` | Beta Bukkit material name or numeric item ID such as `280` |
@@ -69,7 +73,7 @@ subcommands:
 Start with `/claim help`. The former `/gp3d` command has been removed. The [legacy command reference](../LEGACY-PLATFORMS.md#commands-and-data) includes subdivisions, shaping, resizing, merging, PvP and administrative claims.
 
 - Hold a golden shovel for 15 ticks to see your mode and remaining blocks. You can click immediately. Right-click two opposite corners on the ground to create a rectangular claim. To resize a top-level 2D rectangle, right-click an owned corner and then its new position. Switch away from the shovel to cancel an unfinished selection. Use commands for shaped claims, volumes and subdivisions.
-- Use `/claim create 4` for a 9×9 claim, `/claimslist` to find your claims and `/abandonclaim` to remove the current claim.
+- Use `/claim` for a 10×10 claim at the default settings, `/claimslist` to find your claims and `/abandonclaim` to remove the current claim. The size limits apply to new player claims and boundary edits. Existing small claims still load.
 - Use `/trust <name>`, `/accesstrust <name>`, `/containertrust <name>` or `/managetrust <name>` with an exact connected name. Check `/trustlist` or revoke access with `/untrust <name>`.
 - Use `/aclaim help` for the [staff commands and permissions](../LEGACY-PLATFORMS.md#staff-commands). `/adminclaims` and `/basicclaims` switch the creation mode for claim commands. `/ignoreclaims` temporarily allows direct access to protected blocks and containers.
 - Use `/claim show` at your feet or right-click a block with the investigation tool. Right-clicking air traces from eye level for up to 100 blocks by default. The trace stops at the first obstruction or unloaded chunk. A miss or unclaimed block clears the old preview. Unknown offline owners appear as “someone” until their first join in the current server session.

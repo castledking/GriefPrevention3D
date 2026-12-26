@@ -3,6 +3,10 @@ GriefPrevention:
   Locale: en
   VisualizationTicks: 200  # 1 to 12000 ticks at 20 ticks per second
   Claims:
+    MinimumWidth: 5
+    MinimumArea: 100
+    ShapedMinimumWidth: 1
+    ShapedMinimumArea: 25
     InitialBlocks: 100
     BlocksAccruedPerHour: 100
     MaxAccruedBlocks: 80000

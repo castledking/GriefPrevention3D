@@ -39,7 +39,7 @@ public final class Game
     }
 
     static boolean plain(ItemStack stack) { return true; }
-    static boolean stick(ItemStack stack) { return stack.getItem() == Item.STICK; }
+    static int blockId(World world, int x, int y, int z) { return world.getBlock(x, y, z); }
 
     static boolean solid(World world, int x, int y, int z)
     {

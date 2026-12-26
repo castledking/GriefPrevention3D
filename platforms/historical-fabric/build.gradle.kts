@@ -153,7 +153,7 @@ for (beta in listOf(true, false)) {
                 if (fixture) {
                     archiveFileName.set("fixture-$platform-$game.jar")
                     destinationDirectory.set(layout.buildDirectory.dir("fixtures"))
-                    val probe = if (beta) ", \"StationProbeMixin\", \"StationRegistryMixin\""
+                    val probe = if (beta) ", \"StationProbeMixin\", \"StationRegistryMixin\", \"ScheduledTicksAccess\""
                         else ", \"BlockRegistryMixin\", \"ActivationMixin\", \"NetworkTickMixin\""
                     inputs.property("probe", probe)
                     from("src/fixture/resources") { expand("probe" to probe) }

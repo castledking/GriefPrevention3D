@@ -167,11 +167,16 @@ public final class BetaClient implements Closeable
 
     private void click() throws IOException
     {
+        use(8, 104, 109, 1);
+    }
+
+    private void use(int x, int y, int z, int face) throws IOException
+    {
         PlayerUsePacket use = new PlayerUsePacket();
-        use.x = 8;
-        use.y = 104;
-        use.z = 109;
-        use.face = 1;
+        use.x = x;
+        use.y = y;
+        use.z = z;
+        use.face = face;
         send(use);
     }
 
@@ -308,6 +313,18 @@ public final class BetaClient implements Closeable
                     "/adjustbonusclaimblocks ClaimOwner 9", "/setaccruedclaimblocks ClaimOwner 0",
                     "/deleteclaim", "/ignoreclaims"})
                 guest.command(denied, NO_PERMISSION);
+            staff.fixture("queueArea");
+            staff.command("/claim 4", CREATED);
+            staff.fixture("queueShrink");
+            staff.command("/claim resize 3", "§aClaim resized.");
+            staff.fixture("waitShrink");
+            staff.fixture("checkShrink");
+            staff.fixture("queueTransfer");
+            staff.command("/claim resize 4", "§aClaim resized.");
+            staff.command("/transferclaim GuestTester", "§eRepeat /transferclaim");
+            staff.command("/transferclaim GuestTester confirm", "§aClaim transferred.");
+            staff.command("/claim resize 3", NO_PERMISSION);
+            staff.fixture("pendingTransfer");
         }
     }
 
@@ -364,6 +381,14 @@ public final class BetaClient implements Closeable
         int port = Integer.parseInt(args[0]);
         try (BetaClient owner = new BetaClient(port, "ClaimOwner"); BetaClient guest = new BetaClient(port, "GuestTester"))
         {
+            if ("1".equals(args[1]))
+            {
+                guest.fixture("queueArea");
+                guest.command("/claimslist", "§eworld: x36, z104(-81 blocks)");
+                guest.fixture("waitTransfer");
+                guest.fixture("checkTransfer");
+                guest.command("/abandonclaim", "§aClaim abandoned.");
+            }
             owner.fixture("prepare");
             guest.fixture("prepare");
             if ("0".equals(args[1]))
@@ -371,6 +396,22 @@ public final class BetaClient implements Closeable
                 guest.command("/claimkit extra extra", "§eUsage: /claim kit");
                 guest.command("/claim kit", KIT_RECEIVED);
                 guest.command("/claimkit", COOLDOWN);
+                guest.fixture("shovelLane");
+                guest.use(-1, 255, -1, 255);
+                guest.chat("§eClaim corner set!");
+                guest.use(5, 103, 105, 1);
+                guest.use(-1, 255, -1, 255);
+                guest.chat(CREATED);
+                guest.command("/claimslist", "§eworld: x5, z105(-60 blocks)");
+                guest.use(5, 103, 105, 1);
+                guest.chat("§eResizing claim.");
+                guest.use(4, 103, 105, 1);
+                guest.chat("§aClaim resized. 25 available");
+                owner.fixture("shovel");
+                owner.use(5, 103, 105, 1);
+                owner.chat("overlap GuestTester's claim.");
+                owner.fixture("prepare");
+                guest.command("/abandonclaim", "§aClaim abandoned.");
                 guest.fixture("kit");
                 guest.command("/claim help", "§e/claim create [radius]");
                 guest.command("/aclaim create 2", NO_PERMISSION);

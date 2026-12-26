@@ -23,6 +23,7 @@ class LegacyRectangleTest
     @BeforeEach void open() throws IOException
     {
         LegacyClaims.checkIdentityMode(folder, false);
+        LegacyClaimsTest.allowSmallPlots(folder);
         // Check rejection reasons and balances independently of the platform's translations.
         claims = new LegacyClaims(folder, 0, 127, (key, fallback, args) ->
                 "blocks".equals(key) ? Integer.toString((Integer) args[0]) : key);

@@ -40,19 +40,29 @@ final class LegacyGeometry
     {
         require(args.length >= 5 && args.length <= 65, "shape");
         List<OrthogonalPoint2i> corners = new ArrayList<>();
-        int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
-        int maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
         for (int i = 1; i < args.length; i++)
         {
             String[] pair = args[i].split(",", -1);
             require(pair.length == 2, "shape");
             int x = Integer.parseInt(pair[0]), z = Integer.parseInt(pair[1]);
+            corners.add(new OrthogonalPoint2i(x, z));
+        }
+        return shape(corners, floor, top);
+    }
+
+    static ClaimBounds shape(List<OrthogonalPoint2i> corners, int floor, int top)
+    {
+        require(corners.size() >= 4 && corners.size() <= 64, "shape");
+        int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        for (OrthogonalPoint2i corner : corners)
+        {
+            int x = corner.x(), z = corner.z();
             minX = Math.min(minX, x);
             maxX = Math.max(maxX, x);
             minZ = Math.min(minZ, z);
             maxZ = Math.max(maxZ, z);
             checkSize(minX, minZ, maxX, maxZ);
-            corners.add(new OrthogonalPoint2i(x, z));
         }
         if (!corners.get(0).equals(corners.get(corners.size() - 1))) corners.add(corners.get(0));
         OrthogonalPolygon polygon = OrthogonalPolygon.validatePath(corners).polygon();

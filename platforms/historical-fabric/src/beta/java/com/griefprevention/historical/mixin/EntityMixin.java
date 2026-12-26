@@ -4,6 +4,7 @@ import com.griefprevention.historical.HistoricalServer;
 import net.minecraft.entity.Entity;
 import net.minecraft.network.packet.PlayerInteractEntityPacket;
 import net.minecraft.network.packet.SignUpdatePacket;
+import net.minecraft.network.packet.PlayerUsePacket;
 import net.minecraft.server.entity.living.player.ServerPlayerEntity;
 import net.minecraft.server.network.handler.ServerPlayNetworkHandler;
 import net.minecraft.server.world.ServerWorld;
@@ -17,6 +18,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class EntityMixin
 {
     @Shadow private ServerPlayerEntity player;
+
+    @Inject(method = "handlePlayerUse(Lnet/minecraft/network/packet/PlayerUsePacket;)V",
+            at = @At("HEAD"), cancellable = true)
+    private void gp3d$tool(PlayerUsePacket packet, CallbackInfo ci)
+    {
+        if (HistoricalServer.tool(player, packet.x, packet.y, packet.z, packet.face)) ci.cancel();
+    }
 
     @Inject(method = "handleInteractEntity(Lnet/minecraft/network/packet/PlayerInteractEntityPacket;)V",
             at = @At("HEAD"), cancellable = true)

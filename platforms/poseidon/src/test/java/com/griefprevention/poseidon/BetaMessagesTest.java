@@ -21,6 +21,7 @@ class BetaMessagesTest
     @Test
     void reportsCommittedStateWithPaperColors() throws Exception
     {
+        BetaSmoke.allowSmallPlots(data);
         LegacyClaims claims = new LegacyClaims(data, 0, 127, BetaSettings.load(data).messages);
         UUID owner = LegacyClaims.nameId("Owner");
         claims.join(owner, "Owner");

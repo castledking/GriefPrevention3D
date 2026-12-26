@@ -54,6 +54,11 @@ public final class ScheduledMachine extends Blocks.TickBlock
     @Override
     public void tick(World world, int x, int y, int z, Random random)
     {
+        if (z == 108)
+        {
+            QueuedMachine.dispatch(world, x, y, z);
+            return;
+        }
         if (x == 8)
         {
             Blocks.reply((ServerPlayerEntity) world.getPlayer("GuestTester"), "verified environment");

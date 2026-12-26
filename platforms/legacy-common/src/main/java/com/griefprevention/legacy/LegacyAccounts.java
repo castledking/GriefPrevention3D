@@ -36,13 +36,7 @@ final class LegacyAccounts
     {
         folder = data.resolve("PlayerData");
         Path config = data.resolve("config.yml");
-        if (Files.notExists(config))
-        {
-            ClaimFileStore.writeAtomically(config, "GriefPrevention:\n  Locale: en\n  Claims:\n    InitialBlocks: 100\n"
-                    + "    BlocksAccruedPerHour: 100\n    MaxAccruedBlocks: 80000\n    MaximumNumberOfClaimsPerPlayer: 0\n"
-                    + "    ClaimKitDelay: " + ClaimKitCooldown.DEFAULT_SECONDS + "\n    ClaimKit:\n      - "
-                    + String.join("\n      - ", ClaimKit.DEFAULT_ITEMS) + "\n");
-        }
+        seed(config, false);
         String yaml = Compat.readString(config);
         ClaimKit configured;
         long delay = 0;
@@ -66,6 +60,23 @@ final class LegacyAccounts
         catch (ClaimBlockConfigException ex)
         {
             throw new IOException("Invalid claim block settings", ex);
+        }
+    }
+
+    static void seed(Path config, boolean shovel) throws IOException
+    {
+        if (Files.notExists(config))
+        {
+            ClaimFileStore.writeAtomically(config, "GriefPrevention:\n  Locale: en\n"
+                    + (shovel ? "  VisualizationTicks: 200\n" : "") + "  Claims:\n    InitialBlocks: 100\n"
+                    + "    BlocksAccruedPerHour: 100\n    MaxAccruedBlocks: 80000\n    MaximumNumberOfClaimsPerPlayer: 0\n"
+                    + "    MinimumWidth: 5\n    MinimumArea: 100\n    ShapedMinimumWidth: 1\n    ShapedMinimumArea: 25\n"
+                    + "    Allow3DSubdivisions: true\n    AllowNestedSubClaims: true\n"
+                    + "    AllowShapedClaims: true\n    AllowShapedSubClaims: true\n"
+                    + (shovel ? "    InvestigationTool: STICK\n    ModificationTool: GOLDEN_SHOVEL\n"
+                    + "    InvestigationDistance: 100\n    NearbyRadius: 150\n" : "")
+                    + "    ClaimKitDelay: " + ClaimKitCooldown.DEFAULT_SECONDS + "\n    ClaimKit:\n      - "
+                    + String.join("\n      - ", ClaimKit.DEFAULT_ITEMS) + "\n");
         }
     }
 

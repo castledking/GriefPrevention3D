@@ -32,6 +32,7 @@ class LegacyChatTest
     @BeforeEach void open() throws IOException
     {
         LegacyClaims.checkIdentityMode(folder, false);
+        LegacyClaimsTest.allowSmallPlots(folder);
         claims = new LegacyClaims(folder, 0, 255);
         claims.join(owner, "Owner");
         claims.join(guest, "Guest");
@@ -81,6 +82,53 @@ class LegacyChatTest
         ok("claim sub 1");
         ok("trustlist");
         assertEquals(Arrays.asList(HEADER, "§6>", "§e>", "§a>", "§9>", LEGEND, RESTRICTED), replies);
+    }
+
+    @Test void onlyTheOwnerCanRevokeAnInheritedManager() throws IOException
+    {
+        UUID helper = LegacyClaims.nameId("Helper");
+        claims.join(helper, "Helper");
+        ok("claim 4");
+        ok("managetrust Guest");
+        ok("managetrust Helper");
+        ok("claim sub 2");
+        assertFalse(run(helper, 0, "untrust Guest"));
+        assertEquals(Collections.singletonList("§cOnly the claim owner can demote a manager."), replies);
+        assertTrue(claims.canBuild(guest, "world", 0, 64, 0));
+        assertTrue(run(guest, 0, "trustlist"));
+
+        ok("untrust Guest");
+        open();
+        assertFalse(run(guest, 0, "trustlist"));
+        assertFalse(claims.canAccess(guest, "world", 0, 64, 0));
+        assertTrue(claims.canBuild(guest, "world", 4, 64, 0));
+        assertTrue(claims.canBuild(guest, "world", 5, 64, 0));
+        claims.join(helper, "Helper");
+        ok("containertrust Guest");
+        assertTrue(claims.canUse(guest, "world", 0, 64, 0));
+        assertFalse(claims.canBuild(guest, "world", 0, 64, 0));
+        assertTrue(run(helper, 0, "untrust Guest"));
+        assertFalse(claims.canUse(guest, "world", 0, 64, 0));
+    }
+
+    @Test void peerRevocationCannotPartiallyStripTrustAboveAManagedChild() throws IOException
+    {
+        UUID helper = LegacyClaims.nameId("Helper");
+        claims.join(helper, "Helper");
+        ok("claim 4");
+        ok("trust Guest");
+        ok("managetrust Helper");
+        ok("claim sub 2");
+        ok("restrictsubclaim");
+        ok("managetrust Guest");
+        assertFalse(run(helper, 4, "untrust Guest"));
+        assertEquals(Collections.singletonList("§cOnly the claim owner can demote a manager."), replies);
+        open();
+        assertTrue(claims.canBuild(guest, "world", 4, 64, 0));
+        assertTrue(run(guest, 0, "trustlist"));
+        assertTrue(run(owner, 4, "untrust Guest"));
+        assertFalse(claims.canBuild(guest, "world", 4, 64, 0));
+        assertFalse(run(guest, 0, "trustlist"));
     }
 
     @Test void listsOnlyTheUndeniedLevelsFromImportedTrust()
@@ -162,6 +210,24 @@ class LegacyChatTest
         ok("claim list");
         assertEquals(Arrays.asList("§e100 blocks from play + 0 bonus = 100 total.", "§eClaims:",
                 "§eworld: x-1, z-1(-18 blocks)", "§e = 82 blocks left to spend"), replies);
+    }
+
+    @Test void betaCornerInstructionsBreakBetweenWords()
+    {
+        String first = "§eClaim corner set! Use the shovel again at the opposite corner to claim a rectangle of land. "
+                + "To cancel, put your ";
+        LegacyMessages.sendBeta(first + "shovel away.", replies::add);
+        assertEquals(Arrays.asList(first, "§eshovel away."), replies);
+    }
+
+    @Test void betaLongWordsNeverSplitUnicodePairsOrFormattingCodes()
+    {
+        String prefix = String.join("", Collections.nCopies(118, "x"));
+        LegacyMessages.sendBeta(prefix + "\uD83D\uDE00" + prefix + "§ey", replies::add);
+        assertEquals(Arrays.asList(prefix, "\uD83D\uDE00" + prefix.substring(1), "x§ey"), replies);
+        replies.clear();
+        LegacyMessages.sendBeta(prefix + "§ey", replies::add);
+        assertEquals(Arrays.asList(prefix, "§ey"), replies);
     }
 
     @Test void betaTrustRowsCarryColorsAcrossThePacketLimit()

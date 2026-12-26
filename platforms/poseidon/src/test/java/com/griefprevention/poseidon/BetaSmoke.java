@@ -1,5 +1,6 @@
 package com.griefprevention.poseidon;
 
+import com.griefprevention.legacy.LegacyClaims;
 import com.sun.net.httpserver.HttpServer;
 import net.minecraft.server.Packet;
 import net.minecraft.server.Packet0KeepAlive;
@@ -112,11 +113,21 @@ public final class BetaSmoke implements Closeable
         }
     }
 
+    // These fixtures deliberately use small plots to check short marker edges, nesting and exact balances.
+    static void allowSmallPlots(Path data) throws IOException
+    {
+        LegacyClaims.checkIdentityMode(data, false);
+        Files.write(data.resolve("config.yml"), ("GriefPrevention:\n  Locale: en\n  Claims:\n"
+                + "    InvestigationTool: STICK\n    MinimumWidth: 1\n    MinimumArea: 1\n    ShapedMinimumArea: 1\n")
+                .getBytes(StandardCharsets.UTF_8));
+    }
+
     private static void exercise(Path run, Path server, String java, int port, boolean uberBukkit) throws Exception
     {
         Path data = run.resolve("plugins/GriefPreventionData");
         Path identity = data.resolve("identity.properties");
         Path previous = run.resolve("plugins/GriefPrevention3D-Beta");
+        if (REJECT_PROTOCOL == 0) allowSmallPlots(data);
         for (int pass = 0; pass < 3; pass++)
         {
             if (pass == 1)

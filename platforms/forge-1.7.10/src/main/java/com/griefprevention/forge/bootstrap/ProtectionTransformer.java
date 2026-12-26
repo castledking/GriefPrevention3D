@@ -23,6 +23,7 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
     private static final String HOOKS = "com/griefprevention/forge/runtime/WorldHooks";
     private static final String PROTECTION = "com/griefprevention/forge/runtime/ForgeProtection";
     private static final String FIREBALL = "Lnet/minecraft/entity/projectile/EntityFireball;";
+    private static final String LIVING = "Lnet/minecraft/entity/EntityLivingBase;";
     private static final String HOPPERS = "com/griefprevention/forge/runtime/HopperHooks";
     private static final String MACHINE = "com/griefprevention/forge/runtime/MachineHooks";
     // Crucible supplies the Bukkit mechanics. The companion contains only the tile guards.
@@ -64,10 +65,12 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
         final boolean fire = type.equals("net.minecraft.block.BlockFire");
         final boolean smallFireball = type.equals("net.minecraft.entity.projectile.EntitySmallFireball");
         final boolean fireball = smallFireball || type.equals("net.minecraft.entity.projectile.EntityLargeFireball");
+        final boolean potion = type.equals("net.minecraft.entity.projectile.EntityPotion");
         final boolean lightning = type.equals("net.minecraft.entity.effect.EntityLightningBolt");
         final boolean lava = type.equals("net.minecraft.block.BlockStaticLiquid");
         final boolean custom = !type.startsWith("net.minecraft.");
-        if (!custom && !machine && (machinesOnly || !(players || cart || piston || fluid || fire || fireball || lightning || lava || dispenser))) return bytes;
+        if (!custom && !machine && (machinesOnly || !(players || cart || piston || fluid || fire || fireball
+                || potion || lightning || lava || dispenser))) return bytes;
 
         ClassReader reader = new ClassReader(bytes);
         int declaredSlots = 0;
@@ -112,6 +115,22 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                     || key.equals("func_149845_m(" + WORLD + "III)I")))
             {
                 guard(method, "burn", 1, 3, key.endsWith("V") ? RETURN : IRETURN);
+                changes++;
+            }
+            if (potion && key.equals("func_70184_a(Lnet/minecraft/util/MovingObjectPosition;)V"))
+            {
+                // Preserve vanilla's distance, duration and direct-hit calculation for each recipient.
+                String instantArgs = LIVING + LIVING + "ID";
+                MethodInsnNode instant = requireCall(method, "net/minecraft/potion/Potion",
+                        "func_76402_a", "(" + instantArgs + ")V");
+                method.instructions.set(instant, new MethodInsnNode(INVOKESTATIC, PROTECTION, "instantSplash",
+                        "(Lnet/minecraft/potion/Potion;" + instantArgs + ")V", false));
+                String effect = "Lnet/minecraft/potion/PotionEffect;";
+                MethodInsnNode timed = requireCall(method, "net/minecraft/entity/EntityLivingBase",
+                        "func_70690_d", "(" + effect + ")V");
+                method.instructions.insertBefore(timed, new VarInsnNode(ALOAD, 0));
+                method.instructions.set(timed, new MethodInsnNode(INVOKESTATIC, PROTECTION, "timedSplash",
+                        "(" + LIVING + effect + "Lnet/minecraft/entity/projectile/EntityPotion;)V", false));
                 changes++;
             }
             if (fireball && key.equals("func_70227_a(Lnet/minecraft/util/MovingObjectPosition;)V"))

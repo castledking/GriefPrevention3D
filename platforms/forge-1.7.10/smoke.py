@@ -18,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "legacy-tests"))
 from protocol5 import Client, FmlClient, check_status, disconnect_fml, fml_markers, join_fml_pair, verify_fml_markers
 
-# Protocol 5 carries the legacy color codes in the chat component text.
+# Protocol 5 component styles are flattened to legacy codes for these comparisons.
 CREATED = "§aClaim created! Use /trust to share it with friends."
 ABANDONED = "§aClaim abandoned."
 NO_PERMISSION = "§cYou don't have permission to do that."
@@ -53,6 +53,9 @@ def expect_command(player, line, reply):
     actual = tuple(player.chats[start:])
     if actual != reply:
         raise AssertionError(f"/{line}: expected {reply!r}, got {actual!r}")
+    for component in player.chat_components[start:start + len(reply)]:
+        if "§" in str(component):
+            raise AssertionError(f"/{line}: raw color codes lose styling on wrap: {component!r}")
 
 
 def finish_session(player, send, wait):
@@ -104,9 +107,9 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
                         and abs(viewer.loc[2] - target) < 1, f"{viewer.name} teleport")
 
     position(0)
-    cooldown = "§c§dNext kit in " if restart else "§cYou can claim another kit in "
-    claim_info = "§b§6Owner: ForgeOwner" if restart else "§bThat block has been claimed by ForgeOwner."
-    chest_denial = "§c§eChest protected by ForgeOwner" if restart else "§cYou don't have ForgeOwner's permission to use that."
+    cooldown = "§dNext kit in " if restart else "§cYou can claim another kit in "
+    claim_info = "§6Owner: ForgeOwner" if restart else "§bThat block has been claimed by ForgeOwner."
+    chest_denial = "§eChest protected by ForgeOwner" if restart else "§cYou don't have ForgeOwner's permission to use that."
 
     for prefix, expected in [("/claimk", ["/claimkit"]), ("/claim k", ["kit"]), ("/claimkit ForgeO", [])]:
         actual = visitor.complete(prefix)
@@ -272,6 +275,7 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
                 expected.update({(x, 3, z): gold for x, z in nibs})
             outline(visitor, before, expected)
             print(f"Verified {kind} preview after restart", flush=True)
+            probe("splash " + kind)
             send("gp3dprobe " + kind)
             if kind == "3d":
                 wait("GP3D hopper and minecart pulls passed")
@@ -297,6 +301,7 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
     outline(owner, before, rectangle(-3, 4, -3, 3))
     command("claim resize 4", "§aClaim resized.")
     print("Verified obsolete command rejection and east-facing extension", flush=True)
+    probe("splash boundary")
     probe("ignition boundary")
     probe("lightning")
     wait("GP3D lightning checks passed")
@@ -339,7 +344,9 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
     print("Verified four private glowstone corners and eight gold markers, stick replacement and timed restoration", flush=True)
     send("gp3dprobe pvp")
     wait("GP3D probe passed pvp")
+    probe("splash pvp")
     command("claimpvp", "§aPvP disabled in this claim.")
+    probe("splash safe")
     send("gp3dprobe")
     wait("GP3D hopper pushes and mixed pickups passed")
     wait("GP3D event and world probes passed")
@@ -371,11 +378,13 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
     command("trust ForgeVisitor", "§aGranted ForgeVisitor permission to build in this claim.")
     command("trustlist", trust_list("build"))
     probe("ignition trusted")
+    probe("splash trusted")
     chest(True)
     command("untrust ForgeVisitor", REVOKED)
     chest(False)
     command("containertrust ForgeVisitor", CONTAINER_GRANT)
     probe("ignition container")
+    probe("splash container")
     command("trustlist", trust_list("container"))
     chest(True)
     print("Verified access, build and container trust shortcuts against the chest", flush=True)
@@ -757,6 +766,12 @@ def main():
         if not args.vanilla_login:
             shutil.copy(fixture, root / "mods")
         shutil.copyfile(eula, root / "eula.txt")
+        # The boundary and subdivision probes intentionally use tiny claims.
+        data = root / "plugins/GriefPreventionData"
+        data.mkdir(parents=True)
+        (data / "identity.mode").write_text("name\n")
+        (data / "config.yml").write_text("GriefPrevention:\n  Claims:\n    MinimumWidth: 1\n"
+                                         "    MinimumArea: 1\n    ShapedMinimumArea: 1\n")
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]

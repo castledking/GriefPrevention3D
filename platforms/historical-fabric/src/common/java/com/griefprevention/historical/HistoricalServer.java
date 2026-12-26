@@ -8,6 +8,7 @@ import com.griefprevention.legacy.LegacyKit;
 import com.griefprevention.legacy.LegacyMarker;
 import com.griefprevention.legacy.LegacyMessages;
 import com.griefprevention.legacy.LegacySurface;
+import com.griefprevention.legacy.LegacyToolSettings;
 import com.griefprevention.messages.MessageKey;
 import com.griefprevention.protection.BlockPoint;
 import net.minecraft.block.DispenserBlock;
@@ -62,10 +63,12 @@ public final class HistoricalServer
     private static LegacyClaims claims;
     private static LegacyMessages messages;
     private static boolean authenticated;
+    private static Item investigation, modification;
     private static final Map<PlayerEntity, UUID> connected = new IdentityHashMap<>();
     private static final Map<UUID, BlockPoint> lastActive = new HashMap<>();
     private static final Map<UUID, Long> lastDenial = new HashMap<>();
     private static final Map<UUID, Preview> previews = new HashMap<>();
+    private static final Map<UUID, HistoricalTools> tools = new HashMap<>();
     private static int ticks;
 
     private HistoricalServer() {}
@@ -82,9 +85,21 @@ public final class HistoricalServer
                 DispenserBlockEntity.class, FurnaceBlockEntity.class, DoubleInventory.class, InventorySlot.class};
         authenticated = Game.authenticated(server);
         Path folder = LegacyDataFolder.resolve(Paths.get(""), Paths.get("config", "GriefPrevention3D"), authenticated);
+        LegacyToolSettings.seed(folder);
         messages = LegacyMessages.load(folder);
         claims = new LegacyClaims(folder, 0, Game.MAX_Y, messages);
+        claims.commands.enableShovelModes();
+        investigation = toolItem(claims.tools.investigationTool);
+        modification = toolItem(claims.tools.modificationTool);
+        if (investigation == modification) throw new IOException("Claim tools must be different items");
         System.out.println("[GP3D] Historical server ready (" + (targets.length + Game.TARGETS.length) + " targets, max Y " + Game.MAX_Y + ")");
+    }
+
+    private static Item toolItem(String name) throws IOException
+    {
+        Item item = Game.kitItem(name, LegacyKit.itemId(name));
+        if (item == null) throw new IOException("Unknown claim tool: " + name);
+        return item;
     }
 
     public static String world(World world)
@@ -111,7 +126,11 @@ public final class HistoricalServer
             return;
         }
         // A respawn replaces the player object without opening a new connection.
-        connected.values().removeIf(id::equals);
+        if (connected.values().removeIf(id::equals))
+        {
+            tools.remove(id);
+            previews.remove(id);
+        }
         connected.put(player, id);
         ServerPlayNetworkHandler connection = player.networkHandler;
         claims.join(id, Game.name(player), () -> connection == player.networkHandler
@@ -125,6 +144,7 @@ public final class HistoricalServer
         lastActive.remove(id);
         lastDenial.remove(id);
         previews.remove(id);
+        tools.remove(id);
         claims.quit(id);
     }
 
@@ -132,19 +152,21 @@ public final class HistoricalServer
     {
         recheckStaffAccess();
         ++ticks;
-        if (ticks % 20 != 0) return;
         for (Object entry : manager.players)
         {
             ServerPlayerEntity player = (ServerPlayerEntity) entry;
             UUID id = connected.get(player);
             if (id == null) continue;
+            HistoricalTools held = equipped(player, id);
+            if (held != null) held.tick(claims, messages, id);
+            if (ticks % 20 != 0) continue;
             if (ticks % 1200 == 0)
             {
                 BlockPoint here = new BlockPoint(floor(player.x), floor(player.y), floor(player.z));
                 if (!here.equals(lastActive.put(id, here))) claims.accrue(id);
             }
             Preview preview = previews.get(id);
-            if (preview != null && (ticks - preview.start >= 200 || preview.world != player.world))
+            if (preview != null && (ticks - preview.start >= claims.tools.visualizationTicks || preview.world != player.world))
             {
                 previews.remove(id).restore(player);
             }
@@ -232,6 +254,8 @@ public final class HistoricalServer
         Preview preview = new Preview(player.world);
         boolean success = claims.commandWithMarkers(id, Game.admin(player), world(player.world), x, y, z, args,
                 message -> Game.message(player, message), (point, marker) -> preview.show(player, point, marker), preview);
+        if (success && args.length > 0 && ("mode".equals(args[0]) || "adminmode".equals(args[0])
+                || "basicmode".equals(args[0]))) tools.remove(id);
         if (success && LegacyCommands.changesAccess(args)) recheckWindows();
         if (!preview.points.isEmpty()) previews.put(id, preview);
     }
@@ -302,7 +326,7 @@ public final class HistoricalServer
     public static boolean mayUse(PlayerEntity player, World level, ItemStack item, int x, int y, int z, int face)
     {
         UUID id = actor(player);
-        if (item != null && Game.stick(item) && id != null)
+        if (item != null && item.getItem() == investigation && id != null)
         {
             execute((ServerPlayerEntity) player, x, y, z, new String[]{"show"});
             return false;
@@ -431,7 +455,50 @@ public final class HistoricalServer
         }
     }
 
-    private static final class Preview implements LegacySurface
+    private static HistoricalTools equipped(ServerPlayerEntity player, UUID id)
+    {
+        ItemStack stack = player.getItemInHand();
+        boolean shovel = stack != null && stack.getItem() == modification;
+        boolean holding = player.isAlive() && (shovel || (stack != null && stack.getItem() == investigation));
+        HistoricalTools held = tools.get(id);
+        if (held != null && (!holding || !held.equipped(player, shovel)))
+        {
+            tools.remove(id);
+            held.cancel(id);
+            held = null;
+        }
+        if (held == null && holding)
+        {
+            held = new HistoricalTools(player, shovel);
+            tools.put(id, held);
+        }
+        return held;
+    }
+
+    public static boolean tool(ServerPlayerEntity player, int x, int y, int z, int face)
+    {
+        UUID id = connected.get(player);
+        if (id == null) return false;
+        HistoricalTools held = equipped(player, id);
+        if (held == null) return false;
+        if (held.click(claims, messages, id, ticks, x, y, z, face)) recheckWindows();
+        return true;
+    }
+
+    static Preview preview(ServerPlayerEntity player, UUID id)
+    {
+        Preview preview = new Preview(player.world);
+        Preview previous = previews.put(id, preview);
+        if (previous != null) previous.restore(player);
+        return preview;
+    }
+
+    static void clearPreview(ServerPlayerEntity player, UUID id, Preview preview)
+    {
+        if (preview != null && previews.remove(id, preview)) preview.restore(player);
+    }
+
+    static final class Preview implements LegacySurface
     {
         final World world;
         final int start = ticks;

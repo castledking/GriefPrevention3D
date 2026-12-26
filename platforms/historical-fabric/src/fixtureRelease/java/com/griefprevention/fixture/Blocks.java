@@ -24,11 +24,13 @@ import net.minecraft.network.PacketByteBuf;
 import net.minecraft.network.packet.c2s.play.PlayerInteractEntityC2SPacket;
 import net.minecraft.server.ServerPlayerInteractionManager;
 import net.minecraft.server.entity.living.player.ServerPlayerEntity;
+import net.minecraft.server.world.ScheduledTick;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.LiteralText;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.World;
 
+import java.util.List;
 import java.util.Random;
 
 final class Blocks
@@ -36,6 +38,7 @@ final class Blocks
     abstract static class TickBlock extends Block
     {
         public static final int ID = 245;
+        static final boolean SAVES_TICKS = true;
 
         TickBlock() { super(Material.STONE); }
 
@@ -44,6 +47,12 @@ final class Blocks
             // Exercise the separate queue restoration path on the inside-to-outside row.
             if (z == 111) world.loadScheduledTick(x, y, z, this, delay, 0);
             else world.scheduleTick(x, y, z, this, delay);
+        }
+
+        boolean pending(World world, int x, int y, int z)
+        {
+            List<?> entries = world.getScheduledTicks(world.getChunk(x, z), false);
+            return entries != null && entries.contains(new ScheduledTick(x, y, z, this));
         }
     }
 

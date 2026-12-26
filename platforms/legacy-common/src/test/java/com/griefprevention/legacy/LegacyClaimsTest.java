@@ -27,10 +27,21 @@ class LegacyClaimsTest
     private final List<String> replies = new ArrayList<>();
     private LegacyClaims claims;
 
+    // The boundary, balance and trust fixtures intentionally use tiny plots and subdivisions.
+    // Seed once so restart and migration checks still read the actual persisted configuration.
+    static void allowSmallPlots(Path folder) throws IOException
+    {
+        Path config = folder.resolve("config.yml");
+        if (Files.notExists(config))
+            Files.write(config, Arrays.asList("GriefPrevention:", "  Claims:",
+                    "    MinimumWidth: 1", "    MinimumArea: 1", "    ShapedMinimumArea: 1"));
+    }
+
     @BeforeEach void open() throws IOException
     {
         folder = root.resolve("source");
         LegacyClaims.checkIdentityMode(folder, false);
+        allowSmallPlots(folder);
         claims = new LegacyClaims(folder, 0, 127);
         claims.join(alice, "Alice");
         claims.join(bob, "Bob");

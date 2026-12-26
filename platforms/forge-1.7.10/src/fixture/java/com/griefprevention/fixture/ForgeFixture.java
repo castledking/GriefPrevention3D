@@ -195,6 +195,9 @@ public final class ForgeFixture
                 case "ignition":
                     IgnitionProbe.verify(w, args[1], owner, guest);
                     break;
+                case "splash":
+                    SplashProbe.verify(w, args[1], owner, guest);
+                    break;
                 case "lightning":
                     LightningProbe.start(w);
                     break;

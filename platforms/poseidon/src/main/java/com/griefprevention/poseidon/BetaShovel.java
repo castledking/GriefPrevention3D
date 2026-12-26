@@ -1,9 +1,10 @@
 package com.griefprevention.poseidon;
 
-import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.legacy.LegacyClaims;
+import com.griefprevention.legacy.LegacyShovel;
 import com.griefprevention.messages.MessageKey;
+import com.griefprevention.protection.BlockPoint;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -22,9 +23,8 @@ final class BetaShovel
     {
         final World world;
         int ticks;
-        Location first;
-        ClaimSnapshot resizing;
-        boolean administrative, showing;
+        LegacyShovel selection;
+        boolean showing;
 
         Held(World world) { this.world = world; }
     }
@@ -53,8 +53,7 @@ final class BetaShovel
     {
         Held state = held.get(player);
         if (state == null) return;
-        state.first = null;
-        state.resizing = null;
+        state.selection = null;
         if (state.showing) inspection.clear(player);
         state.showing = false;
     }
@@ -75,7 +74,7 @@ final class BetaShovel
         Location at = player.getLocation();
         claims.command(id, false, state.world.getName(), at.getBlockX(), at.getBlockY(), at.getBlockZ(),
                 new String[]{"blocks"}, line -> send(player, line), ignored -> {});
-        if (state.first != null || state.showing) return;
+        if (state.selection != null || state.showing) return;
         ClaimSnapshot here = claim(at);
         if (here != null && claims.canEdit(id, here, player.hasPermission("griefprevention.adminclaims")))
         {
@@ -110,8 +109,8 @@ final class BetaShovel
         Held state = equipped(player);
         boolean admin = player.hasPermission("griefprevention.adminclaims");
         boolean administrative = claims.adminMode(id);
-        if (state.first != null && state.administrative != administrative) resetSelection(player);
-        if (state.first == null)
+        if (state.selection != null && state.selection.administrative != administrative) resetSelection(player);
+        if (state.selection == null)
         {
             ClaimSnapshot at = claim(point);
             if (at != null)
@@ -121,10 +120,7 @@ final class BetaShovel
                     inspection.denied(player, point, MessageKey.CREATE_CLAIM_FAIL_OVERLAP_OTHER_PLAYER);
                     return false;
                 }
-                ClaimBounds b = at.bounds();
-                if (at.threeDimensional() || at.subdivision() || b.isShaped()
-                        || (point.getBlockX() != b.minX() && point.getBlockX() != b.maxX())
-                        || (point.getBlockZ() != b.minZ() && point.getBlockZ() != b.maxZ()))
+                if (!LegacyShovel.isResizeCorner(at, point.getBlockX(), point.getBlockZ()))
                 {
                     inspection.preview(player, at, point.getBlockY());
                     state.showing = true;
@@ -133,32 +129,22 @@ final class BetaShovel
                 }
             }
             if (!allowed(player, at)) return false;
-            state.first = point;
-            state.resizing = at;
-            state.administrative = administrative;
+            state.selection = new LegacyShovel(new BlockPoint(point.getBlockX(), point.getBlockY(),
+                    point.getBlockZ()), at, administrative);
             send(player, "§e" + settings.messages.text(at == null ? MessageKey.CLAIM_START : MessageKey.RESIZE_START));
             // CraftBukkit sends a real block refresh after a cancelled click. Draw on the next tick.
             preview(player, state, point, at);
             return false;
         }
-        if (!allowed(player, state.resizing))
+        if (!allowed(player, state.selection.resizing))
         {
             cancel(player);
             return false;
         }
-        int x = state.first.getBlockX(), z = state.first.getBlockZ();
-        if (x == point.getBlockX() && z == point.getBlockZ()) return false;
-        if (state.resizing != null)
-        {
-            ClaimBounds old = state.resizing.bounds();
-            x = x == old.minX() ? old.maxX() : old.minX();
-            z = z == old.minZ() ? old.maxZ() : old.minZ();
-        }
-        ClaimSnapshot result = claims.drawRectangle(id, admin, state.world.getName(), x, z,
-                point.getBlockX(), point.getBlockZ(), state.resizing, line -> send(player, line));
+        ClaimSnapshot result = state.selection.finish(claims, id, admin, state.world.getName(),
+                point.getBlockX(), point.getBlockZ(), line -> send(player, line));
         if (result == null) return false;
-        state.first = null;
-        state.resizing = null;
+        state.selection = null;
         preview(player, state, point, result);
         return true;
     }
@@ -173,9 +159,9 @@ final class BetaShovel
 
     private void preview(Player player, Held state, Location at, ClaimSnapshot selected)
     {
-        Location expected = state.first;
+        LegacyShovel expected = state.selection;
         plugin.getServer().getScheduler().scheduleSyncDelayedTask(plugin, () -> {
-            if (held.get(player) != state || state.first != expected || player.getWorld() != state.world) return;
+            if (held.get(player) != state || state.selection != expected || player.getWorld() != state.world) return;
             if (selected == null) inspection.corner(player, at);
             else inspection.preview(player, selected, at.getBlockY());
             state.showing = true;

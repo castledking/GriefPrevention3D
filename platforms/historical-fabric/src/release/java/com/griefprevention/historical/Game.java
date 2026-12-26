@@ -2,6 +2,7 @@ package com.griefprevention.historical;
 
 import com.griefprevention.historical.mixin.BlockUpdateAccessor;
 import com.griefprevention.historical.mixin.DoubleInventoryAccessor;
+import com.griefprevention.legacy.LegacyChatPart;
 import com.griefprevention.legacy.LegacyMarker;
 import com.griefprevention.protection.BlockPoint;
 import net.minecraft.block.Block;
@@ -26,7 +27,9 @@ import net.minecraft.network.packet.s2c.play.BlockUpdateS2CPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.server.entity.living.player.ServerPlayerEntity;
+import net.minecraft.text.Formatting;
 import net.minecraft.text.LiteralText;
+import net.minecraft.text.Style;
 import net.minecraft.world.World;
 
 import java.util.Collections;
@@ -97,7 +100,7 @@ public final class Game
     }
 
     static boolean plain(ItemStack stack) { return !stack.hasNbt(); }
-    static boolean stick(ItemStack stack) { return stack.getItem() == Items.STICK; }
+    static int blockId(World world, int x, int y, int z) { return Block.getId(world.getBlock(x, y, z)); }
 
     static boolean solid(World world, int x, int y, int z)
     {
@@ -136,7 +139,25 @@ public final class Game
     {
         for (String line : text.split("\\r?\\n"))
         {
-            if (!line.isEmpty()) player.sendMessage(new LiteralText(line));
+            List<LegacyChatPart> parts = LegacyChatPart.parse(line);
+            // A neutral parent keeps later siblings from inheriting the first run's formatting.
+            LiteralText root = parts.size() > 1 ? new LiteralText("") : null;
+            for (LegacyChatPart part : parts)
+            {
+                LiteralText run = new LiteralText(part.text);
+                Style style = run.getStyle();
+                if (part.color != 0)
+                    for (Formatting color : Formatting.values())
+                        if (color.getCode() == part.color) style.setColor(color);
+                if (part.bold) style.setBold(true);
+                if (part.italic) style.setItalic(true);
+                if (part.underlined) style.setUnderlined(true);
+                if (part.strikethrough) style.setStrikethrough(true);
+                if (part.obfuscated) style.setObfuscated(true);
+                if (root == null) root = run;
+                else root.append(run);
+            }
+            if (root != null) player.sendMessage(root);
         }
     }
 

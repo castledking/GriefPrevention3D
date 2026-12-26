@@ -42,7 +42,7 @@ NO_PERMISSION = "§cYou don't have permission to do that."
 INSPECTION = "§bThat block has been claimed by ClaimOwner."
 KIT_RECEIVED = "§aYou received your claim kit."
 COOLDOWN = "§cYou can claim another kit in "
-CUSTOM_COOLDOWN = "§c§dNext kit in "
+CUSTOM_COOLDOWN = "§dNext kit in "
 CLAIMS_LIST = ("§e100 blocks from play + 0 bonus = 100 total.", "§eClaims:",
                "§eworld: x5, z105(-49 blocks)", "§e = 51 blocks left to spend")
 TRUST_LIST = ("§bExplicit permissions here:", "§6>", "§e>", "§a>GuestTester ", "§9>",
@@ -136,6 +136,22 @@ def release_session(name, port, log):
             time.sleep(.025)
 
 
+def check_corner_chat(packets):
+    # Legacy color codes in a plain text component turn white when the 1.7.10 client wraps it.
+    def yellow_text(node):
+        if not isinstance(node, dict):
+            raise AssertionError(f"Unstyled claim corner text: {node!r}")
+        text = node.get("text", "")
+        if text and (node.get("color") != "yellow" or "§" in text):
+            raise AssertionError(f"Expected a yellow JSON text component: {node!r}")
+        return text + "".join(map(yellow_text, node.get("extra", [])))
+
+    expected = ("Claim corner set! Use the shovel again at the opposite corner to claim a rectangle "
+                "of land. To cancel, put your shovel away.")
+    if len(packets) != 1 or yellow_text(packets[0]).split() != expected.split():
+        raise AssertionError(f"Expected one complete claim corner packet, got {packets!r}")
+
+
 def release_clients(port, restart, log):
     # A "Done" log alone doesn't exercise the server's protocol pipeline.
     check_status(port)
@@ -157,7 +173,37 @@ def release_clients(port, restart, log):
             time.sleep(.35)
             before = len(player.chats)
             player.chat("/fixture " + action)
-            player.wait_chat("verified " + action, since=before)
+            # The transfer pair is saved with up to 400 ticks left to run.
+            timeout = {"waitTransfer": 35, "waitShrink": 10}.get(action, 5)
+            player.wait_chat("verified " + action, since=before, timeout=timeout)
+
+        def shovel():
+            fixture(guest, "shovelLane")
+            guest.wait_chat("§bShovel returned to basic claims mode.")
+            start = len(guest.chats)
+            # Vanilla sends the sentinel coordinates and face 255 for a use in air.
+            air = struct.pack(">iBiBhBhhBBB", -1, 255, -1, 255, 284, 1, 0, -1, 0, 0, 0)
+            guest.send(8, air)
+            guest.wait_chat("§eClaim corner set!", since=start)
+            guest.click(5, 103, 105, item=284)
+            guest.send(8, air)  # Vanilla fallback for the same block click must not start a resize.
+            guest.wait_chat(CREATED, since=start)
+            created = next(i for i in range(start, len(guest.chats)) if CREATED in guest.chats[i])
+            check_corner_chat(guest.chat_components[start:created])
+            command(guest, "/claimslist", "§eworld: x5, z105(-60 blocks)")
+            if any("Resizing claim." in line for line in guest.chats[start:]):
+                raise AssertionError("Duplicate air packet started a second selection")
+            before = len(guest.chats)
+            guest.click(5, 103, 105, item=284)
+            guest.wait_chat("§eResizing claim.", since=before)
+            guest.click(4, 103, 105, item=284)
+            guest.wait_chat("§aClaim resized. 25 available", since=before)
+            fixture(owner, "shovel")
+            before = len(owner.chats)
+            owner.click(5, 103, 105, item=284)
+            owner.wait_chat("overlap GuestTester's claim.", since=before)
+            fixture(owner, "prepare")
+            command(guest, "/abandonclaim", "§aClaim abandoned.")
 
         def markers(case, stick=False):
             expected = MARKERS[case]
@@ -183,18 +229,48 @@ def release_clients(port, restart, log):
                 if restored.get(pos) != bytes((block, metadata)):
                     raise AssertionError(f"Marker restoration at {pos}, got {restored.get(pos)}")
 
-        def chest(allowed, hold=False, player=guest, *, denial=None):
+        def chest(allowed, hold=False, player=guest, *, denial=None, at=(8, 104, 109)):
             before = len(player.opened)
             messages = len(player.chats)
-            player.click(8, 104, 109)
+            player.click(*at)
             # The reply establishes that the server finished processing the click.
             command(player, "/claim blocks", REMAINING)
             if len(player.opened) != before + int(allowed):
-                raise AssertionError(f"Unexpected chest access, expected {allowed}")
+                raise AssertionError(f"Unexpected chest access at {at}, expected {allowed}")
             if denial and denial not in player.chats[messages:]:
                 raise AssertionError(f"Expected {denial!r}, received {player.chats[messages:]}")
             if allowed and not hold:
                 player.send(0x0D, player.opened[-1][:1])
+
+        def subdivisions():
+            # GuestTester owns this temporary parent. ClaimOwner has no inherited access.
+            command(guest, "/claim 4", CREATED)
+            fixture(owner, "shovel")
+            command(owner, "/sc", "§eSubdivision mode.")
+            before = len(owner.chats)
+            owner.click(6, 103, 106, item=284)
+            owner.wait_chat(NO_PERMISSION, since=before)
+            command(owner, "/bc", "§aReturned to basic claim creation mode.")
+            fixture(owner, "prepare")
+            fixture(guest, "subdivisionLane")
+            for mode, feedback, above in (("/subdivideclaim", "§eSubdivision mode.", True),
+                                          ("/3dsc", "§e3D Subdivision mode.", False)):
+                command(guest, mode, feedback)
+                before = len(guest.chats)
+                guest.click(6, 103, 106, item=284)
+                guest.wait_chat("§eSubdivision corner set!", since=before)
+                guest.click(10, 105, 110, item=284)
+                guest.wait_chat("§aSubdivision created!", since=before)
+                command(guest, "/bc", "§aReturned to basic claim creation mode.")
+                command(guest, "/containertrust ClaimOwner",
+                        "§aGranted ClaimOwner permission to access containers and animals in this claim.")
+                chest(True, player=owner)
+                chest(above, player=owner, at=(8, 107, 109))
+                chest(False, player=owner, at=(11, 104, 109))
+                command(guest, "/abandonclaim", "§aClaim abandoned.")
+                chest(False, player=owner)
+            command(guest, "/abandonclaim", "§aClaim abandoned.")
+            fixture(owner, "prepare")
 
         def take(player, window, slot, count):
             player.send(0x0E, window + struct.pack(">hbhbhbhh", slot, 0, slot + 1, 0, 57, count, 0, -1))
@@ -219,6 +295,18 @@ def release_clients(port, restart, log):
                 for denied in ("/claimslist ClaimOwner", "/adminclaimslist", "/adjustbonusclaimblocks ClaimOwner 9",
                                "/setaccruedclaimblocks ClaimOwner 0", "/deleteclaim", "/ignoreclaims"):
                     command(guest, denied, NO_PERMISSION)
+                fixture(staff, "queueArea")
+                command(staff, "/claim 4", CREATED)
+                fixture(staff, "queueShrink")
+                command(staff, "/claim resize 3", "§aClaim resized.")
+                fixture(staff, "waitShrink")
+                fixture(staff, "checkShrink")
+                fixture(staff, "queueTransfer")
+                command(staff, "/claim resize 4", "§aClaim resized.")
+                command(staff, "/transferclaim GuestTester", "§eRepeat /transferclaim")
+                command(staff, "/transferclaim GuestTester confirm", "§aClaim transferred.")
+                command(staff, "/claim resize 3", NO_PERMISSION)
+                fixture(staff, "pendingTransfer")
 
         def staff_access():
             command(owner, "/claim 3", CREATED)
@@ -231,7 +319,7 @@ def release_clients(port, restart, log):
                 command(staff, "/aclaim adminlist", "§eClaims:", "§eworld: x6, z106")
                 command(staff, "/aclaim delete", "§aClaim deleted.")
                 command(owner, "/claim create 3", CREATED)
-                chest(False, player=staff, denial="§c§eChest protected by ClaimOwner")
+                chest(False, player=staff, denial="§eChest protected by ClaimOwner")
                 command(staff, "/ignoreclaims", "§aNow ignoring claims.")
                 command(staff, "/claim resize 1", NO_PERMISSION)
                 chest(True, player=staff)
@@ -260,6 +348,12 @@ def release_clients(port, restart, log):
                 chest(False, player=staff)
             command(owner, "/claim abandon", "§aClaim abandoned.")
 
+        if restart:
+            fixture(guest, "queueArea")
+            command(guest, "/claimslist", "§eworld: x36, z104(-81 blocks)")
+            fixture(guest, "waitTransfer")
+            fixture(guest, "checkTransfer")
+            command(guest, "/abandonclaim", "§aClaim abandoned.")
         fixture(owner, "prepare")
         fixture(guest, "prepare")
         complete(guest, "/claimk", ["/claimkit"])
@@ -277,6 +371,8 @@ def release_clients(port, restart, log):
             command(guest, "/claim kit extra extra", "§eUsage: /claim kit")
             command(guest, "/claimkit", KIT_RECEIVED)
             command(guest, "/claim kit", COOLDOWN)
+            shovel()
+            subdivisions()
             fixture(guest, "kit")
             command(guest, "/claim help", "§e/claim create [radius]")
             command(guest, "/aclaim create 2", NO_PERMISSION)
@@ -435,6 +531,14 @@ def check(args, loader, platform, game):
         shutil.copyfile(args.eula, folder / "eula.txt")
     data = folder / "plugins/GriefPreventionData"
     previous = folder / "config/GriefPrevention3D"
+    # These disposable boundary tests use deliberately small rectangles and polygons.
+    # Keep the same fixture-only limits through migration, including the offline identity marker
+    # required whenever the data folder already contains a config at startup.
+    data.mkdir(parents=True)
+    (data / "identity.mode").write_text("name\n")
+    limits = ("GriefPrevention:\n  Claims:\n    MinimumWidth: 1\n    MinimumArea: 1\n"
+              "    ShapedMinimumArea: 1\n")
+    (data / "config.yml").write_text(limits)
     overrides = ("Messages:\n"
                  "  ClaimKitCooldown:\n"
                  "    Text: '&dNext kit in {0}.'\n"
@@ -477,6 +581,8 @@ def check(args, loader, platform, game):
                 raise AssertionError(f"GP3D did not initialize, see {log}")
             if (data / "identity.mode").read_text().strip() != "name" or (previous / "identity.mode").exists():
                 raise AssertionError(f"Unexpected GP3D data location or identity mode, see {log}")
+            if (data / "config.yml").read_text() != limits:
+                raise AssertionError(f"Fixture claim limits changed, see {log}")
             if not (data / "Lang/messages_en.yml").is_file() or not (data / "messages.yml").is_file():
                 raise AssertionError(f"Missing message resources, see {log}")
             if attempt and (data / "messages.yml").read_text(encoding="utf-8") != overrides:
@@ -507,7 +613,7 @@ def check(args, loader, platform, game):
                         for name in ("Connections", "NotOnMainThreadException"):
                             jar.getinfo(f"net/ornithemc/osl/networking/impl/{name}.class")
             if station:
-                deadline = time.monotonic() + 40
+                deadline = time.monotonic() + 55
                 while True:
                     contents = log.read_text(errors="replace")
                     if "[GP3D test] Station clients passed" in contents:
@@ -524,7 +630,7 @@ def check(args, loader, platform, game):
                 if args.delay_beta_handshake:
                     client_flags.append("-Dgp3d.delayBetaHandshake=true")
                 subprocess.run([args.java, *client_flags, "-cp", client, "com.griefprevention.fixture.BetaClient", str(port), str(attempt)],
-                               cwd=folder, check=True, timeout=40)
+                               cwd=folder, check=True, timeout=55)
             else:
                 release_clients(port, attempt, log)
         finally:
@@ -545,6 +651,13 @@ def check(args, loader, platform, game):
                 raise AssertionError(f"Only {delayed} connections crossed a network tick, see {log}")
             print(f"Verified {delayed} connections with delayed activation", flush=True)
         check_server_log(contents, log)
+        callbacks = re.findall(r"\[GP3D test\] queued callback x=(\d+) y=(\d+)", contents)
+        expected = [("42", "78"), ("46", "82")] if attempt else [("42", "70"), ("46", "74")]
+        if sorted(callbacks) != expected:
+            raise AssertionError(f"Missing, repeated or early scheduled ticks: {callbacks}, see {log}")
+        if attempt:
+            print("Verified live shrink and transferred claim after restart with "
+                  + ("requeued Beta work" if beta else "restored Anvil ticks"), flush=True)
         if contents.count("[GP3D test] Retained chest reads and insertions verified after creation and shrink") != 1:
             raise AssertionError(f"Missing or repeated retained chest check, see {log}")
         if not beta:

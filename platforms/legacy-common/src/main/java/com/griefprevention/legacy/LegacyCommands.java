@@ -57,6 +57,7 @@ public final class LegacyCommands
         register("mergeclaims", "mergeclaim");
     }
 
+    private final Map<String, String> shovelModes = new LinkedHashMap<>();
     private final Set<String> kitSubcommands = new LinkedHashSet<>(Collections.singleton("kit"));
     private final Set<String> registered = new LinkedHashSet<>(names());
 
@@ -83,6 +84,25 @@ public final class LegacyCommands
                 if (alias.matches("[a-zA-Z_][a-zA-Z0-9_-]*")) registered.add(alias.toLowerCase(Locale.ROOT));
     }
 
+    /** Only adapters implementing the corresponding use packets advertise shovel modes. */
+    public void enableShovelModes()
+    {
+        mode("2d", "subdivideclaims", "sc", "subdivideclaim");
+        mode("3d", "3dsubdivideclaims", "3dsubdivideclaim", "3dsc", "sc3d", "subdivide3d", "3dsubdivide");
+        mode("shaped", "shapedclaims", "shapedclaim");
+        mode("shapedsubdivide", "shapedsubdivideclaims", "shapedsubdivideclaim", "ssc", "shapedsubdivide");
+        mode("admin3d", "3dadminclaims", "adminclaim3d", "adminclaims3d", "3dadminclaim", "3dac");
+    }
+
+    private void mode(String action, String... names)
+    {
+        for (String name : names)
+        {
+            shovelModes.put(name, action);
+            registered.add(name);
+        }
+    }
+
     public Set<String> registeredNames()
     {
         return Collections.unmodifiableSet(registered);
@@ -91,11 +111,30 @@ public final class LegacyCommands
     public boolean isKitAlias(String label)
     {
         String key = label.toLowerCase(Locale.ROOT);
-        return registered.contains(key) && !COMMANDS.containsKey(key);
+        return registered.contains(key) && !COMMANDS.containsKey(key) && !shovelModes.containsKey(key);
     }
 
     public String[] resolve(String label, String[] args, float yaw, float pitch)
     {
+        if (!shovelModes.isEmpty())
+        {
+            String mode = shovelModes.get(label.toLowerCase(Locale.ROOT));
+            if (mode != null) return args.length == 0 ? new String[]{"mode", mode} : new String[0];
+            if (args.length == 2 && "mode".equalsIgnoreCase(args[0]))
+            {
+                String value = args[1].toLowerCase(Locale.ROOT);
+                if ("claim".equalsIgnoreCase(label))
+                {
+                    if ("basic".equals(value)) return new String[]{"basicmode"};
+                    if ("subdivide".equals(value)) value = "2d";
+                    if (!"admin3d".equals(value) && shovelModes.containsValue(value))
+                        return new String[]{"mode", value};
+                    return new String[0];
+                }
+                if ("aclaim".equalsIgnoreCase(label) && "admin3d".equals(value))
+                    return new String[]{"mode", value};
+            }
+        }
         if (isKitAlias(label)) return prepend("kit", args);
         return parse(label, args, yaw, pitch, kitSubcommands);
     }
@@ -113,16 +152,21 @@ public final class LegacyCommands
         if ("claim".equalsIgnoreCase(label) && args.length == 1)
         {
             List<String> actions = matching(CLAIM_ACTIONS, prefix);
+            if (!shovelModes.isEmpty() && "mode".startsWith(prefix.toLowerCase(Locale.ROOT))) actions.add("mode");
             for (String alias : matching(kitSubcommands, prefix))
                 if (!COMMANDS.containsKey(alias) && !actions.contains(alias)) actions.add(alias);
             return actions;
         }
+        if (!shovelModes.isEmpty() && "claim".equalsIgnoreCase(label)
+                && args.length == 2 && "mode".equalsIgnoreCase(args[0]))
+            return matching(Arrays.asList("basic", "2d", "3d", "shaped", "shapedsubdivide"), prefix);
         if ("aclaim".equalsIgnoreCase(label))
         {
             if (!operator) return Collections.emptyList();
             if (args.length == 1) return matching(STAFF_ACTIONS, prefix);
             if (args.length == 2 && "mode".equalsIgnoreCase(args[0]))
-                return matching(Arrays.asList("admin", "basic"), prefix);
+                return matching(shovelModes.isEmpty() ? Arrays.asList("admin", "basic")
+                        : Arrays.asList("admin", "admin3d", "basic"), prefix);
             if (args.length == 2 && "blocks".equalsIgnoreCase(args[0]))
                 return matching(Arrays.asList("bonus", "accrued"), prefix);
             if (args.length == 3 && "blocks".equalsIgnoreCase(args[0])
@@ -273,6 +317,7 @@ public final class LegacyCommands
         if (args.length == 0) return null;
         switch (args[0].toLowerCase(Locale.ROOT))
         {
+            case "mode": return args.length == 2 && "admin3d".equals(args[1]) ? "3dadminclaims" : null;
             case "admin": case "adminmode": case "staffhelp": return "adminclaims";
             case "ignore": return "ignoreclaims";
             case "list": return args.length > 1 ? "claimslistother" : null;
@@ -291,7 +336,7 @@ public final class LegacyCommands
         if (args.length == 0) return false;
         switch (args[0].toLowerCase(Locale.ROOT))
         {
-            case "staffhelp": case "adminmode": case "basicmode":
+            case "mode": case "staffhelp": case "adminmode": case "basicmode":
             case "adminlist": case "bonus": case "accrued":
             case "kit": case "show": case "blocks": case "list": case "trustlist": case "help": case "pvp":
                 return false;

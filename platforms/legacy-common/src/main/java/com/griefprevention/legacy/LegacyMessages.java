@@ -182,8 +182,17 @@ public final class LegacyMessages implements LegacyClaims.MessageRenderer
             for (int start = 0; start < line.length();)
             {
                 int end = Math.min(start + 119 - color.length(), line.length());
-                char last = line.charAt(end - 1);
-                if (end < line.length() && (last == '§' || Character.isHighSurrogate(last))) end--;
+                if (end < line.length())
+                {
+                    // Keep words and player names together when they fit in one packet.
+                    int space = line.lastIndexOf(' ', end - 1);
+                    if (space > start) end = space + 1;
+                    else
+                    {
+                        char last = line.charAt(end - 1);
+                        if (last == '§' || Character.isHighSurrogate(last)) end--;
+                    }
+                }
                 String part = color + line.substring(start, end);
                 send.accept(part);
                 int code = part.lastIndexOf('§');
@@ -213,6 +222,7 @@ public final class LegacyMessages implements LegacyClaims.MessageRenderer
             case "kitspace": return ERROR + text(MessageKey.CLAIM_KIT_NO_SPACE);
             case "kitusage": return INSTRUCTION + message("ClaimKitUsage", fallback);
             case "created":
+                if ("drawshape".equals(args[2])) return SUCCESS + text(MessageKey.SHAPED_CLAIM_SUCCESS);
                 if ("subshape".equals(args[2])) return SUCCESS + text(MessageKey.SHAPED_SUBDIVISION_SUCCESS);
                 if ("sub".equals(args[2])) return SUCCESS + text(MessageKey.SUBDIVISION_SUCCESS);
                 return SUCCESS + text(MessageKey.CREATE_CLAIM_SUCCESS);
@@ -221,6 +231,15 @@ public final class LegacyMessages implements LegacyClaims.MessageRenderer
             case "ignoreon": return SUCCESS + text(MessageKey.IGNORING_CLAIMS);
             case "ignoreoff": return SUCCESS + text(MessageKey.RESPECTING_CLAIMS);
             case "adminmode": return SUCCESS + text(MessageKey.ADMIN_CLAIMS_MODE);
+            case "2d": return INSTRUCTION + text(MessageKey.SUBDIVISION_MODE);
+            case "3d": return INSTRUCTION + text(MessageKey.SUBDIVISION_MODE_3D);
+            case "subvideo": return INSTRUCTION + text(MessageKey.SUBDIVISION_VIDEO_2, text(MessageKey.SUBDIVISION_VIDEO_URL));
+            case "admin3d": return SUCCESS + message("_3DAdminClaimsMode", fallback);
+            case "shaped": return INSTRUCTION + text(MessageKey.SHAPED_CLAIMS_MODE);
+            case "shapedsubdivide": return INSTRUCTION + message("ShapedSubdivisionMode", fallback);
+            case "disabled3d": return ERROR + text(MessageKey.SUBDIVISIONS_3D_DISABLED);
+            case "disabledshape": return ERROR + text(MessageKey.SHAPED_CLAIMS_DISABLED);
+            case "disabledsubshape": return ERROR + text(MessageKey.SHAPED_SUB_CLAIMS_DISABLED);
             case "basicmode": return SUCCESS + text(MessageKey.BASIC_CLAIMS_MODE);
             case "listheader": case "adminlist": return INSTRUCTION + text(MessageKey.CLAIMS_LIST_HEADER);
             case "blocks":
@@ -233,6 +252,7 @@ public final class LegacyMessages implements LegacyClaims.MessageRenderer
             case "unknownplayer": return message("UnknownPlayerName", fallback);
             case "trustmissing": return ERROR + text(MessageKey.TRUST_LIST_NO_CLAIM);
             case "trustdenied": return ERROR + text(MessageKey.NO_MANAGE_TRUST, args);
+            case "demote": return ERROR + text(MessageKey.MANAGERS_DONT_UNTRUST_MANAGERS);
             case "trustlist": return INFO + text(MessageKey.TRUST_LIST_HEADER, args);
             case "trustlegend":
                 return "§6" + text(MessageKey.MANAGE) + " §e" + text(MessageKey.BUILD)
@@ -245,6 +265,9 @@ public final class LegacyMessages implements LegacyClaims.MessageRenderer
             case "show": return INFO + message(key, text(MessageKey.BLOCK_CLAIMED, args), args);
             case "unclaimed": return INFO + text(MessageKey.BLOCK_NOT_CLAIMED);
             case "none": return ERROR + text(MessageKey.DELETE_CLAIM_MISSING);
+            case "narrow": return ERROR + text(MessageKey.NEW_CLAIM_TOO_NARROW, args);
+            case "resizenarrow": return ERROR + text(MessageKey.RESIZE_CLAIM_TOO_NARROW, args);
+            case "minarea": return ERROR + text(MessageKey.RESIZE_CLAIM_INSUFFICIENT_AREA, args);
             case "owner": return ERROR + text(MessageKey.NO_PERMISSION_FOR_COMMAND);
             case "overlap": return ERROR + text(MessageKey.CREATE_CLAIM_FAIL_OVERLAP_SHORT);
             case "limit": return ERROR + text(MessageKey.CLAIM_CREATION_FAILED_OVER_CLAIM_COUNT_LIMIT);

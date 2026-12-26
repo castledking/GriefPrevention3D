@@ -33,6 +33,39 @@ public final class TestWorld
             case "disconnect":
                 Blocks.disconnect(player);
                 return;
+            case "queueArea":
+                QueuedMachine.move(player);
+                break;
+            case "queueShrink":
+            case "queueTransfer":
+                QueuedMachine.install(player, action.equals("queueTransfer"));
+                return;
+            case "waitShrink":
+            case "waitTransfer":
+                QueuedMachine.await(player, action.equals("waitTransfer"));
+                return;
+            case "pendingTransfer":
+                QueuedMachine.verify(world, true, false);
+                break;
+            case "checkShrink":
+            case "checkTransfer":
+                QueuedMachine.verify(world, action.equals("checkTransfer"), true);
+                break;
+            case "shovelLane":
+                // Standing at (8.5,104,108.5), facing south. The far corner is beyond placement reach.
+                for (int z = 109; z < 119; z++) put(world, 8, 105, z, 0, 0);
+                put(world, 8, 105, 119, 1, 0);
+                break;
+            case "subdivisionLane":
+                // The lower chest from prepare is inside either child. These probe above and beside it.
+                put(world, 10, 105, 110, 1, 0);
+                put(world, 8, 107, 109, 54, 0);
+                put(world, 8, 108, 109, 0, 0);
+                put(world, 11, 104, 109, 54, 0);
+                break;
+            case "shovel":
+                player.inventory.items[player.inventory.selectedSlot] = Blocks.shovel();
+                break;
             case "kit":
                 ItemStack[] slots = player.inventory.items;
                 check(slots[0] != null && slots[0].getItem() == Blocks.shovel().getItem() && slots[0].size == 1,
@@ -62,6 +95,9 @@ public final class TestWorld
                 put(world, 8, 103, 109, 1, 0);
                 put(world, 8, 104, 109, 54, 0);
                 put(world, 8, 105, 109, 0, 0);
+                // Painting drops from the impact controls can fill slot 0 after teleport.
+                // Keep the staff chest checks empty-handed to exercise container permission.
+                if (player == world.getPlayer("StaffTester")) player.inventory.selectedSlot = 8;
                 player.inventory.items[player.inventory.selectedSlot] = null;
                 player.networkHandler.teleport(8.5, 104, 108.5, 0, 0);
                 break;

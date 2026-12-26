@@ -1,0 +1,240 @@
+package com.griefprevention.legacy;
+
+import com.griefprevention.claims.ClaimSnapshot;
+import com.griefprevention.protection.BlockPoint;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class LegacyToolModeTest
+{
+    @TempDir Path data;
+    private final UUID owner = LegacyClaims.nameId("Owner");
+    private final UUID guest = LegacyClaims.nameId("Guest");
+    private final List<String> replies = new ArrayList<>();
+    private LegacyClaims claims;
+
+    private void open() throws IOException
+    {
+        LegacyClaims.checkIdentityMode(data, false);
+        LegacyToolSettings.seed(data);
+        claims = new LegacyClaims(data, 0, 127);
+        claims.commands.enableShovelModes();
+        claims.join(owner, "Owner");
+        claims.join(guest, "Guest");
+    }
+
+    private boolean command(String input)
+    {
+        replies.clear();
+        String[] parts = input.split(" ");
+        String[] args = claims.commands.resolve(parts[0], Arrays.copyOfRange(parts, 1, parts.length), 0, 0);
+        assertNotNull(args, input);
+        return claims.command(owner, false, "world", 0, 64, 0, args, replies::add, ignored -> {});
+    }
+
+    private ClaimSnapshot draw(int x, int z, ClaimSnapshot selected)
+    {
+        replies.clear();
+        return claims.drawRectangle(owner, false, "world", 0, 0, x, z, selected, replies::add);
+    }
+
+    private void configure(String settings) throws IOException
+    {
+        Files.write(data.resolve("config.yml"), ("GriefPrevention:\n  Claims:\n" + settings)
+                .getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test void freshDefaultsRequireBothDimensionsAndAreaButNotASquare() throws IOException
+    {
+        open();
+        assertTrue(claims.tools.allow3DSubdivisions);
+        assertNull(draw(3, 24, null));
+        assertTrue(replies.get(0).contains("5 blocks wide"), replies::toString);
+        assertNull(draw(9, 8, null));
+        assertTrue(replies.get(0).contains("100 total claim blocks"), replies::toString);
+        assertFalse(command("claim create 4"));
+        assertFalse(command("claim 3d 4 9"));
+        assertFalse(command("claim shape 0,0 8,0 8,8 0,8"), "a rectangular outline still costs 100");
+        assertNull(claims.at("world", 0, 64, 0));
+        ClaimSnapshot created = draw(4, 19, null);
+        assertNotNull(created, replies::toString);
+        assertEquals(100, created.bounds().area());
+        assertNull(draw(4, 18, created));
+        assertNull(draw(3, 24, created));
+        open();
+        assertEquals(created, claims.at("world", 4, 64, 19));
+        assertTrue(command("claimslist"));
+        assertTrue(replies.toString().contains("0 blocks left"), replies::toString);
+    }
+
+    @Test void limitsDoNotInvalidateOldWorldsOrTrust() throws IOException
+    {
+        open();
+        configure("    MinimumWidth: 1\n    MinimumArea: 1\n");
+        open();
+        ClaimSnapshot old = draw(6, 6, null);
+        assertNotNull(old);
+        configure("    MinimumArea: 100\n");
+        open();
+        assertEquals(old, claims.at("world", 0, 64, 0));
+        assertTrue(command("trust Guest"));
+        assertFalse(command("claim resize 2"));
+        ClaimSnapshot bigger = draw(7, 7, old);
+        assertNotNull(bigger, replies::toString);
+        assertTrue(claims.canBuild(guest, "world", 7, 64, 7));
+        assertNull(draw(6, 6, bigger));
+    }
+
+    @Test void paperAliasesChangeOnlyTheCallersModeAndRespectSessionAuthority() throws IOException
+    {
+        open();
+        for (String label : Arrays.asList("subdivideclaim", "subdivideclaims", "sc", "claim mode 2d"))
+        {
+            assertTrue(command(label), label);
+            assertEquals(LegacyShovelMode.SUBDIVIDE, claims.shovelMode(owner));
+        }
+        for (String label : Arrays.asList("3dsc", "3dsubdivideclaim", "3dsubdivideclaims", "sc3d",
+                "subdivide3d", "3dsubdivide", "claim mode 3d"))
+        {
+            assertTrue(command(label), label);
+            assertEquals(LegacyShovelMode.SUBDIVIDE_3D, claims.shovelMode(owner));
+        }
+        assertEquals(LegacyShovelMode.BASIC, claims.shovelMode(guest));
+        assertFalse(command("3dac"));
+        assertFalse(command("claim mode admin3d"));
+        assertTrue(claims.suggestions(owner, "3ds", new String[0], false).contains("3dsc"));
+        assertFalse(claims.suggestions(owner, "3d", new String[0], false).contains("3dac"));
+        claims.quit(owner);
+        claims.join(owner, "Owner");
+        assertEquals(LegacyShovelMode.BASIC, claims.shovelMode(owner));
+    }
+
+    @Test void reversedVerticalCornersRespectBothFacesAndWorld() throws IOException
+    {
+        open();
+        assertTrue(command("claim"), replies::toString);
+        ClaimSnapshot parent = claims.at("world", 0, 64, 0);
+        assertEquals(100, parent.bounds().area());
+        assertTrue(command("3dsc"));
+        List<BlockPoint> clicks = Arrays.asList(new BlockPoint(2, 65, 2), new BlockPoint(-2, 62, -2));
+        LegacyShovelMode mode = claims.shovelMode(owner);
+        assertNull(claims.drawSelection(guest, false, "world", mode, parent, clicks, replies::add));
+        assertNull(claims.drawSelection(owner, false, "world_nether", mode, parent, clicks, replies::add));
+        ClaimSnapshot child = claims.drawSelection(owner, false, "world", mode, parent, clicks, replies::add);
+        assertNotNull(child, replies::toString);
+        assertTrue(child.threeDimensional());
+        assertEquals(parent.id(), child.parentId());
+        assertTrue(command("bc"));
+        assertTrue(command("trust Guest"));
+        open();
+        assertTrue(claims.canBuild(guest, "world", -2, 62, -2));
+        assertTrue(claims.canBuild(guest, "world", 2, 65, 2));
+        assertFalse(claims.canBuild(guest, "world", 2, 66, 2));
+        assertFalse(claims.canBuild(guest, "world", 2, 61, 2));
+        assertTrue(command("subdivideclaim"));
+        assertNull(claims.drawSelection(owner, false, "world", mode, parent, clicks, replies::add));
+    }
+
+    @Test void finishingChecksLiveOwnershipAndParent() throws IOException
+    {
+        open();
+        ClaimSnapshot parent = draw(4, 19, null);
+        assertNotNull(parent);
+        assertTrue(command("sc"));
+        String[] mode = {"mode", "2d"};
+        assertTrue(claims.command(guest, false, "world", 0, 64, 0, mode, replies::add, ignored -> {}));
+        List<BlockPoint> corners = Arrays.asList(new BlockPoint(1, 64, 1), new BlockPoint(3, 66, 3));
+        assertNull(claims.drawSelection(guest, false, "world", LegacyShovelMode.SUBDIVIDE,
+                parent, corners, replies::add));
+        ClaimSnapshot resized = draw(9, 9, parent);
+        assertNotNull(resized);
+        // Both corners still fit. The parent changed during the selection.
+        assertNull(claims.drawSelection(owner, false, "world", LegacyShovelMode.SUBDIVIDE,
+                parent, corners, replies::add));
+        assertEquals(resized, claims.at("world", 1, 64, 1));
+        assertNotNull(claims.drawSelection(owner, false, "world", LegacyShovelMode.SUBDIVIDE,
+                resized, corners, replies::add));
+    }
+
+    @Test void operatorLosingAuthorityMidSelectionMustReenterAdministrativeMode() throws IOException
+    {
+        open();
+        AtomicBoolean operator = new AtomicBoolean(true);
+        claims.join(owner, "Owner", operator::get);
+        List<BlockPoint> corners = Arrays.asList(new BlockPoint(1, 64, 1), new BlockPoint(3, 66, 3));
+        String[] admin = claims.commands.resolve("3dac", new String[0], 0, 0);
+        assertTrue(claims.command(owner, true, "world", 0, 64, 0, admin, replies::add, ignored -> {}));
+        operator.set(false);
+        assertNull(claims.drawSelection(owner, false, "world_nether", LegacyShovelMode.ADMIN_3D,
+                null, corners, replies::add));
+        assertNull(claims.at("world_nether", 1, 64, 1));
+        operator.set(true);
+        assertEquals(LegacyShovelMode.BASIC, claims.shovelMode(owner));
+        assertTrue(claims.command(owner, true, "world", 0, 64, 0, admin, replies::add, ignored -> {}));
+        ClaimSnapshot volume = claims.drawSelection(owner, true, "world_nether", LegacyShovelMode.ADMIN_3D,
+                null, corners, replies::add);
+        assertNotNull(volume);
+        assertNull(volume.ownerId());
+        assertTrue(volume.threeDimensional());
+    }
+
+    @Test void shapedShovelCountsOnlyClaimedColumnsAndPersistsTheNotch() throws IOException
+    {
+        open();
+        assertTrue(command("shapedclaim"));
+        List<BlockPoint> corners = Arrays.asList(new BlockPoint(0, 64, 0), new BlockPoint(2, 64, 0),
+                new BlockPoint(2, 64, 1), new BlockPoint(6, 64, 1), new BlockPoint(6, 64, 3),
+                new BlockPoint(0, 64, 3));
+        assertNull(claims.drawSelection(owner, false, "world", LegacyShovelMode.SHAPED,
+                null, corners, replies::add));
+        assertNull(claims.at("world", 0, 64, 0));
+        corners.set(1, new BlockPoint(3, 64, 0));
+        corners.set(2, new BlockPoint(3, 64, 1));
+        ClaimSnapshot accepted = claims.drawSelection(owner, false, "world", LegacyShovelMode.SHAPED,
+                null, corners, replies::add);
+        assertNotNull(accepted, replies::toString);
+        assertEquals(25, accepted.bounds().area());
+        open();
+        assertEquals(accepted, claims.at("world", 3, 64, 0));
+        assertFalse(claims.canBuild(guest, "world", 3, 64, 0));
+        assertTrue(claims.canBuild(guest, "world", 4, 64, 0));
+        assertFalse(claims.canBuild(guest, "world", 4, 64, 1));
+        assertTrue(command("claimslist"));
+        assertTrue(replies.toString().contains("75 blocks left"), replies::toString);
+    }
+
+    @Test void configurationAppliesToModesAndCommandsAndDoesNotGetRewritten() throws IOException
+    {
+        open();
+        configure("    Allow3DSubdivisions: false\n    AllowShapedClaims: false\n"
+                + "    AllowShapedSubClaims: false\n    AllowNestedSubClaims: false\n"
+                + "    ModificationTool: 277\n    InvestigationTool: minecraft:bone\n"
+                + "    InvestigationDistance: 28\n    NearbyRadius: 43\n");
+        byte[] before = Files.readAllBytes(data.resolve("config.yml"));
+        open();
+        assertEquals("277", claims.tools.modificationTool);
+        assertEquals("BONE", claims.tools.investigationTool);
+        assertEquals(28, claims.tools.distance);
+        assertEquals(43, claims.tools.radius);
+        assertFalse(command("3dsc"));
+        assertFalse(command("shapedclaim"));
+        assertFalse(command("ssc"));
+        assertTrue(command("claim"));
+        assertFalse(command("claim sub 2 3"));
+        assertTrue(command("claim sub 2"));
+        assertFalse(command("claim sub 1"));
+        assertArrayEquals(before, Files.readAllBytes(data.resolve("config.yml")));
+    }
+}
