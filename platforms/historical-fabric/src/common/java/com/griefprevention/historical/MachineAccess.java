@@ -9,7 +9,7 @@ import net.minecraft.world.chunk.WorldChunk;
 
 import java.util.Random;
 
-/** Origin shared by the world and inventory hooks during a tile or scheduled block tick. */
+/** Origin shared by the world and inventory hooks during tile, scheduled and random block ticks. */
 public final class MachineAccess
 {
     private static final ThreadLocal<MachineAccess> CURRENT = ThreadLocal.withInitial(MachineAccess::new);
@@ -73,10 +73,10 @@ public final class MachineAccess
         return CURRENT.get().origin == null || vanilla(block) || allowed(world, x, y, z);
     }
 
-    public static void scheduled(Block block, World world, int x, int y, int z, Random random)
+    public static void blockTick(Block block, World world, int x, int y, int z, Random random)
     {
-        // Keep vanilla physics on its existing policies. A custom scheduled block
-        // runs independently of any tile and may have been queued many ticks ago.
+        // Vanilla physics has its own policies. Both random and scheduled custom block
+        // callbacks need a fresh origin unless a synchronous machine tick already owns it.
         if (vanilla(block))
         {
             block.tick(world, x, y, z, random);

@@ -22,10 +22,10 @@ abstract class ScheduledTickMixin
         if (!MachineAccess.canSchedule((World) (Object) this, x, y, z, block)) ci.cancel();
     }
 
-    @Redirect(method = {"scheduleTick(IIILnet/minecraft/block/Block;II)V", "doScheduledTicks(Z)Z"}, require = 2,
+    @Redirect(method = {"scheduleTick(IIILnet/minecraft/block/Block;II)V", "doScheduledTicks(Z)Z", "tickChunks()V"}, require = 3,
             at = @At(value = "INVOKE", target = "Lnet/minecraft/block/Block;tick(Lnet/minecraft/world/World;IIILjava/util/Random;)V"))
-    private void gp3d$scheduled(Block block, World world, int x, int y, int z, Random random)
+    private void gp3d$blockTick(Block block, World world, int x, int y, int z, Random random)
     {
-        MachineAccess.scheduled(block, world, x, y, z, random);
+        MachineAccess.blockTick(block, world, x, y, z, random);
     }
 }

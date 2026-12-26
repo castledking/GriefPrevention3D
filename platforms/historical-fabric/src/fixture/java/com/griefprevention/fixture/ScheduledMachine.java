@@ -19,6 +19,11 @@ public final class ScheduledMachine extends Blocks.TickBlock
 
     private ScheduledMachine() {}
 
+    void randomTicks(boolean enabled)
+    {
+        setTicksRandomly(enabled);
+    }
+
     void install(World world)
     {
         // Beta drops a scheduled tick if any chunk within eight blocks is still unloaded.
@@ -54,6 +59,7 @@ public final class ScheduledMachine extends Blocks.TickBlock
     @Override
     public void tick(World world, int x, int y, int z, Random random)
     {
+        if (RandomMachine.dispatch(world, x, y, z)) return;
         if (z == 108)
         {
             QueuedMachine.dispatch(world, x, y, z);

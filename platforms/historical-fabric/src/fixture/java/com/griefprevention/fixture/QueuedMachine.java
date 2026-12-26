@@ -14,7 +14,9 @@ import static com.griefprevention.fixture.Blocks.put;
 final class QueuedMachine extends BlockEntity
 {
     private static final int EDGE = 44, Z = 108;
-    private static final int[] SOURCES = {EDGE - 2, EDGE + 2};
+    // 1.7.10 saves pending ticks in a two-block overlap with the next chunk.
+    // At X=46, chunk 3 could replay a completed tick saved during the first test.
+    private static final int[] SOURCES = {EDGE - 2, EDGE + 1};
     private static int queued, completed;
     private static ServerPlayerEntity waiting;
     private final boolean transfer;

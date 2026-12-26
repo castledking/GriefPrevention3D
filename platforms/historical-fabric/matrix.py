@@ -69,6 +69,8 @@ def check_mod_list(contents, requested, log):
     if "osl" in required:
         # On Beta the wrong Gen1 distribution still loads the parent and Core.
         required.update(("osl-core", "osl-entrypoints", "osl-lifecycle-events", "osl-networking"))
+    if "legacy-fabric-api" in required:
+        required.update(("legacy-fabric-permissions-api-v1", "legacy-fabric-permissions-api-v1-common"))
     missing = required - {name for name, _ in loaded}
     if missing:
         raise AssertionError(f"Missing optional modules {sorted(missing)}, see {log}")
@@ -152,7 +154,7 @@ def check_corner_chat(packets):
         raise AssertionError(f"Expected one complete claim corner packet, got {packets!r}")
 
 
-def release_clients(port, restart, log):
+def release_clients(port, restart, log, permissions):
     # A "Done" log alone doesn't exercise the server's protocol pipeline.
     check_status(port)
     with release_session("ClaimOwner", port, log) as owner, release_session("GuestTester", port, log) as guest:
@@ -278,6 +280,8 @@ def release_clients(port, restart, log):
         def staff_accounts():
             with release_session("StaffTester", port, log) as staff:
                 fixture(staff, "prepare")
+                if permissions:
+                    fixture(staff, "permissionYes")
                 complete(staff, "/aclaim ign", ["ignore"])
                 complete(staff, "/claim kit Gue", ["GuestTester"])
                 complete(staff, "/claimkit Cl", ["ClaimOwner"])
@@ -329,6 +333,8 @@ def release_clients(port, restart, log):
             # Rejoin with operator permission intact. The previous session's override must be gone.
             with release_session("StaffTester", port, log) as staff:
                 fixture(staff, "prepare")
+                if permissions:
+                    fixture(staff, "permissionYes")
                 chest(False, player=staff)
                 command(staff, "/aclaim ignore", "§aNow ignoring claims.")
                 fixture(staff, "allowed")
@@ -339,6 +345,8 @@ def release_clients(port, restart, log):
                 fixture(staff, "carried")
                 staff.chat("/deop StaffTester")
                 fixture(staff, "revoked")
+                if permissions:
+                    fixture(staff, "permissionNo")
                 complete(staff, "/claim tools Gue", [])
                 take(staff, window, 1, 5)
                 fixture(staff, "retained")
@@ -356,6 +364,8 @@ def release_clients(port, restart, log):
             command(guest, "/abandonclaim", "§aClaim abandoned.")
         fixture(owner, "prepare")
         fixture(guest, "prepare")
+        if permissions:
+            fixture(guest, "permissionNo")
         complete(guest, "/claimk", ["/claimkit"])
         complete(guest, "/claim k", ["kit"])
         complete(guest, "/claim kit Cl", [])
@@ -394,6 +404,8 @@ def release_clients(port, restart, log):
                 raise AssertionError("An unrelated command displayed claim markers")
             fixture(owner, "stick")
             markers("rectangle", stick=True)
+            fixture(guest, "randomTicks")
+            fixture(guest, "checkRandom")
             fixture(guest, "environment")
             fixture(guest, "machine")
             chest(False, denial="§cYou don't have ClaimOwner's permission to use that.")
@@ -632,7 +644,7 @@ def check(args, loader, platform, game):
                 subprocess.run([args.java, *client_flags, "-cp", client, "com.griefprevention.fixture.BetaClient", str(port), str(attempt)],
                                cwd=folder, check=True, timeout=55)
             else:
-                release_clients(port, attempt, log)
+                release_clients(port, attempt, log, "legacy-fabric-api" in mod_ids)
         finally:
             if process.poll() is None:
                 try:
@@ -651,8 +663,16 @@ def check(args, loader, platform, game):
                 raise AssertionError(f"Only {delayed} connections crossed a network tick, see {log}")
             print(f"Verified {delayed} connections with delayed activation", flush=True)
         check_server_log(contents, log)
+        if not attempt:
+            random_sides = re.findall(r"\[GP3D test\] random callback side=(\d+)", contents)
+            if sorted(random_sides) != ["0", "1"]:
+                raise AssertionError(f"Missing random tick controls: {random_sides}, see {log}")
+        if "legacy-fabric-api" in mod_ids and not beta:
+            results = re.findall(r"\[GP3D test\] Legacy Fabric player permission=(\w+)", contents)
+            if results != (["false", "true", "false"] if attempt else ["false", "true"]):
+                raise AssertionError(f"Unexpected player permission checks: {results}, see {log}")
         callbacks = re.findall(r"\[GP3D test\] queued callback x=(\d+) y=(\d+)", contents)
-        expected = [("42", "78"), ("46", "82")] if attempt else [("42", "70"), ("46", "74")]
+        expected = [("42", "78"), ("45", "81")] if attempt else [("42", "70"), ("45", "73")]
         if sorted(callbacks) != expected:
             raise AssertionError(f"Missing, repeated or early scheduled ticks: {callbacks}, see {log}")
         if attempt:

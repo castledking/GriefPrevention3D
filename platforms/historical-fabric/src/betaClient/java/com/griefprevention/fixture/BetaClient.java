@@ -432,6 +432,8 @@ public final class BetaClient implements Closeable
                     throw new AssertionError("An unrelated command displayed claim markers");
                 owner.fixture("stick");
                 owner.outline(guest, "rectangle", true);
+                guest.fixture("randomTicks");
+                guest.fixture("checkRandom");
                 guest.fixture("environment");
                 guest.fixture("machine");
                 guest.chest(false, "§cYou don't have ClaimOwner's permission to use that.");

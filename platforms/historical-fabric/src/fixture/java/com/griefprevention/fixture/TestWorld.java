@@ -33,6 +33,16 @@ public final class TestWorld
             case "disconnect":
                 Blocks.disconnect(player);
                 return;
+            case "randomTicks":
+                RandomMachine.install(player);
+                return;
+            case "checkRandom":
+                RandomMachine.verify(world);
+                break;
+            case "permissionYes":
+            case "permissionNo":
+                checkPermission(player, action.equals("permissionYes"));
+                break;
             case "queueArea":
                 QueuedMachine.move(player);
                 break;
@@ -248,6 +258,25 @@ public final class TestWorld
                 throw new AssertionError(action);
         }
         Blocks.reply(player, "verified " + action);
+    }
+
+    // Only requested for the optional Legacy Fabric API. Invoke its real player Mixin
+    // rather than duplicating the operator check or adding the API to the release JAR.
+    private static void checkPermission(ServerPlayerEntity player, boolean expected)
+    {
+        try
+        {
+            Class<?> source = Class.forName("net.legacyfabric.fabric.api.permission.v1.PermissibleCommandSource");
+            check(source.isInstance(player), "Legacy Fabric permission source missing from player");
+            boolean granted = (boolean) source.getMethod("hasPermission", String.class)
+                    .invoke(player, "griefprevention.ignoreclaims");
+            check(granted == expected, "Legacy Fabric player permission expected " + expected);
+            System.out.println("[GP3D test] Legacy Fabric player permission=" + granted);
+        }
+        catch (ReflectiveOperationException failure)
+        {
+            throw new AssertionError("Legacy Fabric player permission check failed", failure);
+        }
     }
 
     private static void stock(Inventory inventory)
