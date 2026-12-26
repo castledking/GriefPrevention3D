@@ -106,9 +106,15 @@ checkers may log failed outbound lookups. Never install the probe on a live serv
   are also dispatched by the probe. Custom menus, other mobile inventories and
   other siege outcomes remain open. The hopper minecart automation checks below
   exercise a different path.
-* The test plugin creates a 3D subdivision, a shaped subdivision with a nested child
-  and an L-shaped top-level claim. It checks their edges, floors, ceilings and cutouts
-  before and after restart.
+* The test plugin checks a 3D subdivision, a shaped subdivision with a nested child,
+  a flat subdivision on its parent's edge and an L-shaped top-level claim. CraftBukkit,
+  Spigot and PaperSpigot 1.7.10 passed before and after restart with the December 26
+  development JAR. With five different cached selections, Y 10.75 resolved to the room,
+  Y 5.75 to its parent, and Y 11 to the parent even on a surface inspection. Nested
+  queries returned the child for interaction and the root for environmental checks.
+  Three injected fire spread events verified denial from outside, same-claim spread when
+  allowed and denial after disabling fire spread in claims. Look for
+  `GP3D_SUBDIVISION_BOUNDARY cached=5 fire=deny,allow,deny` on both boots.
 * On 1.7.10, lightning can replace a pig without a creature damage event. In
   CraftBukkit and Crucible control runs, both a direct hit and a bolt two blocks
   outside the claim converted a claimed pig. A dedicated 1.7.10 listener now

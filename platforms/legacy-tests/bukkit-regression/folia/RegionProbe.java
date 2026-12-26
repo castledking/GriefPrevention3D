@@ -11,6 +11,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import me.ryanhamshire.GriefPrevention.events.TrustChangedEvent;
+import me.ryanhamshire.GriefPrevention.events.ClaimResizeEvent;
 
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -58,8 +59,17 @@ public final class RegionProbe extends JavaPlugin implements Listener {
                 && event.getClaims().size() == 1) {
             if (current.arrive(event.getChanger(), event.getClaims().iterator().next().getID())
                     && current.action.equals("revoke-first")) {
-                current.revokeFirst(event);
+                current.finishFirst(!event.isGiven(), event.getChanger(), "revoke returned before grant");
             }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onResize(ClaimResizeEvent event) {
+        Gate current = gate;
+        if (current == null || !current.action.equals("resize") || !(event.getModifier() instanceof Player player)) return;
+        if (current.arrive(player, event.getFrom().getID())) {
+            current.finishFirst(player == current.owner, player, "owner resize returned before staff");
         }
     }
 
@@ -68,7 +78,7 @@ public final class RegionProbe extends JavaPlugin implements Listener {
         final String sample, action;
         final Player owner, guest;
         final CountDownLatch ready = new CountDownLatch(2);
-        final CountDownLatch revoked = new CountDownLatch(1);
+        final CountDownLatch finished = new CountDownLatch(1);
         final Set<Long> threads = ConcurrentHashMap.newKeySet();
         final Set<Long> claims = ConcurrentHashMap.newKeySet();
 
@@ -99,15 +109,14 @@ public final class RegionProbe extends JavaPlugin implements Listener {
             return false;
         }
 
-        // The next owner tick is necessarily after /untrust has returned. Keep
-        // the other region inside its pre-change event until that point.
-        void revokeFirst(TrustChangedEvent event) {
-            if (!event.isGiven()) {
-                event.getChanger().getScheduler().run(RegionProbe.this, task -> revoked.countDown(), null);
+        // Wait in one region's pre-change event until the other command returns.
+        void finishFirst(boolean first, Player player, String result) {
+            if (first) {
+                player.getScheduler().run(RegionProbe.this, task -> finished.countDown(), null);
                 return;
             }
             try {
-                if (revoked.await(1, TimeUnit.SECONDS)) getLogger().info(sample + " revoke returned before grant");
+                if (finished.await(1, TimeUnit.SECONDS)) getLogger().info(sample + " " + result);
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
             }

@@ -87,6 +87,8 @@ Messages:
   ScrollResizeTimedOut: "Scroll resize cancelled after a minute without scrolling."
   ScrollResizeUnchanged: "Scroll resize closed without changes."
   ScrollResizeClaimGone: "That claim no longer exists."
+  NestedSubdivisionsDisabled: Nested subdivisions are disabled on this server.
+  SubdivisionDepthLimit: You can nest subdivisions up to {0} levels deep.
   ShapedSubdivisionMode3D: 3D shaped subdivision mode. Place corners with the shovel. Click the first corner again to close the outline, then choose the height. Use /basicclaims to exit.
   ShapedSubdivisionHeight: Outline closed at Y={0}. Click a block above or below that level to set the other face. Both levels are included.
   ShapedSubdivisionMode: Shaped subdivision mode. Right-click inside one of your claims to place corners, then click your first corner again to close the subdivision. Click an existing shaped subdivision's boundary to reshape it. Use /basicclaims to exit.
@@ -178,6 +180,7 @@ Messages:
   NoCreateClaimPermission: You don't have permission to claim land.
   ResizeClaimTooNarrow: This new size would be too small. Claims must be at least {0} blocks wide.
   ResizeNeedMoreBlocks: You don't have enough blocks for this size. You need {0} more.
+  ResizeClaimChanged: That claim changed while you were resizing it. Start the resize again.
   ClaimResizeSuccess: Claim resized. {0} available claim blocks remaining.
   ResizeFailOverlap: Can't resize here because it would overlap another nearby claim.
   ResizeStart: Resizing claim. Use your shovel again at the new location for this corner.

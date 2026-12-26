@@ -1108,263 +1108,61 @@ public abstract class DataStore {
      * of which claim is correct.
      *
      * @param location        the location
-     * @param ignoreHeight    whether or not to check containment vertically
-     * @param ignoreSubclaims whether or not subclaims should be returned over
-     *                        claims
+     * @param ignoreHeight    whether to ignore the root claim's depth. 3D children keep their heights.
+     * @param ignoreSubclaims whether to return the root even inside a subdivision
      * @param cachedClaim     the cached claim, if any
      * @return the claim containing the location or null if no claim exists there
      */
     synchronized public Claim getClaimAt(Location location, boolean ignoreHeight, boolean ignoreSubclaims,
             Claim cachedClaim) {
-        // Check cached claim first, but don't prematurely return a non-3D claim if a
-        // more specific 3D subclaim exists.
-        if (cachedClaim != null && cachedClaim.inDataStore
-                && cachedClaim.contains(location, ignoreHeight, ignoreSubclaims)) {
-            final boolean cachedAcceptsY = !cachedClaim.is3D() || cachedClaim.containsY(location.getBlockY());
-            if (cachedAcceptsY) {
-                if (!ignoreSubclaims) {
-                    // Look for a more specific 3D claim within the same chunks that contains this
-                    // location including Y.
-                    Set<Claim> claimsInChunks = this.getChunkClaims(location.getWorld(),
-                            new BoundingBox(location.getBlock()));
-                    Claim better3D = null;
-                    for (Claim claim : claimsInChunks) {
-                        if (!claim.contains(location, false /* respect height */, false))
-                            continue;
-                        if (!claim.is3D())
-                            continue;
-                        if (moreSpecificVolume(claim, better3D)) better3D = claim;
-                    }
-                    if (better3D != null) {
-                        return better3D;
-                    }
-
-                    // Prefer a matching child (handles nested subdivisions)
-                    if (!cachedClaim.children.isEmpty()) {
-                        Claim bestChild = null;
-                        for (Claim child : cachedClaim.children) {
-                            if (!child.inDataStore)
-                                continue;
-                            // For child.contains: for 2D children, height is effectively ignored;
-                            // for 3D children, Y is enforced because ignoreHeight=false
-                            if (!child.contains(location, false /* respect height where applicable */, false))
-                                continue;
-
-                            if (bestChild == null) {
-                                bestChild = child;
-                            } else {
-                                boolean bestIs3D = bestChild.is3D();
-                                boolean currIs3D = child.is3D();
-
-                                if (bestIs3D && currIs3D) {
-                                    int bestYRange = bestChild.getGreaterBoundaryCorner().getBlockY()
-                                            - bestChild.getLesserBoundaryCorner().getBlockY();
-                                    int currYRange = child.getGreaterBoundaryCorner().getBlockY()
-                                            - child.getLesserBoundaryCorner().getBlockY();
-                                    if (currYRange < bestYRange
-                                            || (currYRange == bestYRange && child.getArea() < bestChild.getArea())) {
-                                        bestChild = child;
-                                    }
-                                } else if (!bestIs3D && currIs3D) {
-                                    bestChild = child; // prefer 3D over 2D if both match
-                                } else if (!bestIs3D && !currIs3D) {
-                                    if (child.getArea() < bestChild.getArea()) {
-                                        bestChild = child;
-                                    }
-                                }
-                            }
-                        }
-                        if (bestChild != null) {
-                            return bestChild;
-                        }
-                    }
+        // A cached subdivision may be a sibling, a different floor, or shallower than
+        // the target. Start at the root so cached and uncached lookups agree.
+        Claim root = cachedClaim;
+        while (root != null && root.parent != null) root = root.parent;
+        if (root == null || !root.inDataStore || !root.contains(location, false, false)) {
+            root = null;
+            List<Claim> candidates = this.chunksToClaimsMap.get(getChunkHash(location));
+            if (candidates == null) return null;
+            for (Claim candidate : candidates) {
+                // The chunk map also indexes 3D children for area searches.
+                if (!candidate.inDataStore || candidate.parent != null
+                        || !candidate.contains(location, ignoreHeight, false)) continue;
+                if (candidate.containsY(location.getBlockY())) {
+                    root = candidate;
+                    break;
                 }
-                // No better claim found; return cached or matching child from above.
-                return cachedClaim;
-            }
-            // If cached is 3D but doesn't accept Y, continue to full search below.
-        }
-        // Check all claims in the same chunks as the location
-        Set<Claim> claimsInChunks = this.getChunkClaims(location.getWorld(), new BoundingBox(location.getBlock()));
-        if (claimsInChunks.isEmpty())
-            return null;
-
-        List<Claim> containingClaims = new ArrayList<>();
-        for (Claim claim : claimsInChunks) {
-            collectClaimsContaining(claim, location, ignoreHeight, ignoreSubclaims, containingClaims);
-        }
-
-        if (containingClaims.isEmpty()) {
-            return null;
-        }
-
-        // Find the most specific claim at the location, prioritizing 3D subclaims that
-        // contain the Y coordinate
-        // This method handles the complex logic of claim prioritization:
-        // 1. Collect all claims that contain the location (respecting height boundaries
-        // where applicable)
-        // 2. Among 3D claims that contain the Y coordinate, prefer the one with the
-        // smallest Y-range (most specific)
-        // 3. Among 3D claims that don't contain the Y coordinate, treat them as regular
-        // 2D claim fallbacks
-        // 4. Among non-3D claims, prefer the one with the smallest area (most specific)
-        // 5. If we have both 3D and 2D claims, ensure we select the most appropriate 3D
-        // claim that contains the Y coordinate
-        // 6. Finally, if the selected claim is a parent claim, check if any of its
-        // children are more specific
-        // This ensures that stacked 3D subdivisions are handled correctly, with trust
-        // applied to the correct subclaim
-
-        Claim smallestClaim = null;
-        Claim smallest3DClaim = null;
-
-        for (Claim claim : containingClaims) {
-            // For 3D claims, verify Y coordinate
-            if (claim.is3D()) {
-                if (claim.containsY(location.getBlockY())) {
-                    if (moreSpecificVolume(claim, smallest3DClaim)) smallest3DClaim = claim;
-                } else if (!claim.isShapedSubdivision()) {
-                    // Legacy rectangular claims may be a fallback for height-agnostic lookups.
-                    // A shaped volume outside this layer must leave the parent's permissions intact.
-                    if (smallestClaim == null || claim.getArea() < smallestClaim.getArea()) {
-                        smallestClaim = claim;
-                    }
-                }
-            } else {
-                // For non-3D claims, find the smallest one
-                if (smallestClaim == null || claim.getArea() < smallestClaim.getArea()) {
-                    smallestClaim = claim;
-                }
+                // Only a height-agnostic inspection can fall back to a distant root.
+                if (root == null || candidate.getArea() < root.getArea()) root = candidate;
             }
         }
 
-        // Return 3D claim if found, otherwise return smallest non-3D claim
-        Claim result = smallest3DClaim != null ? smallest3DClaim : smallestClaim;
-
-        // If we have both a 3D and 2D claim, but the selected 3D claim doesn't contain
-        // the Y coordinate,
-        // we should prefer the 2D claim. However, we need to ensure we select the
-        // correct 3D claim first.
-        if (smallest3DClaim != null && smallestClaim != null && smallest3DClaim != smallestClaim) {
-            if (!smallest3DClaim.containsY(location.getBlockY())) {
-                // If the currently selected 3D claim doesn't contain the Y coordinate,
-                // look for other 3D claims that do contain it and are more specific
-                Claim better3DClaim = null;
-                for (Claim claim : containingClaims) {
-                    if (claim.is3D() && claim.containsY(location.getBlockY())) {
-                        if (better3DClaim == null) {
-                            better3DClaim = claim;
-                        } else {
-                            // Prefer the claim with smaller Y-range (more specific), or smaller area if
-                            // Y-ranges are equal
-                            int currentYRange = claim.getGreaterBoundaryCorner().getBlockY()
-                                    - claim.getLesserBoundaryCorner().getBlockY();
-                            int bestYRange = better3DClaim.getGreaterBoundaryCorner().getBlockY()
-                                    - better3DClaim.getLesserBoundaryCorner().getBlockY();
-
-                            if (currentYRange < bestYRange ||
-                                    (currentYRange == bestYRange && claim.getArea() < better3DClaim.getArea())) {
-                                better3DClaim = claim;
-                            }
-                        }
-                    }
-                }
-
-                // If we found a better 3D claim that contains the Y coordinate, use it
-                if (better3DClaim != null) {
-                    result = better3DClaim;
-                } else {
-                    // No 3D claim contains the Y coordinate, so prefer the 2D claim
-                    result = smallestClaim;
-                }
-            }
-        }
-
-        // If subclaims are allowed and a parent claim was selected, prefer a matching
-        // child (handles 2D subdivisions)
-        if (!ignoreSubclaims && result != null && result.parent == null && !result.children.isEmpty()) {
-            Claim bestChild = null;
-
-            for (Claim child : result.children) {
-                if (!child.inDataStore)
-                    continue;
-                // For child.contains: for 2D children, height is effectively ignored;
-                // for 3D children, Y is enforced because ignoreHeight=false
-                if (!child.contains(location, false /* respect height where applicable */, false))
-                    continue;
-
-                if (bestChild == null) {
-                    bestChild = child;
-                } else {
-                    // Prefer more specific child:
-                    // - If both 3D, choose smaller Y-range; tie-breaker by smaller area
-                    // - If one is 3D and the other is not, prefer 3D (more specific)
-                    // - If both non-3D, choose smaller area
-                    boolean bestIs3D = bestChild.is3D();
-                    boolean currIs3D = child.is3D();
-
-                    if (bestIs3D && currIs3D) {
-                        int bestYRange = bestChild.getGreaterBoundaryCorner().getBlockY()
-                                - bestChild.getLesserBoundaryCorner().getBlockY();
-                        int currYRange = child.getGreaterBoundaryCorner().getBlockY()
-                                - child.getLesserBoundaryCorner().getBlockY();
-                        if (currYRange < bestYRange
-                                || (currYRange == bestYRange && child.getArea() < bestChild.getArea())) {
-                            bestChild = child;
-                        }
-                    } else if (!bestIs3D && currIs3D) {
-                        bestChild = child; // prefer 3D over 2D if both match
-                    } else if (!bestIs3D && !currIs3D) {
-                        if (child.getArea() < bestChild.getArea()) {
-                            bestChild = child;
-                        }
-                    }
-                }
-            }
-
-            if (bestChild != null) {
-                result = bestChild;
-            }
-        }
-
-        // Return the most specific claim found at this location
-        return result;
+        // Ignoring subdivisions means returning the enclosing claim, even inside a
+        // child. Excluding the child's columns from contains() would open a hole
+        // in environmental protections such as fire spread.
+        if (root == null || ignoreSubclaims || !root.containsY(location.getBlockY())) return root;
+        return mostSpecificAt(root, location);
     }
 
-    private static boolean moreSpecificVolume(Claim candidate, @Nullable Claim current) {
-        if (current == null) return true;
-        if (candidate.getYHeight() != current.getYHeight()) return candidate.getYHeight() < current.getYHeight();
-        if (candidate.getArea() != current.getArea()) return candidate.getArea() < current.getArea();
-        // A child can share both faces and the full outline with its parent.
-        for (Claim ancestor = candidate.parent; ancestor != null; ancestor = ancestor.parent) {
-            if (ancestor == current) return true;
+    private static Claim mostSpecificAt(Claim parent, Location location) {
+        Claim best = parent;
+        for (Claim child : parent.children) {
+            // A 2D child already spans the column. A volume must contain this exact
+            // layer even when the caller ignored the surface claim's depth.
+            if (!child.inDataStore || !child.contains(location, false, false)) continue;
+            Claim match = mostSpecificAt(child, location);
+            if (best == parent || moreSpecific(match, best)) best = match;
         }
-        return false;
+        return best;
     }
 
-    private void collectClaimsContaining(Claim claim, Location location, boolean ignoreHeight, boolean ignoreSubclaims,
-            List<Claim> results) {
-        if (claim == null || !claim.inDataStore) {
-            return;
+    // Normally only one branch can contain a point. Keep the more precise volume
+    // when reading older stores that contain overlapping siblings.
+    private static boolean moreSpecific(Claim candidate, Claim current) {
+        if (candidate.is3D() != current.is3D()) return candidate.is3D();
+        if (candidate.is3D() && candidate.getYHeight() != current.getYHeight()) {
+            return candidate.getYHeight() < current.getYHeight();
         }
-
-        if (!claim.contains(location, ignoreHeight, ignoreSubclaims)) {
-            return;
-        }
-
-        if (results.contains(claim)) {
-            return;
-        }
-
-        results.add(claim);
-
-        if (ignoreSubclaims) {
-            return;
-        }
-
-        for (Claim child : claim.children) {
-            collectClaimsContaining(child, location, ignoreHeight, false, results);
-        }
+        return candidate.getArea() < current.getArea();
     }
 
     // finds a claim by ID
@@ -2785,6 +2583,45 @@ public abstract class DataStore {
         }
     }
 
+    /** Immutable input of one edit. Trust changes alone do not invalidate the geometry. */
+    static final class ResizeState {
+        private final Claim claim;
+        private final ClaimSnapshot snapshot;
+        private final int lowerY, upperY;
+        private final boolean adminSubdivision;
+
+        private ResizeState(Claim claim) {
+            this.claim = claim;
+            this.snapshot = claim.getSnapshot();
+            // 2D snapshots use the world's limits, but a resize also writes the actual claim depth.
+            this.lowerY = claim.getLesserBoundaryCorner().getBlockY();
+            this.upperY = claim.getGreaterBoundaryCorner().getBlockY();
+            this.adminSubdivision = claim.isAdminSubdivision();
+        }
+
+        private boolean matches(Claim current) {
+            return current == claim && claim.inDataStore && adminSubdivision == claim.isAdminSubdivision()
+                    && lowerY == claim.getLesserBoundaryCorner().getBlockY()
+                    && upperY == claim.getGreaterBoundaryCorner().getBlockY()
+                    && snapshot.equals(claim.getSnapshot());
+        }
+    }
+
+    synchronized ResizeState beginResize(Claim claim) {
+        return new ResizeState(claim);
+    }
+
+    /** Compare and apply under the same datastore lock, including when another region edits a wall. */
+    synchronized CreateClaimResult commitShapedResize(Player player, PlayerData data, ResizeState state,
+            OrthogonalPolygon polygon, int firstY, int secondY) {
+        if (!state.matches(state.claim)) {
+            CreateClaimResult stale = new CreateClaimResult();
+            stale.denialMessage = () -> getMessage(Messages.ResizeClaimChanged);
+            return stale;
+        }
+        return updateShapedClaim(player, data, state.claim, polygon, firstY, secondY);
+    }
+
     // tries to resize a claim
     // see CreateClaim() for details on return value
     synchronized public CreateClaimResult resizeClaim(Claim claim, int newx1, int newx2, int newy1, int newy2,
@@ -2814,7 +2651,7 @@ public abstract class DataStore {
         // if succeeded
         if (result.succeeded) {
             for (Claim child : claim.children) {
-                if (child.inDataStore && child.is3D() && child.isShapedSubdivision() && !containsChild(result.claim, child)) {
+                if (child.inDataStore && !containsChild(result.claim, child)) {
                     result.succeeded = false;
                     result.claim = child;
                     result.denialMessage = () -> this.getMessage(Messages.ResizeFailOverlapSubdivision);
@@ -2996,6 +2833,12 @@ public abstract class DataStore {
 
     void resizeClaimWithChecks(Player player, PlayerData playerData, int newx1, int newx2, int newy1, int newy2,
             int newz1, int newz2) {
+        resizeClaimWithChecks(player, playerData, newx1, newx2, newy1, newy2, newz1, newz2,
+                beginResize(playerData.claimResizing));
+    }
+
+    void resizeClaimWithChecks(Player player, PlayerData playerData, int newx1, int newx2, int newy1, int newy2,
+            int newz1, int newz2, ResizeState state) {
         // for top level claims, apply size rules and claim blocks requirement
         if (playerData.claimResizing.parent == null) {
             // measure new claim, apply size rules
@@ -3242,27 +3085,39 @@ public abstract class DataStore {
         if (event.isCancelled())
             return;
 
-        // ask the datastore to try and resize the claim, this checks for conflicts with
-        // other claims
-        CreateClaimResult result = GriefPrevention.instance.dataStore.resizeClaim(
-                playerData.claimResizing,
-                newClaim.getLesserBoundaryCorner().getBlockX(),
-                newClaim.getGreaterBoundaryCorner().getBlockX(),
-                newClaim.getLesserBoundaryCorner().getBlockY(),
-                newClaim.getGreaterBoundaryCorner().getBlockY(),
-                newClaim.getLesserBoundaryCorner().getBlockZ(),
-                newClaim.getGreaterBoundaryCorner().getBlockZ(),
-                player);
+        // An addon may change the selection or permissions during the event. Fire permission
+        // callbacks before taking the lock, then compare the original state and commit atomically.
+        if (oldClaim.checkPermission(player, ClaimPermission.Edit, null) != null) {
+            GriefPrevention.sendMessage(player, TextMode.Err, Messages.NotYourClaim);
+            return;
+        }
+        CreateClaimResult result;
+        synchronized (this) {
+            result = state.matches(playerData.claimResizing) && state.claim == oldClaim
+                    ? resizeClaim(oldClaim,
+                            newClaim.getLesserBoundaryCorner().getBlockX(),
+                            newClaim.getGreaterBoundaryCorner().getBlockX(),
+                            newClaim.getLesserBoundaryCorner().getBlockY(),
+                            newClaim.getGreaterBoundaryCorner().getBlockY(),
+                            newClaim.getLesserBoundaryCorner().getBlockZ(),
+                            newClaim.getGreaterBoundaryCorner().getBlockZ(), player)
+                    : null;
+        }
+        if (result == null) {
+            if (playerData.claimResizing == oldClaim) {
+                playerData.claimResizing = null;
+                playerData.lastShovelLocation = null;
+            }
+            GriefPrevention.sendMessage(player, TextMode.Err, Messages.ResizeClaimChanged);
+            return;
+        }
 
         if (result.succeeded && result.claim != null) {
             // decide how many claim blocks are available for more resizing
             int claimBlocksRemaining = 0;
             if (!playerData.claimResizing.isAdminClaim()) {
-                UUID ownerID = playerData.claimResizing.ownerID;
-                if (playerData.claimResizing.parent != null) {
-                    ownerID = playerData.claimResizing.parent.ownerID;
-                }
-                if (ownerID == player.getUniqueId()) {
+                UUID ownerID = oldClaim.getOwnerID();
+                if (player.getUniqueId().equals(ownerID)) {
                     claimBlocksRemaining = playerData.getRemainingClaimBlocks();
                 } else {
                     PlayerData ownerData = this.getPlayerData(ownerID);

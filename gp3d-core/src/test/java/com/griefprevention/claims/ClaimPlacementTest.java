@@ -40,6 +40,16 @@ class ClaimPlacementTest
     }
 
     @Test
+    void aFullHeightChildCannotExtendThroughABoundedParent()
+    {
+        ClaimBounds room = ClaimBounds.rectangle(10, 60, 10, 20, 70, 20);
+        ClaimSnapshot parent = subdivision(2L, room, true);
+        assertFalse(ClaimPlacement.fitsInParent(parent, room, false));
+        assertTrue(ClaimPlacement.fitsInParent(parent, room, true));
+        assertFalse(ClaimPlacement.fitsInParent(parent, ClaimBounds.rectangle(12, 66, 12, 14, 71, 14), true));
+    }
+
+    @Test
     void twoDimensionalSiblingsConflictInAnySharedColumn()
     {
         ClaimSnapshot existing = subdivision(2L, ClaimBounds.rectangle(10, FLOOR, 10, 20, TOP, 20), false);

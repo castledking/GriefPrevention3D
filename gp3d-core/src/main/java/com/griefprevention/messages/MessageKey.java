@@ -288,6 +288,8 @@ public enum MessageKey
     RESIZE_FAIL_SUBDIVISION(
             "ResizeFailSubdivision",
             "Cannot resize claim: The new boundaries would exclude an existing subdivision. Please remove or move the subdivision first."),
+    NESTED_SUBDIVISIONS_DISABLED("NestedSubdivisionsDisabled", "Nested subdivisions are disabled on this server."),
+    SUBDIVISION_DEPTH_LIMIT("SubdivisionDepthLimit", "You can nest subdivisions up to {0} levels deep."),
     SUBDIVISIONS_3D_DISABLED("Subdivisions3DDisabled", "3D subdivisions are disabled on this server."),
     SUBCLAIM_RESTRICTED(
             "SubclaimRestricted",
@@ -300,6 +302,9 @@ public enum MessageKey
     MAIN_CLAIM_SUBDIVISION_INHERIT_DISABLED(
             "MainClaimSubdivisionInheritDisabled",
             "All subdivisions in this claim will NOT inherit permissions."),
+    ABANDON_BLOCKED_ADMIN_SUBDIVISION(
+            "AbandonBlockedAdminSubdivision",
+            "You can't abandon this claim: it contains an administrator's subdivision.  Talk to staff."),
     ADMIN_SUBDIVISION_RESTRICTED(
             "AdminSubdivisionRestricted",
             "That subdivision is administered by staff.  Talk to staff if you need it changed."),

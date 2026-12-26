@@ -31,7 +31,7 @@ public final class ClaimPlacement
         }
         if (!threeDimensional)
         {
-            return true;
+            return !parent.threeDimensional();
         }
         ClaimBounds outer = parent.bounds();
         return bounds.minY() >= outer.minY() && (!parent.threeDimensional() || bounds.maxY() <= outer.maxY());

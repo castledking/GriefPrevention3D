@@ -178,7 +178,12 @@ public class ScrollResizeHandler implements Listener
         playerData.setClaimEditorSession(null);
 
         long now = System.currentTimeMillis();
-        Session session = new Session(claim, player.getInventory().getHeldItemSlot(), now);
+        int slot = player.getInventory().getHeldItemSlot();
+        Session session;
+        synchronized (this.dataStore)
+        {
+            session = new Session(claim, this.dataStore.beginResize(claim), slot, now);
+        }
         this.sessions.put(playerId, session);
 
         GriefPrevention.sendMessage(player, TextMode.Instr, Messages.ScrollResizeStart);
@@ -406,10 +411,8 @@ public class ScrollResizeHandler implements Listener
         PlayerData playerData = this.dataStore.getPlayerData(playerId);
         if (session.shaped)
         {
-            CreateClaimResult result = claim.is3D()
-                    ? this.dataStore.updateShapedClaim(player, playerData, claim, session.polygon,
-                            session.bounds[MIN_Y], session.bounds[MAX_Y])
-                    : this.dataStore.updateShapedClaim(player, playerData, claim, session.polygon);
+            CreateClaimResult result = this.dataStore.commitShapedResize(player, playerData, session.initial,
+                    session.polygon, session.bounds[MIN_Y], session.bounds[MAX_Y]);
             if (!result.succeeded || result.claim == null)
             {
                 if (result.denialMessage != null)
@@ -451,7 +454,7 @@ public class ScrollResizeHandler implements Listener
                 bounds[MIN_Y],
                 bounds[MAX_Y],
                 bounds[MIN_Z],
-                bounds[MAX_Z]);
+                bounds[MAX_Z], session.initial);
         playerData.claimResizing = null;
     }
 
@@ -836,6 +839,7 @@ public class ScrollResizeHandler implements Listener
     private static final class Session
     {
         private final @NotNull Claim claim;
+        private final DataStore.ResizeState initial;
         private final boolean shaped;
         private final int @NotNull [] originalBounds;
         private int @NotNull [] bounds;
@@ -852,9 +856,10 @@ public class ScrollResizeHandler implements Listener
         private @Nullable String lastChatStatus;
         private long lastChatStatusMillis;
 
-        private Session(@NotNull Claim claim, int heldSlot, long now)
+        private Session(@NotNull Claim claim, DataStore.ResizeState initial, int heldSlot, long now)
         {
             this.claim = claim;
+            this.initial = initial;
             this.shaped = claim.isShaped();
 
             Location lesser = claim.getLesserBoundaryCorner();

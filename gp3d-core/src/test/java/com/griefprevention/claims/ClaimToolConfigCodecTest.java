@@ -50,6 +50,17 @@ class ClaimToolConfigCodecTest
     }
 
     @Test
+    void nestingIsAnExplicitOptIn() throws Exception
+    {
+        String prefix = "GriefPrevention:\n  Claims:\n    AllowNestedSubClaims: ";
+        assertFalse(ClaimToolSettings.upstreamDefaults().allowNestedSubdivisions());
+        assertFalse(this.codec.decode("GriefPrevention:\n  Claims: {}").allowNestedSubdivisions());
+        assertFalse(this.codec.decode(prefix + "false").allowNestedSubdivisions());
+        assertTrue(this.codec.decode(prefix + "true").allowNestedSubdivisions());
+        assertThrows(ClaimToolConfigException.class, () -> this.codec.decode(prefix + "sometimes"));
+    }
+
+    @Test
     void translatesBukkitMaterialNamesToItemIds()
     {
         assertEquals("minecraft:stick", ClaimToolSettings.itemId("STICK"));

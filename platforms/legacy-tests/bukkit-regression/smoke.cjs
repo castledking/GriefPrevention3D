@@ -13,9 +13,10 @@ const [version, server, plugin, eula, java, ...options] = process.argv.slice(2)
 const old = version === '1.8.8'
 const [mode, libraries] = options
 const concurrent = mode === '--folia-concurrent'
-const regionTest = !old && options.length === 2 && (mode === '--folia-regions' || concurrent) && libraries
+const resize = mode === '--folia-resize'
+const regionTest = !old && options.length === 2 && (mode === '--folia-regions' || concurrent || resize) && libraries
 assert((old || version === '1.21.11') && java && (options.length === 0 || regionTest),
-  'Usage: node smoke.cjs <1.8.8|1.21.11> <server.jar> <plugin.jar> <accepted eula.txt> <java> [--folia-regions|--folia-concurrent <libraries>]')
+  'Usage: node smoke.cjs <1.8.8|1.21.11> <server.jar> <plugin.jar> <accepted eula.txt> <java> [--folia-regions|--folia-concurrent|--folia-resize <libraries>]')
 const folia = regionTest && require('./folia/regions.cjs')
 const host = '127.0.0.1'
 const accepted = fs.readFileSync(eula, 'utf8').split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith('#'))
@@ -160,8 +161,8 @@ async function exercise(owner, guest, restart, logged) {
     assert(!guest.helmet)
   }
   await until('two clients joined', () => owner.pos && guest.pos)
-  if (concurrent) {
-    return require('./folia/concurrent.cjs')({ owner, guest, commands, logged, until, open, restart, regions })
+  if (resize || concurrent) {
+    return require(resize ? './folia/resize.cjs' : './folia/concurrent.cjs')({ owner, guest, commands, logged, until, open, restart, regions })
   }
   if (!restart) {
     commands('tp GpLandOwner 100.5 100 100.5', 'tp GpGuestTest 100.5 100 101.5')
@@ -285,7 +286,7 @@ async function main() {
   fs.writeFileSync(join(dir, 'server.properties'), properties.join('\n') + '\n')
   await run(port, false)
   await run(port, true)
-  console.log('PASS Bukkit ' + version + (concurrent ? ' Folia concurrent claims' : folia ? ' Folia regions' : ''))
+  console.log('PASS Bukkit ' + version + (resize ? ' Folia concurrent resizes' : concurrent ? ' Folia concurrent claims' : folia ? ' Folia regions' : ''))
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1 })

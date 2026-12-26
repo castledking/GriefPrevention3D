@@ -221,10 +221,8 @@ public final class ClaimSnapshotIndex
         }
 
         // contains() implies the column intersection candidates() filters on for a single point.
-        // A shaped subdivision does not extend through another floor when an inspection
-        // ignores the depth of a surface claim.
-        boolean ignoreY = ignoreHeight && !(snapshot.subdivision() && snapshot.threeDimensional()
-                && snapshot.bounds().isShaped());
+        // Surface inspections may ignore the root floor, but must never select another storey.
+        boolean ignoreY = ignoreHeight && !(snapshot.subdivision() && snapshot.threeDimensional());
         if (!snapshot.contains(worldKey, x, y, z, ignoreY))
         {
             return best;
@@ -251,10 +249,9 @@ public final class ClaimSnapshotIndex
             }
         }
 
-        // A nested shaped volume can exactly match its parent's dimensions. Prefer
-        // its own trust list without changing legacy rectangular tie breaking.
-        if (firstContainsY3D && first.subdivision() && second.subdivision()
-                && (first.bounds().isShaped() || second.bounds().isShaped())
+        // Equal-size children may have their own trust list. A load order or lower ID
+        // must not let their parent override it.
+        if (first.subdivision() && second.subdivision()
                 && first.bounds().area() == second.bounds().area())
         {
             int depthCompare = Integer.compare(depth(second), depth(first));

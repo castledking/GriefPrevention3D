@@ -68,9 +68,9 @@ class ExtendClaimCommandTest {
 
         assertTrue(plugin.handleExtendClaimCommand(owner, new String[] { "1" }));
 
-        verify(dataStore).resizeClaimWithChecks(eq(owner), eq(playerData), eq(2), eq(6), eq(70), eq(80), eq(2), eq(5));
+        verify(dataStore).resizeClaimWithChecks(eq(owner), eq(playerData), eq(2), eq(6), eq(70), eq(80), eq(2), eq(5), any(DataStore.ResizeState.class));
         assertSame(subdivision, resized.get());
-        verify(dataStore, never()).updateShapedClaim(any(), any(), any(), any());
+        verify(dataStore, never()).commitShapedResize(any(), any(), any(), any(), anyInt(), anyInt());
     }
 
     @Test
@@ -85,7 +85,7 @@ class ExtendClaimCommandTest {
 
         assertTrue(plugin.handleExtendClaimCommand(owner, new String[] { "1" }));
 
-        verify(dataStore).resizeClaimWithChecks(eq(owner), eq(playerData), eq(2), eq(5), eq(70), eq(81), eq(2), eq(5));
+        verify(dataStore).resizeClaimWithChecks(eq(owner), eq(playerData), eq(2), eq(5), eq(70), eq(81), eq(2), eq(5), any(DataStore.ResizeState.class));
         assertSame(subdivision, resized.get());
     }
 
@@ -98,8 +98,8 @@ class ExtendClaimCommandTest {
 
         assertTrue(plugin.handleExtendClaimCommand(other, new String[] { "1" }));
 
-        verify(dataStore, never()).updateShapedClaim(any(), any(), any(), any());
-        verify(dataStore, never()).resizeClaimWithChecks(any(), any(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt());
+        verify(dataStore, never()).commitShapedResize(any(), any(), any(), any(), anyInt(), anyInt());
+        verify(dataStore, never()).resizeClaimWithChecks(any(), any(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), any());
     }
 
     /** An L-shaped claim: x 0..8 for every z, plus z 12..20 for every x. Stored at a single Y like real shaped claims. */
@@ -156,6 +156,7 @@ class ExtendClaimCommandTest {
             invocation.getMethod().getReturnType() == String.class
                 ? "message"
                 : RETURNS_DEFAULTS.answer(invocation));
+        when(dataStore.beginResize(standingIn)).thenCallRealMethod();
         doReturn(playerData).when(dataStore).getPlayerData(playerId);
         doReturn(standingIn).when(dataStore).getClaimAt(any(Location.class), anyBoolean(), any());
         return dataStore;
@@ -166,7 +167,7 @@ class ExtendClaimCommandTest {
         doAnswer(invocation -> {
             resized.set(playerData.claimResizing);
             return null;
-        }).when(dataStore).resizeClaimWithChecks(any(), any(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt());
+        }).when(dataStore).resizeClaimWithChecks(any(), any(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), any());
         return resized;
     }
 

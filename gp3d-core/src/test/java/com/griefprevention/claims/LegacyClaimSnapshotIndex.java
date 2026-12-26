@@ -13,7 +13,8 @@ import java.util.Set;
 
 /**
  * Copy of {@link ClaimSnapshotIndex} before the compact chunk table (upstream 1b3db45f), minus nullability
- * annotations that are not on the test classpath.
+ * annotations that are not on the test classpath. Its map and set implementation remains
+ * unchanged. Point lookups include current subdivision height and nesting rules.
  * Test-only reference for differential checks; do not use in production code.
  */
 final class LegacyClaimSnapshotIndex
@@ -150,6 +151,10 @@ final class LegacyClaimSnapshotIndex
                 continue;
             }
 
+            if (snapshot.subdivision() && snapshot.threeDimensional() && !snapshot.bounds().containsY(y))
+            {
+                continue;
+            }
             if (!snapshot.contains(worldKey, x, y, z, ignoreHeight))
             {
                 continue;
@@ -164,7 +169,17 @@ final class LegacyClaimSnapshotIndex
         return best;
     }
 
-    private static int compareAt(ClaimSnapshot first, ClaimSnapshot second, int y)
+    private int parentCount(ClaimSnapshot claim)
+    {
+        Set<Long> visited = new LinkedHashSet<>();
+        while (claim != null && claim.parentId() != null && visited.add(claim.parentId()))
+        {
+            claim = snapshotsById.get(claim.parentId());
+        }
+        return visited.size();
+    }
+
+    private int compareAt(ClaimSnapshot first, ClaimSnapshot second, int y)
     {
         boolean firstContainsY3D = first.threeDimensional() && first.bounds().containsY(y);
         boolean secondContainsY3D = second.threeDimensional() && second.bounds().containsY(y);
@@ -182,6 +197,11 @@ final class LegacyClaimSnapshotIndex
             }
         }
 
+        if (first.subdivision() && second.subdivision() && first.bounds().area() == second.bounds().area())
+        {
+            int levels = parentCount(second) - parentCount(first);
+            if (levels != 0) return levels;
+        }
         return compareBySpecificity(first, second);
     }
 

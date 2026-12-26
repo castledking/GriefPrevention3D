@@ -75,6 +75,7 @@ node "$runner" 1.21.11 "$folia" "$plugin" "$eula" "$java"
 control=/path/to/printed/gp3d-bukkit-XXXXXX
 node "$runner" 1.21.11 "$folia" "$plugin" "$eula" "$java" --folia-regions "$control/libraries"
 node "$runner" 1.21.11 "$folia" "$plugin" "$eula" "$java" --folia-concurrent "$control/libraries"
+node "$runner" 1.21.11 "$folia" "$plugin" "$eula" "$java" --folia-resize "$control/libraries"
 ```
 
 The second run compiles a read-only test plugin against the control server's libraries and installs it only in the new disposable server. Its console command samples `Bukkit.isOwnedByCurrentRegion` on each player's entity scheduler. Both samples must report ownership of the scheduled player. Each must also report ownership of the other player when together and no ownership of the other player when apart. Look for paired `[RegionProbe]` lines with matching sample numbers in each server log.
@@ -101,4 +102,19 @@ Next, the manager requests container trust again while the owner runs `/untrust`
 
 On 2026-12-26 the Bukkit JAR (SHA-256 `9aa238b296083819b4843cbed375eef67bec421ef6d3ff102827bed42955df6a`) passed all three two-client tests on Folia 1.21.11 build 14 with Java 21, including six dedicated server starts. The sequential test again recorded nine paired observations in separate regions and nine together. The concurrent test recorded two distinct threads and one claim ID for both the permitted grants and the manager's removal.
 
-The [command tests](../../../src/test/java/me/ryanhamshire/GriefPrevention/TrustCommandPermissionTest.java) also cover revocation during a pending removal, promotion of its target, inactive claims, an ownership change during a global grant and an addon granting management through the permission event. Concurrent geometry edits, changes to external addon permissions during a command and high player counts remain unverified.
+The [command tests](../../../src/test/java/me/ryanhamshire/GriefPrevention/TrustCommandPermissionTest.java) also cover revocation during a pending removal, promotion of its target, inactive claims, an ownership change during a global grant and an addon granting management through the permission event. Changes to external addon permissions during a command and high player counts remain unverified.
+
+### Concurrent resizes on one claim
+
+Run `--folia-resize` on a disposable server with at least two region threads. The fixture temporarily
+grants operator rights to the guest and uses `/ignoreclaims`. Both players run `/extendclaim 1`
+against the same 4,097-block-wide square. The probe waits inside the staff member's resize event
+until the owner's eastward extension has returned on a different thread. A stale southward
+extension previously replaced the eastward extension in the saved claim.
+
+On Folia 1.21.11 build 14 the owner kept the new column at X 2149 and the staff member received
+a retry message. With operator rights and ignore mode removed, the guest could open the control
+chest at X 2151 and could no longer open the chest at X 2149. Both decisions survived restart.
+Abandonment restored access. The [shaped resize tests](../../../src/test/java/me/ryanhamshire/GriefPrevention/ShapedVolumeTest.java)
+also check stale previews after a change of owner or a different polygon with identical bounding coordinates.
+The protocol test covers concurrent rectangle extensions. Concurrent polygon edits still need a live run.

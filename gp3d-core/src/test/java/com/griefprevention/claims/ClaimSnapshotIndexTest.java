@@ -105,6 +105,32 @@ class ClaimSnapshotIndexTest {
     }
 
     @Test
+    void deepestRectangularSubdivisionWinsAtIdenticalBoundsRegardlessOfIdAndOrder() {
+        ClaimSnapshotIndex index = new ClaimSnapshotIndex();
+        ClaimSnapshot root = claim(1L, "world", null, false, ClaimBounds.rectangle(0, 0, 0, 20, 320, 20));
+        ClaimBounds space = ClaimBounds.rectangle(2, 0, 2, 8, 320, 8);
+        ClaimSnapshot floor = claim(2L, "world", 1L, false, space);
+        ClaimSnapshot suite = claim(4L, "world", 2L, false, space);
+        ClaimBounds room = ClaimBounds.rectangle(2, 60, 2, 8, 68, 8);
+        ClaimSnapshot volume = claim(3L, "world", 4L, true, room);
+        ClaimSnapshot inner = claim(5L, "world", 3L, true, room);
+        List<ClaimSnapshot> claims = Arrays.asList(root, floor, suite, volume, inner);
+        for (int order = 0; order < 2; order++) {
+            Collections.reverse(claims);
+            index.rebuild(claims);
+            for (boolean ignoreHeight : new boolean[]{false, true}) {
+                assertSame(suite, index.findAt("world", 4, 59, 4, ignoreHeight, false));
+                assertSame(inner, index.findAt("world", 4, 60, 4, ignoreHeight, false));
+                assertSame(inner, index.findAt("world", 4, 68, 4, ignoreHeight, false));
+                assertSame(suite, index.findAt("world", 4, 69, 4, ignoreHeight, false));
+                assertSame(root, index.findAt("world", 4, 60, 4, ignoreHeight, true));
+            }
+            index.remove(5L);
+            assertSame(volume, index.findAt("world", 4, 60, 4, false, false));
+        }
+    }
+
+    @Test
     void canIgnoreSubclaims() {
         ClaimSnapshotIndex index = new ClaimSnapshotIndex();
         ClaimSnapshot parent = claim(1L, "world", null, false, ClaimBounds.rectangle(0, -64, 0, 20, 320, 20));

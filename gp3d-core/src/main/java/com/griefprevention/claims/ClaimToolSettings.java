@@ -24,6 +24,7 @@ public final class ClaimToolSettings
     private final @NotNull Map<String, ClaimWorldMode> worldModes;
     private final boolean allow3DSubdivisions;
     private final @NotNull ShapedClaimSettings shaped;
+    private final boolean allowNestedSubdivisions;
 
     public ClaimToolSettings(
             @NotNull String investigationTool,
@@ -35,6 +36,21 @@ public final class ClaimToolSettings
             boolean allow3DSubdivisions,
             @NotNull ShapedClaimSettings shaped)
     {
+        this(investigationTool, modificationTool, minimumWidth, minimumArea, visualizationGlow, worldModes,
+                allow3DSubdivisions, shaped, false);
+    }
+
+    public ClaimToolSettings(
+            @NotNull String investigationTool,
+            @NotNull String modificationTool,
+            int minimumWidth,
+            int minimumArea,
+            boolean visualizationGlow,
+            @NotNull Map<String, ClaimWorldMode> worldModes,
+            boolean allow3DSubdivisions,
+            @NotNull ShapedClaimSettings shaped,
+            boolean allowNestedSubdivisions)
+    {
         this.investigationTool = investigationTool;
         this.modificationTool = modificationTool;
         this.minimumWidth = minimumWidth;
@@ -43,6 +59,7 @@ public final class ClaimToolSettings
         this.worldModes = Collections.unmodifiableMap(new LinkedHashMap<>(worldModes));
         this.allow3DSubdivisions = allow3DSubdivisions;
         this.shaped = shaped;
+        this.allowNestedSubdivisions = allowNestedSubdivisions;
     }
 
     public static @NotNull ClaimToolSettings upstreamDefaults()
@@ -63,6 +80,12 @@ public final class ClaimToolSettings
     public boolean allow3DSubdivisions()
     {
         return this.allow3DSubdivisions;
+    }
+
+    /** @return whether {@code Claims.AllowNestedSubClaims} permits creating children inside subdivisions */
+    public boolean allowNestedSubdivisions()
+    {
+        return this.allowNestedSubdivisions;
     }
 
     /** @return the shaped-claim switches and minimums */

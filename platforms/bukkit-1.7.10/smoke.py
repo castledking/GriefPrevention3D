@@ -329,10 +329,11 @@ def run(java, root, port, restart, login_compat=None):
             console("gpreload", "Configuration updated")
             state = "off" if client is HybridClient else "on"
             console("gp3dprobe hoppers-" + state, "GP3D_PROBE_OK hoppers-" + state)
-        if client is HybridClient:
-            while clients:
-                disconnect_fml(clients[-1], console, lambda marker: console(None, marker, timeout=5))
-                clients.pop()
+        # Let the server flush its outstanding writes before closing the sockets.
+        # The protocol-5 disconnect and leave announcement are the same on Bukkit and FML.
+        while clients:
+            disconnect_fml(clients[-1], console, lambda marker: console(None, marker, timeout=5))
+            clients.pop()
 
 
 @contextmanager

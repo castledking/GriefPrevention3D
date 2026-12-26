@@ -12,10 +12,13 @@ import java.util.List;
 import java.util.UUID;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.Server;
 import org.bukkit.World;
 import org.bukkit.WorldBorder;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
+import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.PluginManager;
 import org.junit.jupiter.api.AfterEach;
@@ -143,6 +146,79 @@ class ShapedVolumeTest {
         GriefPrevention.instance.config_claims_allowNestedSubClaims = false;
         assertFalse(store.createShapedSubdivision(world, OrthogonalPolygon.fromRectangle(5, 5, 9, 9),
                 outer, player, 31, 39).succeeded);
+    }
+
+    @Test
+    void staleShapedPreviewsCannotOverwriteAnotherWallOrChangedOwnership() {
+        Claim child = create(root, polygon, 20, 25);
+        DataStore.ResizeState pending = store.beginResize(child);
+        OrthogonalPolygon box = OrthogonalPolygon.fromRectangle(0, 0, 10, 10);
+        assertTrue(store.commitShapedResize(player, data, pending, box, 20, 25).succeeded);
+        // Same bounding box, different footprint. A coordinate-only check would lose the edit.
+        assertFalse(store.commitShapedResize(player, data, pending, polygon, 20, 26).succeeded);
+        assertEquals(box, child.getBoundaryPolygon());
+        assertEquals(25, child.getMaxY());
+        DataStore.ResizeState beforeTransfer = store.beginResize(child);
+        root.ownerID = UUID.randomUUID();
+        assertFalse(store.commitShapedResize(player, data, beforeTransfer, box, 20, 27).succeeded);
+        assertEquals(25, child.getMaxY());
+    }
+
+    @Test
+    void aNestedRoomWinsFromEveryCachedLevelAndRootLookupsAlwaysFindTheOwner() {
+        Claim outer = store.createShapedSubdivision(world, polygon, root, player).claim;
+        Claim inner = store.createShapedSubdivision(world,
+                OrthogonalPolygon.fromRectangle(1, 1, 3, 7), outer, player).claim;
+        assertNotNull(inner);
+        Location point = new Location(world, 2, 24, 5);
+        for (Claim cache : Arrays.asList(null, root, outer, inner)) {
+            assertSame(inner, store.getClaimAt(point, false, cache));
+            assertSame(root, store.getClaimAt(point, false, true, cache));
+        }
+        assertFalse(store.resizeClaim(root, 0, 2, -64, 320, 0, 20, player).succeeded);
+    }
+
+    @Test
+    void rectangularFloorsRespectFractionsAndHeightAgnosticSurfaceInspections() {
+        Claim room = new Claim(new Location(world, 1, -5, 1), new Location(world, 4, -2, 4),
+                null, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
+                true, 2L, true);
+        room.parent = root;
+        store.addClaim(room, false);
+        for (Claim cache : Arrays.asList(null, room, root)) {
+            assertSame(room, store.getClaimAt(new Location(world, 2, -1.1, 2), false, cache));
+            assertSame(root, store.getClaimAt(new Location(world, 2, -5.1, 2), false, cache));
+            assertSame(root, store.getClaimAt(new Location(world, 2, -1, 2), true, cache));
+            assertSame(root, store.getClaimAt(new Location(world, 2, -4, 2), false, true, cache));
+        }
+    }
+
+    @Test
+    void fireCannotEnterAFlatSubdivisionThroughItsParentsOuterWall() {
+        Claim room = store.createShapedSubdivision(world, polygon, root, player).claim;
+        assertNotNull(room);
+        when(GriefPrevention.instance.claimsEnabledForWorld(world)).thenReturn(true);
+        GriefPrevention.instance.config_fireSpreads = true;
+        GriefPrevention.instance.config_claims_firespreads = true;
+        Block source = mock(Block.class);
+        Block target = mock(Block.class);
+        BlockState fire = mock(BlockState.class);
+        when(target.getWorld()).thenReturn(world);
+        when(target.getLocation()).thenReturn(new Location(world, 0, 70, 1));
+        when(fire.getType()).thenReturn(Material.FIRE);
+        BlockEventHandler handler = new BlockEventHandler(store);
+        when(source.getLocation()).thenReturn(new Location(world, -1, 70, 1));
+        BlockSpreadEvent crossing = new BlockSpreadEvent(target, source, fire);
+        handler.onBlockSpread(crossing);
+        assertTrue(crossing.isCancelled());
+        when(source.getLocation()).thenReturn(new Location(world, 1, 70, 1));
+        BlockSpreadEvent allowed = new BlockSpreadEvent(target, source, fire);
+        handler.onBlockSpread(allowed);
+        assertFalse(allowed.isCancelled());
+        GriefPrevention.instance.config_claims_firespreads = false;
+        BlockSpreadEvent disabled = new BlockSpreadEvent(target, source, fire);
+        handler.onBlockSpread(disabled);
+        assertTrue(disabled.isCancelled());
     }
 
     @Test

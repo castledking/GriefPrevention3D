@@ -1613,10 +1613,9 @@ public class Claim
          }
 
          int x = location.getBlockX();
-         // The complete block at both faces belongs to a shaped volume, including fractional
-         // entity coordinates. Retain the existing height convention for older claim types.
-         int y = (this.is3D && this.isShaped()) || location.getY() % 1 == 0
-                 ? location.getBlockY() : location.getBlockY() + 1;
+         // The complete block at either vertical face belongs to this claim.
+         // Rounding up would give the lower part of a floor the permissions of the one above.
+         int y = location.getBlockY();
          int z = location.getBlockZ();
 
          boolean ignoreY = ignoreHeight || (!this.is3D && this.parent != null);

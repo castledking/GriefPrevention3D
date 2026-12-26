@@ -7031,6 +7031,7 @@ public class GriefPrevention extends JavaPlugin {
             return true;
         }
 
+        DataStore.ResizeState initial = this.dataStore.beginResize(claim);
         // Extend the most specific claim the player is in (or has selected), including subdivisions.
         // Shaped claims and shaped subdivisions grow the boundary segment the player is facing.
         if (claim.isShaped()) {
@@ -7062,11 +7063,8 @@ public class GriefPrevention extends JavaPlugin {
                 return true;
             }
 
-            CreateClaimResult updateResult = this.dataStore.updateShapedClaim(
-                player,
-                playerData,
-                claim,
-                result.preview().polygon()
+            CreateClaimResult updateResult = this.dataStore.commitShapedResize(
+                player, playerData, initial, result.preview().polygon(), claim.getMinY(), claim.getMaxY()
             );
             if (!updateResult.succeeded || updateResult.claim == null) {
                 if (updateResult.denialMessage != null) {
@@ -7152,7 +7150,7 @@ public class GriefPrevention extends JavaPlugin {
 
         // attempt resize
         playerData.claimResizing = claim;
-        this.dataStore.resizeClaimWithChecks(player, playerData, newx1, newx2, newy1, newy2, newz1, newz2);
+        this.dataStore.resizeClaimWithChecks(player, playerData, newx1, newx2, newy1, newy2, newz1, newz2, initial);
         playerData.claimResizing = null;
 
         return true;

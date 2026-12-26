@@ -713,6 +713,8 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
         check(parent != null, "parent claim");
         check(store.createClaim(world, 21, 26, 6, 10, 5, 10, owner.getUniqueId(),
                 parent, null, owner, true).succeeded, "3D subdivision");
+        check(store.createClaim(world, 20, 23, 0, 255, 13, 16, owner.getUniqueId(),
+                parent, null, owner).succeeded, "flat subdivision touching west edge");
         OrthogonalPolygon subShape = OrthogonalPolygon.fromClosedPath(Arrays.asList(
                 new OrthogonalPoint2i(27, 11), new OrthogonalPoint2i(33, 11),
                 new OrthogonalPoint2i(33, 13), new OrthogonalPoint2i(29, 13),
@@ -739,6 +741,34 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
         Claim sub = at(28, 4, 15);
         check(sub.isShaped() && sub.parent == parent && at(31, 4, 15) == parent, "shaped subdivision notch");
         check(at(31, 4, 11).parent == sub && at(31, 4, 13) == sub, "nested subdivision boundary");
+        DataStore store = gp.dataStore;
+        Claim nested = at(31, 4, 11);
+        for (Claim cache : new Claim[]{null, parent, child, sub, nested}) {
+            Location point = new Location(world, 31, 4, 11);
+            check(store.getClaimAt(point, false, cache) == nested, "nested selection with a cached ancestor");
+            check(store.getClaimAt(point, false, true, cache) == parent, "environmental lookup inside nested room");
+            check(store.getClaimAt(new Location(world, 21, 10.75, 5), false, cache) == child, "fractional ceiling");
+            check(store.getClaimAt(new Location(world, 21, 5.75, 5), false, cache) == parent, "below floor");
+            check(store.getClaimAt(new Location(world, 21, 11, 5), true, cache) == parent, "above ceiling");
+        }
+        check(at(20, 4, 14).parent == parent, "west edge of flat room");
+        Block edge = world.getBlockAt(20, 4, 14);
+        BlockState fire = edge.getState();
+        fire.setType(Material.FIRE);
+        boolean global = gp.config_fireSpreads;
+        boolean local = gp.config_claims_firespreads;
+        try {
+            gp.config_fireSpreads = true;
+            gp.config_claims_firespreads = true;
+            expect(new BlockSpreadEvent(edge, edge.getRelative(BlockFace.WEST), fire), true);
+            expect(new BlockSpreadEvent(edge, edge.getRelative(BlockFace.EAST), fire), false);
+            gp.config_claims_firespreads = false;
+            expect(new BlockSpreadEvent(edge, edge.getRelative(BlockFace.EAST), fire), true);
+        } finally {
+            gp.config_fireSpreads = global;
+            gp.config_claims_firespreads = local;
+        }
+        getLogger().info("GP3D_SUBDIVISION_BOUNDARY cached=5 fire=deny,allow,deny");
         Claim shape = at(42, 4, 14);
         check(shape != null && shape.isShaped() && at(50, 4, 6) == shape && at(50, 4, 14) == null,
                 "L shape arms and notch");
