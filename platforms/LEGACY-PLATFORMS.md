@@ -32,6 +32,7 @@ Use exactly the server profile shown. The JAR column omits the common `GriefPrev
 | 1.7.10 | Crucible 5.4, Java 8 | Universal alone | Functional Bukkit tests, **failed** cross-claim machine isolation |
 | 1.7.10 | Crucible 5.4, Java 8 | Universal plus Crucible-1.7.10 | Functional, FML clients, custom machine and restart |
 | 1.7.10 | Thermos 57 and 58 alpha, Java 8 | Universal | **Blocked** in stock SpecialSource before plugin enable |
+| 1.7.10 | Thermos 57 and 58 alpha, Forge 1614, Java 8 | Thermos-1.7.10 plus Crucible-1.7.10 | Functional on each stock server with FML clients, machine guards and restart. Intermittent login timeouts observed during testing |
 | 1.7.10 | Original Cauldron | No verified original distribution | Untested. A Cauldron banner on a fork is insufficient |
 
 ### Protection checks
@@ -40,35 +41,40 @@ Each historical functional row includes creating, resizing, trusting, reopening 
 
 | Suite | Geometry, use and visualization | Environmental and entity checks | Important remaining cases |
 | --- | --- | --- | --- |
-| [Beta Bukkit](poseidon/README.md) | Protocol 14, chest, digging, placement, marker and restoration. Nested, shaped and 3D event checks | Powered piston, water, blast. Events for fire, sticky pulls, boats and PvP | Natural spread, combat, Nether beds, authenticated logins, earlier Bukkit revisions |
+| [Beta Bukkit](poseidon/README.md) | Protocol 14, chest, digging, placement, marker and restoration. Nested, shaped and 3D event checks | Powered piston, water, blast, controlled fire ticks, sword and bow hits, boat damage, Nether beds, sticky pull events and offline UUID refusal | Unattended spread, authenticated logins, earlier Bukkit revisions |
 | [Bukkit 1.7.10](bukkit-1.7.10/README.md) | Protocol 5, chest, extension, private marker packets, 3D and shaped subdivisions and nesting | Bukkit events for piston, fluid, explosion, fire, double chest, hopper, cow, PvP | Full vanilla physics, other plugins, database migration |
-| [Historical Fabric and Quilt](historical-fabric/README.md) | Protocol 14 or 5, chest, stick, 3D and shaped edges, real placement and mining, synthetic player checks | Game methods for piston, water, fire, explosion, boat, PvP and release hopper | Sticky retraction, projectiles, custom machines and automation |
-| [Native Forge](forge-1.7.10/README.md) | FML, chest and private marker, 3D and shaped events, custom machine, multi-place and fake-player events | Powered piston, bucket dispenser, water, deterministic fire spread, blast, PvP and boat events | Direct chunk edits, retained inventory handles, off-thread actions, altered world methods |
-| [Crucible](bukkit-1.7.10/README.md#crucible-machine-test) | Bukkit suite plus Forge fake-player events and a ticking block that changes stone and reads chest contents | With companion, the claimed stone and chest were protected while both wilderness controls succeeded | Other inventories, delayed work, machine owners, automation networks and every specific modpack |
+| [Historical Fabric and Quilt](historical-fabric/README.md) | Protocol 14 or 5, chest, stick, 3D and shaped edges, real placement and mining, synthetic player checks | Piston extension and sticky retraction, water, fire, blast, boats, arrows, PvP, dispensers and 1.7.10 hopper transfers | Other projectiles, mixed dropped items, custom machines and automation |
+| [Native Forge](forge-1.7.10/README.md) | FML, chest and private marker, 3D and shaped events, custom machine, multi-place and fake-player events | Powered piston, bucket dispenser, water, deterministic fire spread, blast, PvP and boat events | Raw storage arrays, retained item stacks, off-thread actions, altered world methods |
+| [Crucible and Thermos](bukkit-1.7.10/README.md#crucible-machine-test) | Bukkit suite plus fake players with generic and owner profiles, multi-placement and actual tile ticks | The companion blocked protected World and Chunk writes, tile access and cached chest operations. Wilderness controls succeeded | Other inventories, delayed work, automation networks and specific modpacks |
 
-A modified Thermos 58 instance using a different remapper passed the Bukkit and fake-player checks. It cannot stand in for the stock binary. Full modded protection is unverified on every loader. Keep these builds off public servers until the intended workload has been tested.
+**Machine protection needs the right pair of files.** On [stock Thermos](bukkit-1.7.10/README.md#stock-thermos) the dedicated plugin adapts the normal Bukkit bytecode for its older remapper. Both Thermos and Crucible need the companion for the tested machines. Native Forge uses one standalone mod. A synthetic tile initially crossed the boundary through direct chunk methods and a cached chest. The shared guards now recheck those operations during the tick. Forge verified both inventories and both block states again after restart. No arbitrary modpack has been verified.
 
-**Optional APIs change the result.** Legacy Fabric API 1.13.5 and OSL 0.28.0 passed the respective 1.7.10 Fabric suites. Beta OSL needed a test client that reads packet 250. StationAPI 2.0.0-alpha.6.5 booted, then its packet 254 stopped a vanilla Beta client from joining. Quilt with OSL and the combined Ornithe OSL/Legacy Fabric API 1.25.0 setup failed before play. [Exact API combinations and reproduction steps](historical-fabric/README.md#optional-api-probes).
+Original CraftBukkit Beta sometimes logged a closed socket at disconnect. UberBukkit logged an exception on a second shutdown after saving. Both reloaded the claims. See the [Beta logs and limits](poseidon/README.md#reproduce-the-compatibility-tests).
+
+**Optional APIs change the result.** Legacy Fabric API 1.13.5 and OSL 0.28.0 passed the respective 1.7.10 Fabric suites. Beta OSL needed a test client that reads packet 250. StationAPI 2.0.0-alpha.6.5 passed both loopback clients and restart using the server fixture’s packet registry. The standalone vanilla protocol decoder still fails on packet 254. Quilt with OSL and the combined Ornithe OSL/Legacy Fabric API 1.25.0 setup failed before play. [Exact API combinations and reproduction steps](historical-fabric/README.md#optional-api-probes).
 
 ## Modern regressions and Quilt
 
 The public Bukkit, Spigot, Paper, Purpur, Folia, Fabric and NeoForge ranges are unchanged. [The universal build](fabric-universal.gradle.kts) lists every release, loader, API version, JDK and adapter. The local run passed **50 Fabric and 22 NeoForge** dedicated-server boot and runtime linkage checks, spanning Fabric 1.14–26.4.1 and NeoForge 1.20.2–1.21.11 plus 26.1.2–26.4.1. The tests verify the selected adapter, Mixin targets, classes and a GP3D status response. The linkage suite checks member references that startup alone may never execute.
 
-The [78 recorded client runs](legacy-tests/modern/results.csv) include all 50 Fabric and 22 NeoForge versions plus six Quilt combinations. Each connected to a dedicated server, created a claim, restarted and verified the balance. The runs used incremental builds on this branch. Early Universal JARs differ in Bukkit compatibility code and source line numbers. Quilt has no separate static linkage pass. As an additional negative check, NeoForge 26.1 and 26.1.1 betas rejected the JAR at dependency resolution, as required by the existing range.
+The [84 recorded client runs](legacy-tests/modern/results.csv) include all 50 Fabric and 22 NeoForge versions plus twelve Quilt combinations. Each connected to a dedicated server, created a claim, restarted and verified the balance. The runs used incremental builds on this branch. Early Universal JARs differ in Bukkit compatibility code and source line numbers. Quilt has no separate static linkage pass. As an additional negative check, NeoForge 26.1 and 26.1.1 betas rejected the JAR at dependency resolution, as required by the existing range.
 
-[Spigot 1.8.8 and Paper 1.21.11 build 133](legacy-tests/bukkit-regression/README.md), [Purpur 1.21.11 build 2568](https://api.purpurmc.org/v2/purpur/1.21.11/2568) and [Folia 1.21.11 build 14](https://fill.papermc.io/v3/projects/folia/versions/1.21.11/builds/14) passed two-client checks for chest and precise armor stand interactions, trust tiers, persisted equipment, revocation, resizing, stick inspection and abandonment. Folia was tested within one region. Other modern Bukkit-family combinations were not replayed.
+[Spigot 1.8.8 and Paper 1.21.11 build 133](legacy-tests/bukkit-regression/README.md), [Purpur 1.21.11 build 2568](https://api.purpurmc.org/v2/purpur/1.21.11/2568) and [Folia 1.21.11 build 14](https://fill.papermc.io/v3/projects/folia/versions/1.21.11/builds/14) passed two-client checks for chest and precise armor stand interactions, trust tiers, persisted equipment, revocation, resizing, stick inspection and abandonment. [Folia region checks](legacy-tests/bukkit-regression/README.md#folia-region-changes) confirmed nine paired observations in separate regions and nine in the same region, including trust changes, reconnection and a restart. Concurrent edits remain untested. Other modern Bukkit-family combinations were not replayed.
 
-The unit suites passed 544 Bukkit tests, 276 core tests, 662 loader and build-tool tests, 11 shared legacy tests and three Beta identity tests. GPExpansion compiled. The GPFlags source was absent, so its optional source compatibility check was skipped.
+The unit suites passed 544 Bukkit tests, 276 core tests, 662 loader and build-tool tests, 12 shared legacy tests and six Beta identity tests. GPExpansion and [GPFlags 5.14 source](https://github.com/akdukaan/GPFlags/tree/a8e4f98e9ec0d4b1ee88493ddf918fbbc25bcec0) compiled against the Bukkit API. GPFlags uses Java 11’s `String.isBlank()`. Only its addon check needs the newer language level. Supply `-PgpFlagsRepo=/path/to/GPFlags` and `-PgpExpansionRepo=/path/to/GPExpansion` to enable both optional checks outside the default checkout layout.
 
 The [Quilt server installer](https://quiltmc.org/en/install/server/) ran the existing Universal JAR and the matching Fabric API. No dedicated modern Quilt module or loader override was needed on the working releases.
 
 | Minecraft | Quilt Loader | Evidence |
 | --- | --- | --- |
+| 1.14.4, 1.15.2, 1.16.5, 1.17.1, 1.18.2, 1.19.4 | 0.30.2 | Functional, vanilla protocol client created a claim and verified its balance after restart. Use a separate installer JVM for the Java 8 servers |
 | 1.20.1, 1.21.1, 1.21.11, 26.1, 26.2, 26.3 | 0.30.2 | Functional, vanilla protocol client created a claim, reconnected after restart and verified its balance |
 | 26.4 | 0.31.0-beta.9 | Blocked. Fabric API 0.169.3 requires Fabric Loader 0.20.0 or later, Quilt reported 0.19.5 |
 | 26.4.1 | 0.30.2 and 0.31.0-beta.9 | Blocked at the same dependency check with Fabric API 0.170.1 |
 
-The tested 26.4 loader profile for Quilt 0.30.2 was unavailable from the installer. Other Quilt versions remain unverified. The modern client test starts with 1,000 blocks, claims an 11 × 11 square and expects 879 after restart. It is narrower than the two-player historical suites.
+The tested 26.4 loader profile for Quilt 0.30.2 was unavailable from the installer. Other Quilt versions remain unverified. Even the individual API modules examined for 26.4.1 require Fabric Loader 0.20.0. No loader or dependency metadata was overridden.
+
+The [two-player test](legacy-tests/modern/README.md#two-player-protection) passed on Fabric and NeoForge 26.2, 26.3, 26.4 and 26.4.1, and Quilt 26.2 and 26.3. Across ten combinations, clients attempted 80 chest interactions and 60 torch breaks. Each run checked container trust versus build trust, revocation, the 879-block balance after restart and the full 1,000-block refund after abandonment. The remaining combinations have the narrower single-client claim and restart test.
 
 ## Architecture decisions
 
@@ -76,11 +82,11 @@ The tested 26.4 loader profile for Quilt 0.30.2 was unavailable from the install
 * **Bukkit.** Preserve the public plugin, mutable Claim API, addon contracts, database and file backends. Java 8 still works on 1.7.10 with a Guava fallback, guarded enum and event lookups, legacy piston handling and numeric client block changes. Beta has different event dispatch, player identity, packets and height. Its separate adapter targets the old event API so modern builds never load Beta classes.
 * **Modern mod loaders.** Fabric and NeoForge share Mojang-mapped logic in `fabric-common`. The bootstrap selects a versioned adapter. Existing remapping and weaving cover older releases within those ranges. This arrangement depends on newer server APIs and world concepts.
 * **Historical adapters.** [LegacyClaims](legacy-common/src/main/java/com/griefprevention/legacy/LegacyClaims.java) handles edits, commands, trust inheritance, accounts and protection decisions independently of the loader. The adapters own only sessions, world keys, packet formats, permissions and game hooks. The [historical build](historical-fabric/build.gradle.kts) uses Feather source names, Calamus intermediary and Tiny Remapper with Mixin processing. Routing through original names yields separate Babric, Legacy Fabric and Gen1 artifacts without parallel implementations. [Toolchain research](historical-fabric/README.md#architecture-and-toolchain) covers Ploceus, StationAPI, OSL and Legacy Fabric API.
-* **Forge and hybrids.** Forge 1614 needs SRG names and LaunchWrapper. Event hooks cover ordinary gameplay. A small transformer handles missing operations and shares tile checks with the Crucible companion. The companion consults the already-running Bukkit datastore. Neither its transformer nor any historical module is bundled in Universal.
+* **Forge and hybrids.** Forge 1614 needs SRG names and LaunchWrapper. Event hooks cover ordinary gameplay. A small transformer handles missing operations. Native Forge and the Crucible companion share block event, chunk and tile checks. The companion consults the already-running Bukkit datastore. Neither its transformer nor any historical module is bundled in Universal.
 
 ## Commands and data
 
-These commands belong to the new Beta, historical mod-loader and native Forge adapters. Ordinary Bukkit 1.7.10 and Crucible retain the normal GP3D commands and data paths.
+These commands belong to the new Beta, historical mod-loader and native Forge adapters. Ordinary Bukkit 1.7.10, Crucible and Thermos retain the normal GP3D commands and data paths.
 
 | Command after `/gp3d` | Effect |
 | --- | --- |
@@ -99,7 +105,7 @@ Beta uses Y 0–127 and release uses 0–255. Legacy edits cap each horizontal s
 
 **A name is not authentication.** Exact names are case sensitive and namespaced separately from offline UUIDs. Require an authentication layer that prevents impersonation and name reuse. On supported hosts use authenticated permanent account UUIDs. Unmarked nonempty stores and changes to `identity.mode` fail closed. A UUID's syntax alone cannot verify the account. Do not silently copy an old store into a new world or change a marker to force an import.
 
-To move a stopped, backed-up name-mode store to UUID mode, independently verify one `Name=UUID` pair per line for every referenced player. Export to a fresh directory outside the source. The migration rejects duplicate or incomplete mappings, rewrites owners, trust and player filenames, and verifies the resulting claim tree before promotion. Review world keys, third-party fields and balances separately. The source is left in place.
+To move a stopped, backed-up name-mode store to UUID mode, independently verify one `Name=UUID` pair per line for every referenced player. Export to a fresh directory outside the source. The migration rejects duplicate or incomplete mappings, rewrites owners, trust and player filenames, and verifies the resulting claim tree before promotion. Review world keys, third-party fields and balances separately. The source is left in place. A local migration test reopened an export with renamed accounts and checked nested grants, local denials, balance preservation and name reuse. It used fixture UUIDs and did not contact an authentication service.
 
 ```sh
 ./gradlew -PlegacyPlatforms=true -Pjitpack=true :legacy-common:migrateIdentities \
@@ -116,7 +122,7 @@ Use JDK 21 for the opt-in Gradle build, discoverable JDK 8 for historical server
   -PlegacyEula=/path/to/accepted/eula.txt
 ```
 
-The first task checks the shared code and eight separate artifacts. The second adds Poseidon V1, the six historical loader profiles and native Forge. `-Pjitpack=true` skips configuring modern Loom and NeoForge projects. [Beta variants](poseidon/README.md#reproduce-the-compatibility-tests), [Bukkit, Spigot and hybrids](bukkit-1.7.10/README.md#reproduce-locally) require the specified local inputs. For modern checks use JDK 25 and the toolchains configured by the build.
+The first task checks the shared code and nine separate artifacts. The second adds Poseidon V1, the six historical loader profiles and native Forge. `-Pjitpack=true` skips configuring modern Loom and NeoForge projects. [Beta variants](poseidon/README.md#reproduce-the-compatibility-tests), [Bukkit, Spigot and hybrids](bukkit-1.7.10/README.md#reproduce-locally) require the specified local inputs. For modern checks use JDK 25 and the toolchains configured by the build.
 
 ```sh
 ./gradlew test :gp3d-core:check :checkLegacyCompatibility :checkAddonCompatibility :checkUniversal
@@ -134,6 +140,6 @@ The modern client task depends on the existing boot and linkage tasks. The stand
 
 ## Packaging and release policy
 
-Ordinary builds keep the existing Universal JAR and public loader/version metadata. Its size in this run was 5,503,349 bytes, below the repository limit of 5,639,043 bytes but above 5 MB. Every separate artifact is below 660 KB. The new opt-in CI job verifies Java 8 bytecode, mapping targets, bootstrap metadata, isolation, sizes and SHA-256 hashes. It retains **only** the local compatibility report.
+Ordinary builds keep the existing Universal JAR and public loader/version metadata. Its size in this run was 5,503,349 bytes, below the repository limit of 5,639,043 bytes but above 5 MB. The separate Thermos plugin is 1,584,074 bytes. Each other opt-in artifact is below 661 KB. The new opt-in CI job verifies Java 8 bytecode, mapping targets, bootstrap metadata, isolation, sizes and SHA-256 hashes. It retains **only** the local compatibility report.
 
-[The manifest generator](legacy-tests/artifacts.py) writes `build/reports/legacy/artifacts.json` with draft GitHub asset labels and [Modrinth version fields](https://docs.modrinth.com/api/operations/createversion/). Publication is disabled. Do not union these tags into the existing universal release. Ornithe Gen1 and Gen2 need distinct profiles despite sharing the same Modrinth tag, and Crucible has no suitable standalone loader tag. The Bukkit 1.7.10 and Quilt experiments do not change the published version ranges. Any future release needs profile-specific verification and matching changes to the external publisher.
+[The manifest generator](legacy-tests/artifacts.py) writes `build/reports/legacy/artifacts.json` with draft GitHub asset labels and [Modrinth version fields](https://docs.modrinth.com/api/operations/createversion/). Publication is disabled. Do not union these tags into the existing universal release. Ornithe Gen1 and Gen2 need distinct profiles despite sharing the same Modrinth tag, and the two hybrid files have no suitable standalone loader tag. The Bukkit 1.7.10 and Quilt experiments do not change the published version ranges. Any future release needs profile-specific verification and matching changes to the external publisher.
