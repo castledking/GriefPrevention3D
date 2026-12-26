@@ -2,6 +2,7 @@ Babric-b1.7.3 745102d1bb6655e047a8ddb0856766ea1a1a2e300735fcea8075029fc842e74b h
 LegacyFabric-1.7.10 ba6908f7b7bb627dfe26d6f6263befbb46b9d0fea18fbd3678e8bce21f099171 https://maven.legacyfabric.net/net/legacyfabric/intermediary/1.7.10/intermediary-1.7.10.jar
 Ornithe-1.7.10 cac86511af679f2f6530e5f37b1e86fae4754dc05fdbf4b859a640037d5ef5e7 https://maven.ornithemc.net/releases/net/ornithemc/calamus-intermediary-gen2/1.7.10/calamus-intermediary-gen2-1.7.10.jar
 Ornithe-b1.7.3 074694b54e010ff46c09d35b827a888e42b4f2050ef8e3f4d4efa446ade72aa9 https://maven.ornithemc.net/releases/net/ornithemc/calamus-intermediary-gen2/b1.7.3/calamus-intermediary-gen2-b1.7.3.jar
+OrnitheGen1-1.7.10 d9db0f22a6155753839b37b92af743361003afc45612aa22d0c905d7db67515e https://maven.ornithemc.net/releases/net/ornithemc/calamus-intermediary/1.7.10/calamus-intermediary-1.7.10.jar
 OrnitheGen1-b1.7.3 c61e6f15234ba45200f4289c552e655b040ba9d4528c3bec5d8879bb2ddf43d7 https://maven.ornithemc.net/releases/net/ornithemc/calamus-intermediary/b1.7.3-server/calamus-intermediary-b1.7.3-server.jar
 common 1bb99d091fba2597dc6d51193e9bbcf0d8447e7ed96bd8f0198b18152f09655c https://maven.fabricmc.net/org/ow2/asm/asm-util/9.10.1/asm-util-9.10.1.jar
 common 3dfb0d5b6a106cd40b5b250e39935fbf2f927f4477546a5369a3ac609cf0506b https://maven.fabricmc.net/org/ow2/asm/asm-tree/9.10.1/asm-tree-9.10.1.jar

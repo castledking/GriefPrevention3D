@@ -110,9 +110,14 @@ for (beta in listOf(true, false)) {
                 "c042865157f4c6adb957b7b191b757419542d8cabbf5b1971125cc19d4566d15")
         )
     } else {
-        mapOf("LegacyFabric" to fetch("LegacyFabric",
-            "https://maven.legacyfabric.net/net/legacyfabric/intermediary/$game/intermediary-$game-v2.jar",
-            "9303359e453392ff6c2e5530009deae5382d339e0abad8fe02e5ce25742d05fb"))
+        mapOf(
+            "OrnitheGen1" to fetch("ReleaseGen1",
+                "$ornithe/calamus-intermediary/$game/calamus-intermediary-$game-v2.jar",
+                "66ba3d8f110cc4f7b631ef7bd1dfc06676f4ad5eb0458fdb43b92ff56ce4b8d0"),
+            "LegacyFabric" to fetch("LegacyFabric",
+                "https://maven.legacyfabric.net/net/legacyfabric/intermediary/$game/intermediary-$game-v2.jar",
+                "9303359e453392ff6c2e5530009deae5382d339e0abad8fe02e5ce25742d05fb")
+        )
     }
 
     // The verification fixture is a separate test-only mod. Never add it to the production

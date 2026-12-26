@@ -77,7 +77,11 @@ public final class BetaClient implements Closeable
             }
             Packet packet = Packet.deserialize(input, false);
             if (packet == null) throw new IOException("EOF waiting for " + description);
-            if (packet instanceof DisconnectPacket) throw new IOException(((DisconnectPacket) packet).reason);
+            if (packet instanceof DisconnectPacket)
+            {
+                if (condition.test(packet)) return;
+                throw new IOException(((DisconnectPacket) packet).reason);
+            }
             if (packet instanceof PlayerMovePacket__PositionAndAngles)
             {
                 PlayerMovePacket__PositionAndAngles move = (PlayerMovePacket__PositionAndAngles) packet;
@@ -140,7 +144,11 @@ public final class BetaClient implements Closeable
     {
         try
         {
-            send(new DisconnectPacket("Done"));
+            // A client quit races the Beta server's outbound chunk writer. Let
+            // the fixture close this connection and verify its terminal packet.
+            send(new ChatMessagePacket("/fixture disconnect"));
+            await(packet -> packet instanceof DisconnectPacket
+                    && "Fixture complete".equals(((DisconnectPacket) packet).reason), "server disconnect");
             byte[] pending = new byte[8192];
             while (input.read(pending) >= 0) { /* Drain queued chunk data until disconnect. */ }
         }

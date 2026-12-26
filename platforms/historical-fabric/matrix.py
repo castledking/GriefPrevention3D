@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
 import subprocess
@@ -23,12 +24,28 @@ from artifacts import verify
 
 MATRIX = [
     ("fabric", "Ornithe", "b1.7.3"),
+    ("fabric", "OrnitheGen1", "b1.7.3"),
     ("quilt", "OrnitheGen1", "b1.7.3"),
     ("fabric", "Babric", "b1.7.3"),
     ("fabric", "Ornithe", "1.7.10"),
     ("quilt", "Ornithe", "1.7.10"),
+    ("fabric", "OrnitheGen1", "1.7.10"),
+    ("quilt", "OrnitheGen1", "1.7.10"),
     ("fabric", "LegacyFabric", "1.7.10"),
 ]
+
+
+def check_mod_list(contents, requested, log):
+    # Fabric prints a dependency tree. Quilt prints an indexed table. A path
+    # or a warning mentioning an ID is insufficient evidence of a loaded mod.
+    loaded = set(re.findall(r"(?m)^[ \t]*(?:[|\\]?-+\s+|\|\s*\d+\s*\|[^|\n]+\|\s*)([\w.-]+)\s+", contents))
+    required = set(requested)
+    if "osl" in required:
+        # On Beta the wrong Gen1 distribution still loads the parent and Core.
+        required.update(("osl-core", "osl-entrypoints", "osl-lifecycle-events", "osl-networking"))
+    missing = required - loaded
+    if missing:
+        raise AssertionError(f"Missing optional modules {sorted(missing)}, see {log}")
 
 
 def libraries(loader, target, offline):
@@ -189,11 +206,11 @@ def check(args, loader, platform, game):
                 if process.poll() is not None or time.monotonic() > deadline:
                     raise AssertionError(f"Server failed to start, see {log}")
                 time.sleep(.15)
-            if "[GP3D] Historical server ready" not in log.read_text(errors="replace"):
+            contents = log.read_text(errors="replace")
+            if "[GP3D] Historical server ready" not in contents:
                 raise AssertionError(f"GP3D did not initialize, see {log}")
-            for mod_id in mod_ids:
-                if mod_id not in log.read_text(errors="replace"):
-                    raise AssertionError(f"Missing optional mod {mod_id}, see {log}")
+            if mod_ids:
+                check_mod_list(contents, mod_ids, log)
             if station:
                 deadline = time.monotonic() + 40
                 while True:
@@ -206,7 +223,9 @@ def check(args, loader, platform, game):
                     time.sleep(.15)
             elif beta:
                 client = os.pathsep.join(map(str, (BUILD / "classes/java/betaClient", BUILD / "minecraft/BetaNamed.jar")))
-                client_flags = ["-Dgp3d.oslClient=true"] if "osl" in mod_ids else []
+                # OSL 0.16.3-server on Gen1 uses the normal protocol 14 client.
+                extended = platform == "Ornithe" and "osl" in mod_ids
+                client_flags = ["-Dgp3d.oslClient=true"] if extended else []
                 subprocess.run([args.java, *client_flags, "-cp", client, "com.griefprevention.fixture.BetaClient", str(port), str(attempt)],
                                cwd=folder, check=True, timeout=40)
             else:

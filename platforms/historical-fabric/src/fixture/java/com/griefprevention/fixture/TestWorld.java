@@ -24,6 +24,9 @@ public final class TestWorld
         World world = player.world;
         switch (action)
         {
+            case "disconnect":
+                player.networkHandler.disconnect("Fixture complete");
+                return;
             case "prepare":
                 for (int x = 7; x <= 10; x++)
                 {
