@@ -21,6 +21,7 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
+import net.minecraft.inventory.InventoryLargeChest;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
@@ -41,6 +42,7 @@ import net.minecraftforge.event.world.ExplosionEvent;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
@@ -150,8 +152,15 @@ public final class ForgeProtection extends BlockGuards
             if (!(sender instanceof EntityPlayerMP) || !connected.containsKey(sender)) return;
             EntityPlayerMP player = (EntityPlayerMP) sender;
             boolean op = MinecraftServer.func_71276_C().func_71203_ab().func_152596_g(player.func_146103_bH());
-            store.command(connected.get(player), op, key(player.field_70170_p), x(player), y(player), z(player), args,
+            boolean success = store.command(connected.get(player), op, key(player.field_70170_p), x(player), y(player), z(player), args,
                     message -> sender.func_145747_a(new ChatComponentText(message)), point -> show(player, point));
+            if (!success || "show".equalsIgnoreCase(args[0]) || "blocks".equalsIgnoreCase(args[0])) return;
+            // A click can follow a claim edit in the same tick, before Forge's next
+            // container event. Closing the window invalidates its ID immediately.
+            for (EntityPlayer viewer : new ArrayList<>(connected.keySet()))
+            {
+                if (!mayKeepOpen(viewer)) ((EntityPlayerMP) viewer).func_71053_j();
+            }
         }
     }
 
@@ -250,31 +259,44 @@ public final class ForgeProtection extends BlockGuards
         if (!allow || !WorldHooks.safeChest(e.world, e.x, e.y, e.z)) e.setCanceled(true);
     }
 
-    // A mod can offer a remote GUI without ever firing a block interaction. Recheck tile-backed
-    // slots every tick, including after trust is revoked. A machine requires build trust.
-    @SubscribeEvent public void inventory(PlayerOpenContainerEvent e)
+    // A mod can offer a remote GUI without ever firing a block interaction.
+    @SubscribeEvent(priority = EventPriority.LOWEST) public void inventory(PlayerOpenContainerEvent e)
     {
-        EntityPlayer player = e.entityPlayer;
-        if (player.field_71070_bA == player.field_71069_bz) return;
-        TileEntity last = null;
+        if (!mayKeepOpen(e.entityPlayer)) e.setResult(Event.Result.DENY);
+    }
+
+    private boolean mayKeepOpen(EntityPlayer player)
+    {
+        if (player.field_71070_bA == player.field_71069_bz) return true;
+        Object last = null;
         for (Object raw : player.field_71070_bA.field_75151_b)
         {
             Object inventory = ((Slot) raw).field_75224_c;
-            if (!(inventory instanceof TileEntity) || inventory == last) continue;
-            last = (TileEntity) inventory;
-            World world = last.func_145831_w();
-            if (world == null) continue;
-            int x = last.field_145851_c, y = last.field_145848_d, z = last.field_145849_e;
-            Block block = world.func_147439_a(x, y, z);
-            boolean chest = block == Blocks.field_150486_ae || block == Blocks.field_150447_bR;
-            boolean allowed = chest ? store.canUse(connected.get(player), key(world), x, y, z)
-                    && WorldHooks.safeChest(world, x, y, z) : build(player, world, x, y, z);
-            if (!allowed)
-            {
-                e.setResult(Event.Result.DENY);
-                return;
-            }
+            if (inventory == last) continue;
+            if (!mayUseInventory(player, inventory)) return false;
+            last = inventory;
         }
+        return true;
+    }
+
+    private boolean mayUseInventory(EntityPlayer player, Object inventory)
+    {
+        if (inventory instanceof InventoryLargeChest)
+            return MachineHooks.CombinedChest.allowed((InventoryLargeChest) inventory, part -> mayUseInventory(player, part));
+        if (inventory instanceof Entity)
+        {
+            Entity entity = (Entity) inventory;
+            return entity.field_70170_p != null && build(player, entity.field_70170_p, x(entity), y(entity), z(entity));
+        }
+        if (!(inventory instanceof TileEntity)) return true;
+        TileEntity tile = (TileEntity) inventory;
+        World world = tile.func_145831_w();
+        if (world == null) return true;
+        int x = tile.field_145851_c, y = tile.field_145848_d, z = tile.field_145849_e;
+        Block block = world.func_147439_a(x, y, z);
+        boolean chest = block == Blocks.field_150486_ae || block == Blocks.field_150447_bR;
+        return chest ? store.canUse(connected.get(player), key(world), x, y, z)
+                && WorldHooks.safeChest(world, x, y, z) : build(player, world, x, y, z);
     }
 
     @SubscribeEvent public void explosion(ExplosionEvent.Detonate e)

@@ -19,6 +19,7 @@ import net.minecraft.inventory.IInventory;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntityDispenser;
+import net.minecraft.tileentity.TileEntityHopper;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.MinecraftForge;
@@ -96,6 +97,28 @@ public final class ForgeFixture
         return MinecraftForge.EVENT_BUS.post(new BlockEvent.BreakEvent(x, y, z, w, Blocks.field_150348_b, 0, visitor));
     }
 
+    private static int diamonds(IInventory inventory)
+    {
+        int count = 0;
+        for (int slot = 0; slot < inventory.func_70302_i_(); slot++)
+        {
+            ItemStack stack = inventory.func_70301_a(slot);
+            if (stack != null && stack.func_77973_b() == Items.field_151045_i) count += stack.field_77994_a;
+        }
+        return count;
+    }
+
+    private static void window(World w, EntityPlayerMP guest, int expected, boolean open)
+    {
+        int chest = diamonds(TileEntityHopper.func_145893_b(w, 3, 4, 3));
+        int player = diamonds(guest.field_71071_by);
+        boolean active = guest.field_71070_bA != guest.field_71069_bz;
+        String state = "double chest=" + chest + " player=" + player + " open=" + active;
+        check(player == expected && chest == 15 - expected && guest.field_71071_by.func_70445_o() == null
+                && active == open, state);
+        System.out.println("GP3D " + state);
+    }
+
     private static void probe(MinecraftServer server, String[] args)
     {
         WorldServer w = server.func_71218_a(0);
@@ -122,6 +145,18 @@ public final class ForgeFixture
                 case "released":
                     HopperProbe.released(w);
                     break;
+                case "window":
+                    for (int x : new int[]{3, 4}) w.func_147449_b(x, 4, 3, Blocks.field_150486_ae);
+                    IInventory combined = TileEntityHopper.func_145893_b(w, 3, 4, 3);
+                    check(combined.func_70302_i_() == 54, "double chest size");
+                    // The right half remains in wilderness when only x=3 is claimed.
+                    for (int i = 0; i < 3; i++) combined.func_70299_a(27 + i, new ItemStack(Items.field_151045_i, 3 + 2 * i));
+                    check(diamonds((IInventory) w.func_147438_o(4, 4, 3)) == 15, "right chest seeded");
+                    break;
+                case "trusted": window(w, guest, 3, true); break;
+                case "revoked": window(w, guest, 3, false); break;
+                case "wilderness": window(w, guest, 8, true); break;
+                case "split": window(w, guest, 8, false); break;
                 case "pvp":
                     check(!MinecraftForge.EVENT_BUS.post(new AttackEntityEvent(guest, owner)), "enabled PvP");
                     break;

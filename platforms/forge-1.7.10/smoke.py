@@ -3,6 +3,7 @@ import hashlib
 import queue
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -71,17 +72,43 @@ def exercise(owner, visitor, send, wait, restart):
             if len(visitor.opened) != count:
                 raise AssertionError("Untrusted player opened chest")
 
+    def probe(phase):
+        send("gp3dprobe " + phase)
+        wait("GP3D probe passed " + phase)
+
+    def open_double():
+        count = len(visitor.opened)
+        visitor.click(4, 4, 3)
+        visitor.wait(lambda: len(visitor.opened) > count, "double chest access")
+        return visitor.opened[-1][:1]
+
+    def shift(window, slot, amount, phase):
+        # Protocol 5 shift-click, retaining the original window ID across permission changes.
+        body = struct.pack(">hbhbhbhh", slot, 0, slot + 1, 1, 264, amount, 0, -1)
+        visitor.send(0x0e, window + body)
+        before = len(visitor.chats)
+        visitor.chat("/gp3d blocks")
+        visitor.wait_chat("Remaining", since=before)
+        probe(phase)
+
     if restart:
-        send("gp3dprobe persisted")
-        wait("GP3D probe passed persisted")
+        probe("persisted")
         command("show", "Claim #0 (81)")
         chest(True)
+        probe("window")
+        window = open_double()
+        shift(window, 27, 3, "trusted")
         command("untrust ForgeVisitor", "Updated")
+        shift(window, 28, 5, "revoked")
         chest(False)
         command("delete", "Updated")
         command("show", "No claim")
-        send("gp3dprobe released")
-        wait("GP3D probe passed released")
+        probe("released")
+        window = open_double()
+        shift(window, 28, 5, "wilderness")
+        command("claim 3", "Created claim")
+        shift(window, 29, 7, "split")
+        command("delete", "Updated")
         for kind, args in (("3d", "3d 2 3"), ("shape", "shape 0,0 6,0 6,2 2,2 2,6 0,6")):
             command(args, "Created claim")
             send("gp3dprobe " + kind)

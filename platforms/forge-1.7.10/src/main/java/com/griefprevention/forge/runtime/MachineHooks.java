@@ -11,6 +11,7 @@ import net.minecraft.world.chunk.Chunk;
 
 import java.lang.reflect.Field;
 import java.util.Random;
+import java.util.function.Predicate;
 
 /** Scope a tile or scheduled block update to its source. The platform supplies the claim lookup. */
 public final class MachineHooks
@@ -106,21 +107,22 @@ public final class MachineHooks
             return entity.field_70170_p != null && machine(entity.field_70170_p, (int) Math.floor(entity.field_70165_t),
                     (int) Math.floor(entity.field_70163_u), (int) Math.floor(entity.field_70161_v));
         }
-        return !(target instanceof InventoryLargeChest) || CombinedChest.allowed((InventoryLargeChest) target);
+        return !(target instanceof InventoryLargeChest)
+                || CombinedChest.allowed((InventoryLargeChest) target, MachineHooks::inventory);
     }
 
     // Resolve the two SRG fields once, lazily. A cached wrapper may no longer describe
     // neighboring blocks, so checking the current block at a single coordinate is insufficient.
-    private static final class CombinedChest
+    static final class CombinedChest
     {
         private static final Field FIRST = ReflectionHelper.findField(InventoryLargeChest.class, "field_70477_b");
         private static final Field SECOND = ReflectionHelper.findField(InventoryLargeChest.class, "field_70478_c");
 
-        private static boolean allowed(InventoryLargeChest chest)
+        static boolean allowed(InventoryLargeChest chest, Predicate<Object> access)
         {
             try
             {
-                return inventory(FIRST.get(chest)) && inventory(SECOND.get(chest));
+                return access.test(FIRST.get(chest)) && access.test(SECOND.get(chest));
             }
             catch (IllegalAccessException failure)
             {
