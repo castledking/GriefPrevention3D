@@ -1,0 +1,571 @@
+package com.griefprevention.legacy;
+
+import com.griefprevention.claims.ClaimBounds;
+import com.griefprevention.claims.ClaimOwnership;
+import com.griefprevention.claims.ClaimPlacement;
+import com.griefprevention.claims.ClaimSnapshot;
+import com.griefprevention.claims.ClaimSnapshotIndex;
+import com.griefprevention.claims.ClaimTrustLevel;
+import com.griefprevention.claims.ClaimTrustSnapshot;
+import com.griefprevention.persistence.ClaimDocument;
+import com.griefprevention.persistence.ClaimFileStore;
+import com.griefprevention.protection.BlockPoint;
+import com.griefprevention.protection.FluidFlowPolicy;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Properties;
+import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+import static com.griefprevention.legacy.LegacyGeometry.require;
+
+/**
+ * One instance per server, shared by all dimensions. Adapters supply authenticated identities,
+ * stable world keys and client-only markers. No platform classes or mutable world objects here.
+ */
+public final class LegacyClaims
+{
+    private static final Logger LOG = Logger.getLogger("GriefPrevention3D");
+    private final Path folder;
+    private final int minY, maxY;
+    private final LegacyAccounts accounts;
+    private final Map<UUID, String> online = new HashMap<>();
+    private final Properties messages = new Properties();
+    private final ClaimSnapshotIndex index = new ClaimSnapshotIndex();
+    private Map<Long, ClaimDocument> documents = new LinkedHashMap<>();
+    private long nextId;
+
+    public LegacyClaims(Path folder, int minY, int maxY) throws IOException
+    {
+        require(minY <= maxY, "height");
+        this.folder = folder;
+        this.minY = minY;
+        this.maxY = maxY;
+        ClaimFileStore.LoadedClaims loaded = ClaimFileStore.load(folder, LOG::info);
+        for (ClaimDocument d : loaded.documents()) documents.put(d.snapshot().id(), d);
+        index.rebuild(loaded.snapshots());
+        nextId = loaded.nextClaimId();
+        accounts = new LegacyAccounts(folder);
+        try (Reader defaults = new java.io.InputStreamReader(
+                LegacyClaims.class.getResourceAsStream("/gp3d-legacy.properties"), StandardCharsets.UTF_8))
+        {
+            messages.load(defaults);
+        }
+        Path overrides = folder.resolve("messages.properties");
+        if (Files.exists(overrides))
+        {
+            try (Reader reader = Files.newBufferedReader(overrides, StandardCharsets.UTF_8))
+            {
+                messages.load(reader);
+            }
+        }
+    }
+
+    /** Check before opening the store. An existing unmarked import must be reviewed offline. */
+    public static void checkIdentityMode(Path folder, boolean useAuthenticatedUuid) throws IOException
+    {
+        String expected = useAuthenticatedUuid ? "authenticated-uuid" : "name";
+        Path marker = folder.resolve("identity.mode");
+        Files.createDirectories(folder);
+        if (Files.notExists(marker))
+        {
+            try (java.nio.file.DirectoryStream<Path> entries = Files.newDirectoryStream(folder))
+            {
+                if (entries.iterator().hasNext())
+                {
+                    throw new IOException("Refusing to guess identity mode for " + folder);
+                }
+            }
+            Files.write(marker, (expected + "\n").getBytes(StandardCharsets.UTF_8),
+                    java.nio.file.StandardOpenOption.CREATE_NEW);
+        }
+        if (!expected.equals(com.griefprevention.compat.Compat.readString(marker).trim()))
+        {
+            throw new IOException("Identity mode mismatch in " + folder + ". Migrate offline before switching.");
+        }
+    }
+
+    /** Vanilla dimensions keep the existing GP3D flat-file keys. Do not alias custom dimensions to them. */
+    public static String dimensionKey(int dimension)
+    {
+        switch (dimension)
+        {
+            case 0: return "world";
+            case -1: return "world_nether";
+            case 1: return "world_the_end";
+            default: return "legacy:dim_" + dimension;
+        }
+    }
+
+    /** Exact names only. Never infer an authenticated profile from a display name or offline UUID. */
+    public static UUID nameId(String name)
+    {
+        require(name != null && name.matches("[a-zA-Z0-9_]{1,16}"), "identity");
+        return UUID.nameUUIDFromBytes(("GP3D:LegacyName:" + name).getBytes(StandardCharsets.UTF_8));
+    }
+
+    public synchronized void join(UUID id, String name)
+    {
+        online.put(Objects.requireNonNull(id), Objects.requireNonNull(name));
+    }
+
+    public synchronized void quit(UUID id)
+    {
+        online.remove(id);
+        accounts.quit(id);
+    }
+
+    public synchronized void accrue(UUID id)
+    {
+        if (!online.containsKey(id)) return;
+        try
+        {
+            accounts.accrue(id);
+        }
+        catch (IOException ex)
+        {
+            LOG.log(Level.WARNING, "Could not save claim block delivery for " + id, ex);
+        }
+    }
+
+    private ClaimSnapshot at(String world, int x, int y, int z)
+    {
+        return index.findAt(world, x, y, z, false, false);
+    }
+
+    public synchronized boolean claimed(String world, int x, int y, int z)
+    {
+        return at(world, x, y, z) != null;
+    }
+
+    /** Use the chunk index for bounded environmental effects instead of scanning every block. */
+    public synchronized boolean intersects(String world, ClaimBounds box)
+    {
+        for (ClaimSnapshot claim : index.candidates(world, box))
+        {
+            if (claim.bounds().overlaps(box, claim.subdivision() && !claim.threeDimensional())) return true;
+        }
+        return false;
+    }
+
+    public synchronized boolean canBuild(UUID id, String world, int x, int y, int z)
+    {
+        return allows(at(world, x, y, z), id, ClaimTrustLevel.BUILD);
+    }
+
+    public synchronized boolean canUse(UUID id, String world, int x, int y, int z)
+    {
+        return allows(at(world, x, y, z), id, ClaimTrustLevel.CONTAINER);
+    }
+
+    public synchronized boolean canAccess(UUID id, String world, int x, int y, int z)
+    {
+        return allows(at(world, x, y, z), id, ClaimTrustLevel.ACCESS);
+    }
+
+    private boolean allows(ClaimSnapshot claim, UUID player, ClaimTrustLevel level)
+    {
+        if (claim == null) return true;
+        if (player == null) return false; // machines and unknown actors never inherit public trust
+        if (level == ClaimTrustLevel.MANAGE && staffSubdivision(claim)) return false;
+        if (player.equals(ClaimOwnership.effectiveOwnerId(claim, index::get))) return true;
+        ClaimDocument document = documents.get(claim.id());
+        ClaimTrustSnapshot trust = document.trust();
+        if (trust.hasExplicitPermission(player, level)) return true;
+        if (trust.isPermissionDenied(player.toString(), level)) return false;
+        if (trust.hasPublicPermission(level)) return true;
+        if (!claim.subdivision() || document.inheritNothing()) return false;
+        ClaimSnapshot parent = index.get(claim.parentId());
+        return parent != null && !parent.subdivision() && allows(parent, player, level);
+    }
+
+    public synchronized boolean canPvp(String world, int x, int y, int z)
+    {
+        ClaimSnapshot claim = at(world, x, y, z);
+        while (claim != null)
+        {
+            ClaimDocument doc = documents.get(claim.id());
+            if (!claim.subdivision() || doc.pvpToggled()) return doc.pvpEnabled();
+            claim = index.get(claim.parentId());
+        }
+        return true;
+    }
+
+    public synchronized boolean canExplode(String world, int x, int y, int z)
+    {
+        ClaimSnapshot claim = at(world, x, y, z);
+        return claim == null || documents.get(claim.id()).explosivesAllowed();
+    }
+
+    public synchronized boolean canCross(String world, int x, int y, int z, int tx, int ty, int tz)
+    {
+        return at(world, x, y, z) == at(world, tx, ty, tz);
+    }
+
+    @FunctionalInterface
+    public interface BlockTest
+    {
+        boolean test(int x, int y, int z);
+    }
+
+    // Numeric face order is shared by both releases, independent of the loader's enum names.
+    private static final int[] DX = {0, 0, 0, 0, -1, 1};
+    private static final int[] DY = {-1, 1, 0, 0, 0, 0};
+    private static final int[] DZ = {0, 0, -1, 1, 0, 0};
+
+    /** Protect the head, the entire pushed line and its final destination, or both sticky pull cells. */
+    public boolean piston(String world, int x, int y, int z, boolean extend, int face, BlockTest air)
+    {
+        if (face < 0 || face >= DX.length) return false;
+        for (int i = 1; i <= (extend ? 13 : 2); i++)
+        {
+            int tx = x + DX[face] * i, ty = y + DY[face] * i, tz = z + DZ[face] * i;
+            if (ty < minY || ty > maxY) break;
+            if (!canCross(world, x, y, z, tx, ty, tz)) return false;
+            if (extend && air.test(tx, ty, tz)) break;
+        }
+        return true;
+    }
+
+    /** A combined chest can be reached through either half, including from a hopper. */
+    public boolean safeChest(String world, int x, int y, int z, BlockTest chest)
+    {
+        if (!chest.test(x, y, z)) return true;
+        for (int face = 2; face < 6; face++)
+        {
+            int tx = x + DX[face], tz = z + DZ[face];
+            if (chest.test(tx, y, tz) && !canCross(world, x, y, z, tx, y, tz)) return false;
+        }
+        return true;
+    }
+
+    public synchronized boolean canFlow(String world, int x, int y, int z, int tx, int ty, int tz)
+    {
+        ClaimSnapshot target = at(world, tx, ty, tz);
+        return FluidFlowPolicy.mayFlow(at(world, x, y, z), target,
+                target != null && documents.get(target.id()).inheritNothing(), index::get);
+    }
+
+    private String message(String key)
+    {
+        return messages.getProperty(key, messages.getProperty("usage"));
+    }
+
+    /** Returns false on a rejected edit. All commands including errors have already sent feedback. */
+    public synchronized boolean command(UUID id, boolean admin, String world, int x, int y, int z,
+            String[] args, Consumer<String> reply, Consumer<BlockPoint> show)
+    {
+        try
+        {
+            require(id != null && world != null && !world.trim().isEmpty() && world.indexOf(';') == -1, "identity");
+            require(args.length > 0, "usage");
+            String op = args[0].toLowerCase(Locale.ROOT);
+            if ("blocks".equals(op))
+            {
+                reply.accept(message("blocks") + accounts.remaining(id, index.snapshots()));
+                return true;
+            }
+            ClaimSnapshot current = at(world, x, y, z);
+            if ("show".equals(op))
+            {
+                require(current != null, "none");
+                reply.accept(message("show") + current.id() + " (" + current.bounds().area() + ")");
+                LegacyGeometry.show(current, y, show);
+                return true;
+            }
+            if ("claim".equals(op) || "3d".equals(op) || "admin".equals(op) || "sub".equals(op)
+                    || "shape".equals(op) || "subshape".equals(op))
+            {
+                create(id, admin, world, x, y, z, args, op, current);
+                reply.accept(message("created") + (nextId - 1));
+                return true;
+            }
+            require(current != null, "none");
+            ClaimDocument doc = documents.get(current.id());
+            boolean owner = owns(current, id, admin);
+            if ("trust".equals(op) || "untrust".equals(op))
+            {
+                changeTrust(doc, id, owner, admin, args, "untrust".equals(op));
+            }
+            else
+            {
+                require(owner, "owner");
+                edit(doc, x, y, z, op, args);
+            }
+            reply.accept(message("saved") + current.id());
+            return true;
+        }
+        catch (IllegalArgumentException | ArithmeticException ex)
+        {
+            reply.accept(message(ex.getMessage() == null ? "usage" : ex.getMessage()));
+        }
+        catch (IOException ex)
+        {
+            LOG.log(Level.SEVERE, "Claim operation failed", ex);
+            reply.accept(message("io"));
+        }
+        return false;
+    }
+
+    private boolean owns(ClaimSnapshot claim, UUID id, boolean admin)
+    {
+        if (staffSubdivision(claim)) return admin;
+        UUID owner = ClaimOwnership.effectiveOwnerId(claim, index::get);
+        return owner == null ? admin : owner.equals(id);
+    }
+
+    // Preserve administrative subdivisions imported from Bukkit and modern loaders, including
+    // their children. The surrounding landowner cannot grant trust or reshape staff space.
+    private boolean staffSubdivision(ClaimSnapshot claim)
+    {
+        while (claim.subdivision())
+        {
+            if (Boolean.TRUE.equals(documents.get(claim.id()).extraFields().get("Admin Subdivision"))) return true;
+            claim = index.get(claim.parentId());
+        }
+        return false;
+    }
+
+    private void create(UUID id, boolean admin, String world, int x, int y, int z,
+            String[] args, String op, ClaimSnapshot current) throws IOException
+    {
+        boolean sub = op.startsWith("sub"), shaped = op.endsWith("shape");
+        boolean volume = "3d".equals(op) || ("sub".equals(op) && args.length == 3);
+        boolean administrative = "admin".equals(op);
+        require(!administrative || admin, "owner");
+        if (sub)
+        {
+            require(current != null && owns(current, id, admin), "owner");
+            require(volume || !current.threeDimensional(), "height");
+        }
+        ClaimBounds bounds;
+        if (shaped)
+        {
+            bounds = LegacyGeometry.shape(args, minY, maxY);
+            require(bounds.containsColumn(x, z), "shape");
+        }
+        else
+        {
+            require(volume ? args.length == 3 : args.length <= 2, "usage");
+            int radius = args.length == 1 ? 4 : Integer.parseInt(args[1]);
+            int top = volume ? Math.addExact(y, Math.subtractExact(Integer.parseInt(args[2]), 1)) : maxY;
+            bounds = LegacyGeometry.rectangle(x, volume ? y : minY, z, radius, top);
+        }
+        ClaimSnapshot created = new ClaimSnapshot(nextId, world, sub || administrative ? null : id,
+                sub ? current.id() : null, bounds, volume, sub);
+        ClaimDocument doc = ClaimDocument.create(created, System.currentTimeMillis());
+        if (sub && (current.subdivision() || documents.get(current.id()).inheritNothingForNewSubdivisions()))
+        {
+            doc = doc.withInheritNothing(true);
+        }
+        if (administrative)
+        {
+            doc = doc.withTrust(doc.trust().grant(id.toString(), ClaimTrustLevel.BUILD));
+        }
+        replace(doc, null);
+    }
+
+    private void edit(ClaimDocument doc, int x, int y, int z, String op, String[] args) throws IOException
+    {
+        ClaimSnapshot claim = doc.snapshot();
+        ClaimBounds b = claim.bounds();
+        Long removed = null;
+        switch (op)
+        {
+            case "delete":
+                require(args.length == 1 && children(claim.id()).isEmpty(), "children");
+                Map<Long, ClaimDocument> remaining = new LinkedHashMap<>(documents);
+                remaining.remove(claim.id());
+                commit(remaining, nextId);
+                return;
+            case "pvp":
+                require(args.length == 1, "usage");
+                save(doc.withPvpToggle(!canPvp(claim.worldKey(), x, y, z)));
+                return;
+            case "restrict":
+                require(args.length == 1 && claim.subdivision() && !index.get(claim.parentId()).subdivision(), "usage");
+                save(doc.withInheritNothing(!doc.inheritNothing()));
+                return;
+            case "resize":
+                require(args.length == 2 || (claim.threeDimensional() && args.length == 3), "usage");
+                require(!b.isShaped(), "shape");
+                int floor = args.length == 3 ? y : b.minY();
+                int top = args.length == 3 ? Math.addExact(y, Math.subtractExact(Integer.parseInt(args[2]), 1)) : b.maxY();
+                b = LegacyGeometry.rectangle(x, floor, z, Integer.parseInt(args[1]), top);
+                break;
+            case "extend":
+                require(args.length == 3, "usage");
+                b = LegacyGeometry.extend(claim, x, z, args[1], Integer.parseInt(args[2]));
+                break;
+            case "merge":
+                require(args.length == 2 && !claim.threeDimensional() && !claim.subdivision(), "merge");
+                removed = Long.parseLong(args[1]);
+                ClaimDocument other = documents.get(removed);
+                require(other != null && other != doc && !other.snapshot().subdivision()
+                        && !other.snapshot().threeDimensional() && claim.worldKey().equals(other.snapshot().worldKey())
+                        && b.minY() == other.snapshot().bounds().minY() && b.maxY() == other.snapshot().bounds().maxY()
+                        && Objects.equals(claim.ownerId(), other.snapshot().ownerId())
+                        && doc.trust().equals(other.trust()) && children(removed).isEmpty()
+                        && doc.pvpEnabled() == other.pvpEnabled() && doc.explosivesAllowed() == other.explosivesAllowed()
+                        && doc.witherExplosionsAllowed() == other.witherExplosionsAllowed()
+                        && doc.allowAllNeighbors() == other.allowAllNeighbors() && doc.alertsEnabled() == other.alertsEnabled()
+                        && doc.inheritNothing() == other.inheritNothing()
+                        && doc.inheritNothingForNewSubdivisions() == other.inheritNothingForNewSubdivisions()
+                        && doc.extraFields().equals(other.extraFields()), "merge");
+                b = LegacyGeometry.merge(b, other.snapshot().bounds());
+                break;
+            default: throw new IllegalArgumentException("usage");
+        }
+        ClaimSnapshot updated = new ClaimSnapshot(claim.id(), claim.worldKey(), claim.ownerId(), claim.parentId(),
+                b, claim.threeDimensional(), claim.subdivision());
+        replace(doc.withSnapshot(updated, System.currentTimeMillis()), removed);
+    }
+
+    private List<ClaimSnapshot> children(long parent)
+    {
+        List<ClaimSnapshot> result = new ArrayList<>();
+        for (ClaimDocument doc : documents.values())
+        {
+            if (Objects.equals(doc.snapshot().parentId(), parent)) result.add(doc.snapshot());
+        }
+        return result;
+    }
+
+    private void replace(ClaimDocument replacement, Long removed) throws IOException
+    {
+        ClaimSnapshot claim = replacement.snapshot();
+        ClaimBounds bounds = claim.bounds();
+        LegacyGeometry.checkSize(bounds.minX(), bounds.minZ(), bounds.maxX(), bounds.maxZ());
+        require(bounds.minY() >= minY && bounds.maxY() <= maxY, "height");
+        if (claim.subdivision())
+        {
+            ClaimSnapshot parent = index.get(claim.parentId());
+            require(ClaimPlacement.fitsInParent(parent, bounds, claim.threeDimensional()), "outside");
+            require(!parent.threeDimensional() || claim.threeDimensional(), "height");
+            require(!parent.subdivision() || !parent.bounds().equals(bounds), "overlap");
+        }
+        require(ClaimPlacement.subdivisionLeftOutside(claim, children(claim.id())) == null, "children");
+        for (ClaimSnapshot other : index.candidates(claim.worldKey(), bounds))
+        {
+            if (!other.id().equals(removed) && !other.id().equals(claim.id())
+                    && Objects.equals(other.parentId(), claim.parentId()) && claim.overlaps(other))
+            {
+                throw new IllegalArgumentException("overlap");
+            }
+        }
+        boolean creating = !documents.containsKey(claim.id());
+        if (!claim.subdivision() && claim.ownerId() != null)
+        {
+            List<ClaimSnapshot> all = index.snapshots();
+            UUID owner = claim.ownerId();
+            int prior = creating ? 0 : index.get(claim.id()).bounds().area();
+            if (removed != null) prior += index.get(removed).bounds().area();
+            if (bounds.area() > prior) require(accounts.remaining(owner, all) >= bounds.area() - prior, "budget");
+            if (creating && accounts.claimLimit() > 0)
+            {
+                long count = all.stream().filter(c -> !c.subdivision() && owner.equals(c.ownerId())).count();
+                require(count < accounts.claimLimit(), "limit");
+            }
+        }
+        Map<Long, ClaimDocument> updated = new LinkedHashMap<>(documents);
+        if (removed != null) updated.remove(removed);
+        updated.put(claim.id(), replacement);
+        commit(updated, creating ? Math.addExact(nextId, 1L) : nextId);
+    }
+
+    private String resolve(String name, boolean revoke)
+    {
+        UUID result = null;
+        for (Map.Entry<UUID, String> entry : online.entrySet())
+        {
+            if (!entry.getValue().equals(name)) continue;
+            require(result == null, "identity");
+            result = entry.getKey();
+        }
+        if (result == null && revoke)
+        {
+            UUID parsed = UUID.fromString(name);
+            require(parsed.toString().equalsIgnoreCase(name), "identity");
+            return parsed.toString();
+        }
+        require(result != null, "identity");
+        return result.toString();
+    }
+
+    private void changeTrust(ClaimDocument doc, UUID actor, boolean owner, boolean admin, String[] args, boolean revoke)
+            throws IOException
+    {
+        require(args.length == 2 || (!revoke && args.length == 3), "usage");
+        String target = resolve(args[1], revoke);
+        ClaimTrustLevel level = args.length == 2 ? ClaimTrustLevel.BUILD
+                : ClaimTrustLevel.valueOf(args[2].toUpperCase(Locale.ROOT));
+        require(level != ClaimTrustLevel.EDIT && level != ClaimTrustLevel.NEIGHBOR, "usage");
+        ClaimTrustSnapshot trust = doc.trust();
+        require(owner || (allows(doc.snapshot(), actor, ClaimTrustLevel.MANAGE)
+                && level != ClaimTrustLevel.MANAGE && !trust.managerIdentifiers().contains(target)), "owner");
+        if (!revoke)
+        {
+            save(doc.withTrust(trust.grant(target, level)));
+            return;
+        }
+        Map<Long, ClaimDocument> updated = new LinkedHashMap<>(documents);
+        for (ClaimDocument candidate : documents.values())
+        {
+            ClaimSnapshot ancestor = candidate.snapshot();
+            if (!admin && staffSubdivision(ancestor)) continue;
+            while (!ancestor.id().equals(doc.snapshot().id()) && ancestor.subdivision())
+            {
+                ancestor = index.get(ancestor.parentId());
+            }
+            if (ancestor.id().equals(doc.snapshot().id()))
+            {
+                require(owner || !candidate.trust().managerIdentifiers().contains(target), "owner");
+                ClaimTrustSnapshot revoked = candidate.trust().revoke(target);
+                // An explicit grant on the parent would immediately re-enable this player.
+                // Apply a local deny when revoking inherited or public trust in the selected claim.
+                if (candidate == doc && (revoked.hasPublicPermission(ClaimTrustLevel.ACCESS)
+                        || (ancestor.subdivision() && !doc.inheritNothing()
+                        && allows(index.get(ancestor.parentId()), UUID.fromString(target), ClaimTrustLevel.ACCESS))))
+                {
+                    java.util.Set<String> denied = new java.util.LinkedHashSet<>(revoked.deniedIdentifiers());
+                    denied.add(target);
+                    revoked = new ClaimTrustSnapshot(revoked.ownerId(), revoked.permissionsByIdentifier(),
+                            revoked.managerIdentifiers(), revoked.neighborIdentifiers(), denied,
+                            revoked.pvpTrustedIdentifiers(), revoked.pveTrustedIdentifiers());
+                }
+                updated.put(candidate.snapshot().id(), candidate.withTrust(revoked));
+            }
+        }
+        commit(updated, nextId);
+    }
+
+    private void save(ClaimDocument doc) throws IOException
+    {
+        Map<Long, ClaimDocument> updated = new LinkedHashMap<>(documents);
+        updated.put(doc.snapshot().id(), doc);
+        commit(updated, nextId);
+    }
+
+    private void commit(Map<Long, ClaimDocument> updated, long next) throws IOException
+    {
+        ClaimFileStore.save(folder, updated.values(), next);
+        documents = updated;
+        nextId = next;
+        List<ClaimSnapshot> snapshots = new ArrayList<>();
+        for (ClaimDocument doc : documents.values()) snapshots.add(doc.snapshot());
+        index.rebuild(snapshots);
+    }
+}

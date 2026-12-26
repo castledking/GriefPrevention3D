@@ -1,0 +1,250 @@
+package com.griefprevention.legacy;
+
+import com.griefprevention.protection.BlockPoint;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class LegacyClaimsTest
+{
+    @TempDir Path root;
+    private Path folder;
+    private final UUID alice = LegacyClaims.nameId("Alice");
+    private final UUID bob = LegacyClaims.nameId("Bob");
+    private final List<BlockPoint> markers = new ArrayList<>();
+    private final List<String> replies = new ArrayList<>();
+    private LegacyClaims claims;
+
+    @BeforeEach void open() throws IOException
+    {
+        folder = root.resolve("source");
+        LegacyClaims.checkIdentityMode(folder, false);
+        claims = new LegacyClaims(folder, 0, 127);
+        claims.join(alice, "Alice");
+        claims.join(bob, "Bob");
+    }
+
+    private boolean run(UUID actor, int x, int y, int z, String args)
+    {
+        return claims.command(actor, false, "world", x, y, z, args.split(" "), replies::add, markers::add);
+    }
+
+    private void ok(String args)
+    {
+        assertTrue(run(alice, 0, 64, 0, args), replies::toString);
+    }
+
+    @Test void verifiedIdentityIsNeverAssumedFromNames() throws Exception
+    {
+        assertNotEquals(alice, LegacyClaims.nameId("ALICE"));
+        assertNotEquals(alice, UUID.nameUUIDFromBytes("OfflinePlayer:Alice".getBytes("UTF-8")));
+        assertThrows(IllegalArgumentException.class, () -> LegacyClaims.nameId("../Alice"));
+        assertThrows(IOException.class, () -> LegacyClaims.checkIdentityMode(folder, true));
+        ok("claim");
+        assertFalse(run(alice, 0, 64, 0, "trust bob"));
+        claims.join(UUID.randomUUID(), "Bob");
+        assertFalse(run(alice, 0, 64, 0, "trust Bob"));
+        Files.delete(folder.resolve("identity.mode"));
+        assertThrows(IOException.class, () -> LegacyClaims.checkIdentityMode(folder, false));
+    }
+
+    @Test void trustIsLiveAndSurvivesRestart() throws Exception
+    {
+        ok("claim");
+        assertFalse(claims.canBuild(bob, "world", 4, 127, 4));
+        assertTrue(claims.canBuild(bob, "world", 5, 64, 4));
+        assertTrue(claims.canBuild(bob, "world_nether", 4, 64, 4));
+        ok("trust Bob access");
+        assertTrue(claims.canAccess(bob, "world", 0, 64, 0));
+        assertFalse(claims.canUse(bob, "world", 0, 64, 0));
+        ok("trust Bob container");
+        open();
+        assertTrue(claims.canUse(bob, "world", 0, 64, 0));
+        assertFalse(claims.canBuild(bob, "world", 0, 64, 0));
+        ok("trust Bob manage");
+        assertTrue(claims.canBuild(bob, "world", 0, 64, 0));
+        assertFalse(run(bob, 0, 64, 0, "delete"));
+        assertFalse(run(bob, 0, 64, 0, "trust Bob manage"));
+        claims.quit(bob);
+        ok("untrust " + bob);
+        open();
+        assertFalse(claims.canAccess(bob, "world", 0, 64, 0));
+        ok("resize 2");
+        ok("extend west 2");
+        assertTrue(claims.claimed("world", -4, 0, 0));
+        assertFalse(claims.claimed("world", 3, 0, 0));
+        ok("delete");
+        open();
+        assertFalse(claims.claimed("world", 0, 64, 0));
+    }
+
+    @Test void subdivisionsRespectParentAndStackedHeights() throws Exception
+    {
+        ok("claim");
+        ok("trust Bob");
+        ok("sub 3 6");
+        assertTrue(claims.canBuild(bob, "world", 0, 65, 0));
+        ok("sub 1 3");
+        open();
+        assertFalse(claims.canBuild(bob, "world", 0, 66, 0));
+        assertTrue(claims.canBuild(bob, "world", 0, 67, 0));
+        assertFalse(run(alice, 0, 64, 0, "resize 4"));
+        assertFalse(run(alice, 4, 64, 0, "delete"));
+        assertFalse(claims.canFlow("world", 0, 67, 0, 0, 66, 0));
+        ok("show");
+        assertEquals(8, markers.size());
+        assertTrue(markers.contains(new BlockPoint(-1, 66, -1)));
+    }
+
+    @Test void revokingInheritedTrustAndTogglingPvpAreLocalAndDurable() throws Exception
+    {
+        ok("claim");
+        ok("trust Bob");
+        ok("pvp");
+        ok("sub 2");
+        assertFalse(claims.canPvp("world", 0, 64, 0));
+        ok("restrict");
+        assertFalse(claims.canAccess(bob, "world", 0, 64, 0));
+        ok("restrict");
+        assertTrue(claims.canBuild(bob, "world", 0, 64, 0));
+        ok("untrust Bob");
+        ok("pvp");
+        open();
+        assertFalse(claims.canAccess(bob, "world", 0, 64, 0));
+        assertTrue(claims.canBuild(bob, "world", 4, 64, 0));
+        assertTrue(claims.canPvp("world", 0, 64, 0));
+        assertFalse(claims.canPvp("world", 4, 64, 0));
+        ok("trust Bob container");
+        assertTrue(claims.canUse(bob, "world", 0, 64, 0));
+        assertFalse(claims.canBuild(bob, "world", 0, 64, 0));
+    }
+
+    @Test void importedStaffSpaceCannotBeEditedByParentOwner() throws Exception
+    {
+        ok("claim");
+        ok("sub 2");
+        ok("trust Bob");
+        Path tree = folder.resolve("ClaimData/0.yml");
+        List<String> lines = Files.readAllLines(tree);
+        int parent = lines.indexOf("    Parent Claim ID: 0");
+        assertTrue(parent >= 0, lines::toString);
+        lines.add(parent, "    Admin Subdivision: true");
+        Files.write(tree, lines);
+        open();
+        assertFalse(run(alice, 0, 64, 0, "delete"));
+        assertFalse(run(alice, 0, 64, 0, "trust Bob manage"));
+        assertFalse(run(alice, 0, 64, 0, "sub 1"));
+        assertTrue(run(alice, 4, 64, 0, "untrust Bob"));
+        open();
+        assertTrue(claims.canBuild(bob, "world", 0, 64, 0));
+        assertTrue(claims.command(bob, true, "world", 0, 64, 0, new String[]{"delete"}, replies::add, markers::add));
+    }
+
+    @Test void altitudeAndAccounting() throws Exception
+    {
+        ok("3d 3 2");
+        assertFalse(claims.claimed("world", 0, 63, 0));
+        assertTrue(claims.claimed("world", 0, 65, 0));
+        assertFalse(run(alice, 0, 65, 0, "3d 3 2"));
+        assertTrue(run(alice, 0, 66, 0, "3d 3 2"));
+        assertFalse(run(alice, 0, 127, 0, "3d 0 2"));
+        assertFalse(run(alice, 0, 70, 0, "3d 1 2"));
+        for (int i = 0; i < 10; i++) claims.accrue(alice);
+        open();
+        assertTrue(run(alice, 0, 70, 0, "3d 1 2"));
+        assertFalse(run(alice, 0, 70, 0, "extend up 200"));
+        assertFalse(run(alice, 0, 70, 0, "resize 2147483647"));
+    }
+
+    @Test void concaveGeometryAndContainment() throws Exception
+    {
+        ok("shape 0,0 8,0 8,3 3,3 3,8 0,8");
+        ok("subshape 0,0 6,0 6,1 1,1 1,6 0,6");
+        ok("show");
+        assertEquals(6, markers.size());
+        open();
+        assertTrue(claims.claimed("world", 1, 64, 7));
+        assertFalse(claims.claimed("world", 7, 64, 7));
+        assertFalse(run(alice, 2, 64, 2, "sub 2"));
+        assertFalse(run(alice, 0, 64, 0, "shape 0,0 2147483647,0 2,2 0,2"));
+        assertFalse(run(alice, 0, 64, 0, "shape 0,0 0,1 3,2 3,0"));
+    }
+
+    @Test void boundaryChecksAndAdministrativeTrust() throws Exception
+    {
+        assertFalse(run(bob, 0, 64, 0, "admin"));
+        assertTrue(claims.command(alice, true, "world", 0, 64, 0, new String[]{"admin"}, replies::add, markers::add));
+        assertTrue(claims.canBuild(alice, "world", 0, 64, 0));
+        assertFalse(claims.canBuild(null, "world", 0, 64, 0));
+        assertFalse(claims.canExplode("world", 0, 64, 0));
+        assertFalse(claims.canFlow("world", 5, 64, 0, 4, 64, 0));
+        assertTrue(claims.canFlow("world", 4, 64, 0, 5, 64, 0));
+        assertFalse(claims.canCross("world", 4, 64, 0, 5, 64, 0));
+        assertTrue(claims.canCross("world", 3, 64, 0, 4, 64, 0));
+        assertFalse(run(alice, 0, 64, 0, "delete"));
+    }
+
+    @Test void mergeCannotTakeAnAdjacentClaimOrLoseTrust() throws Exception
+    {
+        ok("claim 1");
+        assertTrue(run(bob, 3, 64, 0, "claim 1"));
+        assertFalse(run(alice, 0, 64, 0, "merge 1"));
+        assertTrue(run(bob, 3, 64, 0, "delete"));
+        assertTrue(run(alice, 3, 64, 0, "claim 1"));
+        ok("trust Bob");
+        assertFalse(run(alice, 0, 64, 0, "merge 2"));
+        ok("untrust Bob");
+        ok("merge 2");
+        ok("pvp");
+        open();
+        assertFalse(claims.canPvp("world", 4, 64, 0));
+        ok("delete");
+        assertFalse(claims.claimed("world", 4, 64, 0));
+    }
+
+    @Test void malformedStoreDoesNotStartUnprotected() throws IOException
+    {
+        Files.write(folder.resolve("ClaimData/4.yml"), new byte[]{'!'});
+        assertThrows(IllegalStateException.class, this::open);
+    }
+
+    @Test void migrationRequiresCompleteVerifiedMappingsWithoutChangingSource() throws Exception
+    {
+        ok("claim");
+        ok("trust Bob manage");
+        for (int i = 0; i < 10; i++) claims.accrue(alice);
+        Path player = folder.resolve("PlayerData").resolve(alice.toString());
+        byte[] original = Files.readAllBytes(player);
+        UUID aliceProfile = UUID.randomUUID(), bobProfile = UUID.randomUUID();
+        Path target = root.resolve("export");
+        Path mapping = root.resolve("verified.txt");
+        String[] args = {folder.toString(), target.toString(), mapping.toString()};
+        Files.write(mapping, java.util.Arrays.asList("Alice=" + aliceProfile));
+        assertThrows(IOException.class, () -> IdentityMigration.main(args));
+        assertFalse(Files.exists(target));
+        Files.write(mapping, java.util.Arrays.asList("Alice=" + aliceProfile, "Bob=" + aliceProfile));
+        assertThrows(IOException.class, () -> IdentityMigration.main(args));
+        Files.write(mapping, java.util.Arrays.asList("Alice=" + aliceProfile, "Bob=" + bobProfile));
+        IdentityMigration.main(args);
+        assertThrows(IOException.class, () -> IdentityMigration.main(args));
+        LegacyClaims.checkIdentityMode(target, true);
+        LegacyClaims result = new LegacyClaims(target, 0, 127);
+        assertTrue(result.canBuild(aliceProfile, "world", 0, 64, 0));
+        assertTrue(result.canBuild(bobProfile, "world", 0, 64, 0));
+        assertFalse(result.canBuild(alice, "world", 0, 64, 0));
+        assertFalse(result.canBuild(bob, "world", 0, 64, 0));
+        assertArrayEquals(original, Files.readAllBytes(target.resolve("PlayerData").resolve(aliceProfile.toString())));
+        assertArrayEquals(original, Files.readAllBytes(player));
+        open();
+        assertTrue(claims.canBuild(alice, "world", 0, 64, 0));
+    }
+}

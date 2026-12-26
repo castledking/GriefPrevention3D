@@ -108,3 +108,6 @@ platforms/fabric-1.21.11/logs/latest.log
 # dev server logs & run directories (any platform module)
 platforms/*/logs/
 platforms/*/run/
+
+# Legacy protocol clients
+__pycache__/

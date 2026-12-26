@@ -1,0 +1,161 @@
+package com.griefprevention.poseidon;
+
+import com.griefprevention.legacy.LegacyClaims;
+import com.griefprevention.protection.BlockPoint;
+import org.bukkit.Location;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerLoginEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.logging.Level;
+
+public final class PoseidonPlugin extends JavaPlugin implements Listener
+{
+    private final Map<Player, UUID> players = new IdentityHashMap<>();
+    private final Map<Player, Runnable> previews = new IdentityHashMap<>();
+    private BetaIdentity identity;
+    private LegacyClaims claims;
+    private boolean ready;
+
+    @Override
+    public void onEnable()
+    {
+        // Old Bukkit leaves a plugin enabled when onEnable throws. Refuse logins on an unreadable
+        // store or a missing required hook, instead of silently letting players into unprotected land.
+        getServer().getPluginManager().registerEvent(Event.Type.PLAYER_LOGIN, this, (listener, raw) -> {
+            if (!ready) ((PlayerLoginEvent) raw).disallow(PlayerLoginEvent.Result.KICK_OTHER, "Claim protection unavailable");
+        }, Event.Priority.Highest, this);
+        try
+        {
+            Path folder = getDataFolder().toPath();
+            identity = BetaIdentity.load(folder, getServer().getOnlineMode());
+            claims = new LegacyClaims(folder.resolve("data"), 0, 127);
+            new BetaProtection(this, claims).register();
+
+            getServer().getPluginManager().registerEvent(Event.Type.PLAYER_JOIN, this,
+                    (listener, event) -> join(((PlayerJoinEvent) event).getPlayer()), Event.Priority.Lowest, this);
+            getServer().getPluginManager().registerEvent(Event.Type.PLAYER_QUIT, this,
+                    (listener, event) -> quit(((PlayerQuitEvent) event).getPlayer()), Event.Priority.Monitor, this);
+            for (Player player : getServer().getOnlinePlayers()) join(player);
+            getServer().getScheduler().scheduleSyncRepeatingTask(this, () -> {
+                for (UUID id : players.values()) claims.accrue(id);
+            }, 1200L, 1200L);
+            ready = true;
+            getServer().getLogger().info("[GP3D] Beta protection active (identity " + identity + ")");
+            if (identity == BetaIdentity.NAME)
+                getServer().getLogger().warning("[GP3D] Exact names own claims. Require authentication before allowing play.");
+        }
+        catch (IOException | RuntimeException | LinkageError failure)
+        {
+            getServer().getLogger().log(Level.SEVERE, "[GP3D] Claim protection unavailable, refusing logins", failure);
+            for (Player player : getServer().getOnlinePlayers()) player.kickPlayer("Claim protection unavailable");
+        }
+    }
+
+    @Override
+    public void onDisable()
+    {
+        ready = false;
+        getServer().getScheduler().cancelTasks(this);
+        for (Runnable restore : previews.values()) restore.run();
+        previews.clear();
+        for (UUID id : players.values()) claims.quit(id);
+        players.clear();
+    }
+
+    private void join(Player player)
+    {
+        try
+        {
+            UUID id = identity.resolve(player);
+            claims.join(id, player.getName());
+            players.put(player, id);
+        }
+        catch (IllegalArgumentException invalid)
+        {
+            player.kickPlayer("Invalid claim identity");
+        }
+    }
+
+    private void quit(Player player)
+    {
+        previews.remove(player);
+        UUID id = players.remove(player);
+        if (id != null) claims.quit(id);
+    }
+
+    UUID actor(Player player)
+    {
+        return players.get(player);
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args)
+    {
+        if (!(sender instanceof Player))
+        {
+            sender.sendMessage("Use /gp3d in game.");
+            return true;
+        }
+        Player player = (Player) sender;
+        execute(player, player.getLocation(), args);
+        return true;
+    }
+
+    void execute(Player player, Location at, String[] args)
+    {
+        UUID id = actor(player);
+        if (!ready || id == null || !player.hasPermission("griefprevention.claims")) return;
+        World world = at.getWorld();
+        Set<BlockPoint> points = new LinkedHashSet<>();
+        claims.command(id, player.hasPermission("griefprevention.adminclaims"),
+                world.getName(), at.getBlockX(), at.getBlockY(), at.getBlockZ(), args,
+                message -> send(player, message), points::add);
+        if (!points.isEmpty()) show(player, world, points);
+    }
+
+    private static void send(Player player, String message)
+    {
+        // The Beta client rejects chat packets longer than 119 UTF-16 code units.
+        for (int from = 0; from < message.length(); from += 119)
+            player.sendMessage(message.substring(from, Math.min(message.length(), from + 119)));
+    }
+
+    private void show(Player player, World world, Set<BlockPoint> points)
+    {
+        Runnable previous = previews.remove(player);
+        if (previous != null) previous.run();
+        points.removeIf(point -> point.y() < 0 || point.y() > 127
+                || !world.isChunkLoaded(point.x() >> 4, point.z() >> 4));
+        for (BlockPoint point : points)
+            player.sendBlockChange(new Location(world, point.x(), point.y(), point.z()), 41, (byte) 0); // gold
+        Runnable restore = () -> {
+            if (player.getWorld() != world) return;
+            for (BlockPoint point : points)
+            {
+                if (!world.isChunkLoaded(point.x() >> 4, point.z() >> 4)) continue;
+                Block block = world.getBlockAt(point.x(), point.y(), point.z());
+                player.sendBlockChange(block.getLocation(), block.getTypeId(), block.getData());
+            }
+        };
+        previews.put(player, restore);
+        getServer().getScheduler().scheduleSyncDelayedTask(this, () -> {
+            if (previews.remove(player, restore)) restore.run();
+        }, 200L);
+    }
+}

@@ -1,0 +1,16 @@
+name: GriefPrevention3D-Beta
+main: com.griefprevention.poseidon.PoseidonPlugin
+version: "${version}"
+description: Experimental server-side land protection for Beta 1.7.3
+commands:
+  gp3d:
+    description: Claim, inspect or manage land
+    usage: /gp3d
+    permission: griefprevention.claims
+permissions:
+  griefprevention.claims:
+    default: true
+    description: Use claim commands and inspect land with a stick
+  griefprevention.adminclaims:
+    default: op
+    description: Manage administrative claims
