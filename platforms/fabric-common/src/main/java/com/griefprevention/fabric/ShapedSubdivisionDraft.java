@@ -61,9 +61,18 @@ final class ShapedSubdivisionDraft
     static @Nullable MessageKey parentProblem(@Nullable ClaimSnapshot parent, boolean threeDimensional)
     {
         if (parent == null || parent.id() == null) return MessageKey.SHAPED_SUBDIVISION_NO_PARENT;
-        if (parent.subdivision() || parent.parentId() != null) return MessageKey.CREATE_SUBDIVISION_OVERLAP;
         if (!threeDimensional && parent.threeDimensional()) return MessageKey.SHAPED_SUBDIVISION_ON_3D_CLAIM;
         return null;
+    }
+
+    /** A normal boundary click edits a shaped child. Sneaking lets a new child share that edge. */
+    static boolean startsReshape(@Nullable ClaimSnapshot claim, boolean volume, int x, int z, boolean sneaking)
+    {
+        if (sneaking || claim == null || claim.parentId() == null || !claim.bounds().isShaped()
+                || claim.threeDimensional() != volume) return false;
+        OrthogonalPoint2i point = new OrthogonalPoint2i(x, z);
+        return claim.bounds().polygon().corners().contains(point)
+                || !claim.bounds().polygon().edgeIndexesContainingInteriorPoint(point).isEmpty();
     }
 
     boolean closed()

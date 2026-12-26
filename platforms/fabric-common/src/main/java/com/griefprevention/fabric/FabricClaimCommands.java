@@ -16,10 +16,10 @@ import org.jetbrains.annotations.Nullable;
 import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -354,6 +354,12 @@ final class FabricClaimCommands
             sender.sendError(MessageKey.NOT_YOUR_CLAIM);
             return true;
         }
+        if (!sender.hasPermission(FabricPermissionDefaults.ADMIN_CLAIMS)
+                && this.claims.containsAdminSubdivision(claim.id()))
+        {
+            sender.sendError(MessageKey.ABANDON_BLOCKED_ADMIN_SUBDIVISION);
+            return true;
+        }
         if (!includingSubdivisions && this.claims.hasSubdivisions(claim))
         {
             sender.send(TextMode.INSTRUCTION, MessageKey.DELETE_TOP_LEVEL_CLAIM);
@@ -394,6 +400,18 @@ final class FabricClaimCommands
             return true;
         }
 
+        // Check the whole batch before deleting anything, including deeply nested staff space.
+        if (!sender.hasPermission(FabricPermissionDefaults.ADMIN_CLAIMS))
+        {
+            for (ClaimSnapshot claim : owned)
+            {
+                if (claim.id() != null && this.claims.containsAdminSubdivision(claim.id()))
+                {
+                    sender.sendError(MessageKey.ABANDON_BLOCKED_ADMIN_SUBDIVISION);
+                    return true;
+                }
+            }
+        }
         boolean warned = false;
         try
         {
@@ -781,6 +799,11 @@ final class FabricClaimCommands
             return true;
         }
 
+        if (this.claims.isNested(claim))
+        {
+            sender.sendError(MessageKey.HAS_SUBCLAIM_RESTRICTION);
+            return true;
+        }
         try
         {
             if (claim.parentId() == null)
@@ -1104,15 +1127,7 @@ final class FabricClaimCommands
                     && !Boolean.TRUE.equals(this.claims.flag(current.id(), ClaimFlag.ALERTS));
         }
 
-        List<Long> claimIds = new ArrayList<>();
-        for (ClaimSnapshot owned : this.claims.topLevelClaimsOwnedBy(player.getUUID()))
-        {
-            claimIds.add(owned.id());
-            for (ClaimSnapshot subdivision : this.claims.subdivisionsOf(owned.id()))
-            {
-                claimIds.add(subdivision.id());
-            }
-        }
+        Set<Long> claimIds = this.claims.descendantIds(this.claims.topLevelClaimsOwnedBy(player.getUUID()));
         try
         {
             this.claims.setFlag(claimIds, ClaimFlag.ALERTS, enable);

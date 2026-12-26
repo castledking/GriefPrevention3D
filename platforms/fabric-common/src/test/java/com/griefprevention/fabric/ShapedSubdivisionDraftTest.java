@@ -85,8 +85,13 @@ class ShapedSubdivisionDraftTest
         assertNull(draft.bounds(new ClaimSnapshot(1L, "nether", OWNER, null, BOX, false, false), 80, -64, 319));
         assertEquals(MessageKey.SHAPED_SUBDIVISION_ON_3D_CLAIM, ShapedSubdivisionDraft.parentProblem(volume, false));
         assertEquals(MessageKey.SHAPED_SUBDIVISION_NO_PARENT, ShapedSubdivisionDraft.parentProblem(null, true));
-        assertEquals(MessageKey.CREATE_SUBDIVISION_OVERLAP, ShapedSubdivisionDraft.parentProblem(
-                new ClaimSnapshot(2L, "world", null, 1L, BOX, true, true), true));
+        ClaimSnapshot shaped = new ClaimSnapshot(2L, "world", null, 1L,
+                drawL(volume, 50, true).bounds(volume, 60, -64, 319), true, true);
+        assertTrue(ShapedSubdivisionDraft.startsReshape(shaped, true, 24, 24, false));
+        assertTrue(ShapedSubdivisionDraft.startsReshape(shaped, true, 22, 20, false));
+        assertFalse(ShapedSubdivisionDraft.startsReshape(shaped, true, 24, 24, true));
+        assertFalse(ShapedSubdivisionDraft.startsReshape(shaped, true, 22, 22, false));
+        assertFalse(ShapedSubdivisionDraft.startsReshape(shaped, false, 22, 20, false));
     }
 
     @Test

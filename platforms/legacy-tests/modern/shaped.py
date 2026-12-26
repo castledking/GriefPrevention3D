@@ -17,7 +17,16 @@ def click(player, x, y, z, expected=None):
         player.wait("chat", expected)
 
 
-def shaped_subdivisions(wire, port, phase, console):
+def raise_ceiling(owner, console):
+    console("tp LegacyQA 99.5 -60 100.5 0 -90")
+    owner.wait("position", (99.5, -60, 100.5))
+    owner.command("sr", b"scroll resize")
+    owner.send(54, struct.pack(">h", 8))  # One wheel step up from slot zero.
+    time.sleep(.4)
+    click(owner, 99, -61, 100, b"claim resized")
+
+
+def shaped_subdivisions(wire, port, phase, console, nested_directory=None):
     console("tick sprint 30", "Sprint completed")
     with connect(wire, port) as owner, connect(wire, port, "LegacyGuest") as guest:
         owner.enter_test_area(console, 100.5)
@@ -35,6 +44,10 @@ def shaped_subdivisions(wire, port, phase, console):
                 guest.command("claimslist", b"1000 total")
             console(f"setblock {pos} air", "Changed the block")
             print(f"Verified chest {pos} {'open' if allowed else 'denied'}", flush=True)
+
+        if nested_directory is not None:
+            nested_subdivisions(owner, chest, phase, console, nested_directory)
+            return
 
         if phase == "create":
             console("give LegacyQA golden_shovel", "Gave ")
@@ -74,12 +87,7 @@ def shaped_subdivisions(wire, port, phase, console):
             chest(99, -58, 99, True)
             chest(99, -57, 99, False)
 
-            console("tp LegacyQA 99.5 -60 100.5 0 -90")
-            owner.wait("position", (99.5, -60, 100.5))
-            owner.command("sr", b"scroll resize")
-            owner.send(54, struct.pack(">h", 8))  # One wheel step up from slot zero.
-            time.sleep(.4)
-            click(owner, 99, -61, 100, b"claim resized")
+            raise_ceiling(owner, console)
             print("Verified upward scroll without flattening", flush=True)
 
         chest(99, -60, 99, True)
@@ -109,3 +117,84 @@ def verify_saved_shape(directory, phase):
             or ";98;-61;98" not in text or ";102;-57;102" not in text):
         raise AssertionError(f"Unexpected saved subdivision after {phase}: {text}")
     print(f"Verified saved polygon and both heights after {phase}", flush=True)
+
+
+def nested_subdivisions(owner, chest, phase, console, directory):
+    def set_nesting(enabled):
+        config = directory / "plugins/GriefPreventionData/config.yml"
+        value = str(enabled).lower()
+        config.write_text(re.sub(r"AllowNestedSubClaims: (true|false)", f"AllowNestedSubClaims: {value}",
+                                 config.read_text()))
+        console("gpreload", "messages, settings and command aliases reloaded")
+
+    if phase == "create":
+        console("give LegacyQA golden_shovel", "Gave ")
+        owner.command("claim create 5", b"claim created!")
+        owner.command("3dsc", b"3d subdivision mode")
+        click(owner, 98, -61, 98, b"subdivision corner set")
+        console("setblock 102 -57 102 stone", "Changed the block")
+        click(owner, 102, -57, 102, b"subdivision created")
+        owner.command("containertrust LegacyGuest", b"permission to access containers")
+        chest(99, -60, 99, True)
+        owner.command("3dssc", b"3d shaped subdivision mode")
+        click(owner, 98, -61, 98, b"nested subdivisions are disabled")
+        set_nesting(True)
+        owner.command("3dssc", b"3d shaped subdivision mode")
+        click(owner, 98, -61, 98, b"first shaped corner set")
+        for x, z in OUTLINE[1:]:
+            click(owner, x, -61, z, b"corner added")
+        click(owner, 98, -61, 98, b"outline closed at y=-61")
+        console("setblock 102 -59 102 stone", "Changed the block")
+        click(owner, 102, -59, 102, b"shaped subdivision created")
+        # Start a sibling in the notch, then try to cross the nested outline.
+        owner.command("3dsc", b"3d subdivision mode")
+        console("setblock 102 -58 101 stone", "Changed the block")
+        console("setblock 99 -60 99 stone", "Changed the block")
+        click(owner, 102, -58, 101, b"subdivision corner set")
+        click(owner, 99, -60, 99, b"overlaps another subdivision")
+        owner.command("basicclaims", b"basic claim")
+        chest(99, -58, 99, True)
+        raise_ceiling(owner, console)
+        chest(99, -58, 99, False)
+        print("Verified sibling conflict and nested ceiling resize", flush=True)
+        owner.command("claimslist", b"879 blocks")
+        owner.command("restrictsubclaim", b"does not inherit")
+        chest(99, -60, 99, False)
+        owner.command("containertrust LegacyGuest", b"permission to access containers")
+        chest(99, -60, 99, True)
+        owner.command("untrust LegacyGuest", b"revoked")
+        set_nesting(False)
+        print("Verified config reload, restricted trust and independent grants", flush=True)
+
+    chest(99, -60, 99, False)
+    chest(99, -61, 99, False)  # Shared floor belongs to the deepest claim.
+    chest(99, -58, 99, False)
+    chest(99, -57, 99, True)   # Parent ceiling.
+    chest(102, -60, 101, True)  # Parent notch.
+    chest(99, -56, 99, False)  # Root.
+    chest(99, -62, 99, False)
+    if phase == "restart":
+        console("tp LegacyQA 101.5 -60 101.5")
+        owner.wait("position", (101.5, -60, 101.5))
+        owner.command("abandonclaim", b"to delete a subdivision")
+        console("tp LegacyQA 99.5 -60 100.5")
+        owner.wait("position", (99.5, -60, 100.5))
+        owner.command("abandonclaim", b"claim abandoned")
+        chest(99, -60, 99, True)
+        owner.command("abandonclaim", b"claim abandoned")
+        chest(99, -60, 99, False)
+        owner.command("claimslist", b"879 blocks")
+        print("Verified immediate parent protection after each deletion", flush=True)
+
+
+def verify_saved_nested(directory, phase):
+    claim_file, = (directory / "plugins/GriefPreventionData/ClaimData").glob("*.yml")
+    text = claim_file.read_text()
+    if phase == "create":
+        corners = [(int(x), int(z)) for x, z in re.findall(r"(?m)^ +- (\d+),(\d+)$", text)]
+        if (corners != OUTLINE or text.count("Is3D: true") != 2 or text.count("Children:") < 2
+                or "inheritNothing: true" not in text or ";102;-58;102" not in text or ";102;-57;102" not in text):
+            raise AssertionError(f"Unexpected nested claim: {text}")
+    elif "Shape Corners:" in text or "Is3D: true" in text or text.count("Parent Claim ID:") != 1:
+        raise AssertionError(f"Unexpected claim after nested deletion: {text}")
+    print(f"Verified persisted claim tree after {phase}", flush=True)

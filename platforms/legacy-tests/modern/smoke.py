@@ -18,7 +18,7 @@ import urllib.request
 from zipfile import ZipFile
 
 from client26 import VERSIONS, connect, glow, protection
-from shaped import shaped_subdivisions, verify_saved_shape
+from shaped import shaped_subdivisions, verify_saved_shape, verify_saved_nested
 
 INSTALLER = "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-installer/0.15.1/quilt-installer-0.15.1.jar"
 SHA256 = "0a229138caa1b87fd8f5622038410696f98bb85871a279640e7002404c4d0dc2"
@@ -235,7 +235,7 @@ def run(args, directory, port, phase, launch):
             console("gpstatus")
         # Newer servers can still be preparing the first tick when they print "Done".
         if args.jar and (args.boot_only or args.minecraft in VERSIONS):
-            count = 0 if phase == "create" else 2 if args.shaped_subdivisions else 1
+            count = 0 if phase == "create" else 3 if args.nested_subdivisions else 2 if args.shaped_subdivisions else 1
             while True:
                 line = output.get(timeout=max(0, deadline - time.monotonic()))
                 if line is None or errors:
@@ -272,8 +272,8 @@ def run(args, directory, port, phase, launch):
             if args.churn_pairs:
                 wait_for("resident disconnect", "LegacyQA left the game", "LegacyGuest left the game")
                 console("list", "There are 0 of a max of")
-        elif args.shaped_subdivisions:
-            shaped_subdivisions(VERSIONS[args.minecraft], port, phase, console)
+        elif args.shaped_subdivisions or args.nested_subdivisions:
+            shaped_subdivisions(VERSIONS[args.minecraft], port, phase, console, directory if args.nested_subdivisions else None)
         elif args.glow:
             glow(VERSIONS[args.minecraft], port, phase, console)
         elif args.claim_kit and args.minecraft in VERSIONS:
@@ -304,6 +304,8 @@ def run(args, directory, port, phase, launch):
         thread.join(5)
     if process.returncode or errors:
         raise RuntimeError(f"Server failed ({process.returncode}): {errors}")
+    if args.nested_subdivisions:
+        verify_saved_nested(directory, phase)
     if args.shaped_subdivisions:
         verify_saved_shape(directory, phase)
     if args.churn_pairs:
@@ -385,6 +387,8 @@ def main():
                       help="Test kit delivery, inventory limits, reload and cooldown persistence")
     mode.add_argument("--shaped-subdivisions", action="store_true",
                       help="Check shaped 3D boundaries, wheel resize, trust, persistence and 2D creation")
+    mode.add_argument("--nested-subdivisions", action="store_true",
+                      help="Check nesting, config reload, independent trust and deleting a shaped 3D child")
     mode.add_argument("--glow", action="store_true",
                       help="Test immediate personal and global glow refresh on active 26.3+ claim boundaries")
     mode.add_argument("--protection", action="store_true",
@@ -424,8 +428,8 @@ def main():
         parser.error("--quilt-standalone requires Quilt on 26.4 or 26.4.1")
     if args.protection and args.minecraft not in VERSIONS:
         parser.error("--protection requires a supported client26.py version")
-    if args.shaped_subdivisions and args.minecraft not in ("26.3", "26.4", "26.4.1"):
-        parser.error("--shaped-subdivisions requires 26.3, 26.4 or 26.4.1")
+    if (args.shaped_subdivisions or args.nested_subdivisions) and args.minecraft not in ("26.3", "26.4", "26.4.1"):
+        parser.error("Subdivision tests require 26.3, 26.4 or 26.4.1")
     if args.glow and args.minecraft not in ("26.3", "26.4", "26.4.1"):
         parser.error("--glow requires 26.3, 26.4 or 26.4.1")
     cache = args.gradle_home / "caches/griefprevention3d"
@@ -450,7 +454,7 @@ def main():
     build.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=build) as temp:
         server = Path(temp) / "server"
-        if args.platform == "quilt" and args.shaped_subdivisions and (base / "quilt-server-launch.jar").is_file():
+        if args.platform == "quilt" and (args.shaped_subdivisions or args.nested_subdivisions) and (base / "quilt-server-launch.jar").is_file():
             # An installed Quilt server can run this regression without the network installer.
             server.mkdir()
             shutil.copytree(base / "libraries", server / "libraries")
@@ -498,7 +502,9 @@ def main():
             if args.protection:
                 hoppers = "    HoppersRequireBuildTrust: " + ("false" if args.allow_cross_claim_hoppers else "true") + "\n"
             shaped = ("    AllowShapedClaims: false\n    AllowShapedSubClaims: true\n    Allow3DSubdivisions: true\n"
-                      if args.shaped_subdivisions else "")
+                      if args.shaped_subdivisions or args.nested_subdivisions else "")
+            if args.nested_subdivisions:
+                shaped += "    AllowNestedSubClaims: false\n"
             config.write_text(f"GriefPrevention:\n{surface}  Claims:\n    InitialBlocks: 1000\n{hoppers}{shaped}")
             metrics = server / "config/faststats/config.properties"
             metrics.parent.mkdir(parents=True)
@@ -511,7 +517,7 @@ def main():
             "generate-structures=false\nspawn-protection=0\nonline-mode=false\nallow-flight=true\n"
             # The extended flat-world run otherwise lets slimes kill the
             # stationary residents. Keep survival mode and the fixture entities.
-            + ("difficulty=peaceful\n" if args.churn_pairs or args.shaped_subdivisions else "")
+            + ("difficulty=peaceful\n" if args.churn_pairs or args.shaped_subdivisions or args.nested_subdivisions else "")
             + ("use-native-transport=false\n" if args.nio else "")
             + ("network-compression-threshold=-1\n" if args.no_compression else "")
             + ('white-list=false\n'
@@ -527,6 +533,7 @@ def main():
         if not args.boot_only:
             run(args, server, port, "restart", launch)
         check = ("boot" if args.boot_only else "protection and restart" if args.protection
+                 else "nested subdivisions and restart" if args.nested_subdivisions
                  else "shaped subdivisions and restart" if args.shaped_subdivisions
                  else "glow and restart" if args.glow
                  else "menu and restart" if args.menu else "claim kit and restart" if args.claim_kit

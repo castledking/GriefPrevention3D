@@ -334,6 +334,24 @@ final class FabricClaimToolHooks
             return;
         }
 
+        if (claimMode.subdivides())
+        {
+            boolean volume = claimMode == FabricClaimModes.Mode.SUBDIVIDE_3D;
+            if (volume && !this.settings.tools().allow3DSubdivisions())
+            {
+                clearSelection(player);
+                this.feedback.sendError(player, MessageKey.SUBDIVISIONS_3D_DISABLED);
+                return;
+            }
+            if (!this.claims.hasPermission(player, volume ? FabricPermissionDefaults.SUBDIVIDE_CLAIMS_3D
+                    : FabricPermissionDefaults.SUBDIVIDE_CLAIMS))
+            {
+                clearSelection(player);
+                this.feedback.sendError(player, MessageKey.NO_PERMISSION_FOR_COMMAND);
+                return;
+            }
+        }
+
         ClaimToolSession session = this.sessions.get(player.getUUID());
         if (session != null && !session.worldKey.equals(this.claims.worldKey(level)))
         {
@@ -361,6 +379,11 @@ final class FabricClaimToolHooks
         ClaimSnapshot claim = this.claims.findClaimAt(level, clicked);
         if (claim == null)
         {
+            if (claimMode.subdivides())
+            {
+                this.feedback.sendError(player, MessageKey.BLOCK_NOT_CLAIMED);
+                return;
+            }
             startCreate(player, level, clicked);
             return;
         }
@@ -530,8 +553,8 @@ final class FabricClaimToolHooks
         ClaimSnapshot claim = draft == null ? this.claims.findClaimAt(level, clicked) : this.claims.claimById(draft.parentId);
         // A new outline belongs to the original parent, even if its next column intersects a sibling
         // at another height. Only the first click may instead select an existing outline for editing.
-        if (mode.shapedSubdivision() && (draft != null || claim == null || claim.parentId() == null
-                || !claim.bounds().isShaped() || claim.threeDimensional() != threeDimensional))
+        if (mode.shapedSubdivision() && (draft != null || !ShapedSubdivisionDraft.startsReshape(
+                claim, threeDimensional, clicked.getX(), clicked.getZ(), player.isShiftKeyDown())))
         {
             modifyShapedSubdivision(player, level, clicked, claim, draft, threeDimensional);
             return;
@@ -602,6 +625,7 @@ final class FabricClaimToolHooks
             this.feedback.sendError(player, problem);
             return;
         }
+        if (rejectNesting(player, this.claims.nestingProblem(parent))) return;
         // Managers may subdivide. A lost grant, transfer or restriction must take effect mid-draft.
         if (!canModify(player, parent) && !this.claims.allows(parent, player, ClaimTrustLevel.MANAGE))
         {
@@ -940,6 +964,22 @@ final class FabricClaimToolHooks
                         Collections.emptyList(), Collections.emptyList()));
     }
 
+    private boolean rejectNesting(@NotNull ServerPlayer player, @Nullable FabricClaimRepository.PlacementProblem problem)
+    {
+        if (problem == FabricClaimRepository.PlacementProblem.NESTING_DISABLED)
+        {
+            this.feedback.sendError(player, MessageKey.NESTED_SUBDIVISIONS_DISABLED);
+        }
+        else if (problem == FabricClaimRepository.PlacementProblem.DEPTH_LIMIT)
+        {
+            this.feedback.sendError(player, MessageKey.SUBDIVISION_DEPTH_LIMIT,
+                    String.valueOf(FabricClaimRepository.MAX_SUBDIVISION_DEPTH));
+        }
+        else return false;
+        clearSelection(player);
+        return true;
+    }
+
     private void startSubdivision(
             @NotNull ServerPlayer player,
             @NotNull ServerLevel level,
@@ -947,16 +987,11 @@ final class FabricClaimToolHooks
             @NotNull BlockPos clicked)
     {
         boolean threeDimensional = this.modes.mode(player.getUUID()) == FabricClaimModes.Mode.SUBDIVIDE_3D;
-        if (threeDimensional && !this.settings.tools().allow3DSubdivisions())
+        if (rejectNesting(player, this.claims.nestingProblem(claim))) return;
+        if (claim.id() == null || !threeDimensional && claim.threeDimensional())
         {
-            this.feedback.sendError(player, MessageKey.SUBDIVISIONS_3D_DISABLED);
-            return;
-        }
-        // Paper nests subdivisions only with AllowNestedSubClaims, which Fabric does not offer yet.
-        if (claim.parentId() != null || claim.id() == null)
-        {
-            this.feedback.sendError(player, MessageKey.RESIZE_FAIL_OVERLAP_SUBDIVISION);
-            this.visualization.visualizeConflictBounds(player, level, claim.bounds(), clicked);
+            this.feedback.sendError(player, MessageKey.RESIZE_FAIL_SUBDIVISION_EXCEEDS_PARENT);
+            this.visualization.visualizeConflictBounds(player, level, claim.bounds(), clicked, claim.threeDimensional());
             return;
         }
 
@@ -976,7 +1011,7 @@ final class FabricClaimToolHooks
             @NotNull BlockPos clicked)
     {
         ClaimSnapshot parent = this.claims.claimById(session.claimId);
-        if (parent == null)
+        if (parent == null || !parent.worldKey().equals(session.worldKey))
         {
             this.sessions.remove(player.getUUID());
             this.visualization.clear(player);
@@ -1008,6 +1043,7 @@ final class FabricClaimToolHooks
             ClaimSnapshot created = result.createdClaim();
             if (created == null)
             {
+                if (rejectNesting(player, result.problem())) return;
                 ClaimSnapshot conflicting = result.conflictingClaim();
                 if (result.problem() == FabricClaimRepository.PlacementProblem.OVERLAPS_SIBLING && conflicting != null)
                 {
@@ -1018,8 +1054,8 @@ final class FabricClaimToolHooks
                 }
                 else
                 {
-                    this.feedback.sendError(player, MessageKey.CREATE_CLAIM_FAIL_OVERLAP_REGION);
-                    this.visualization.visualizeConflictBounds(player, level, bounds, clicked);
+                    this.feedback.sendError(player, MessageKey.RESIZE_FAIL_SUBDIVISION_EXCEEDS_PARENT);
+                    this.visualization.visualizeConflictBounds(player, level, bounds, clicked, threeDimensional);
                 }
                 return;
             }

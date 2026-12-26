@@ -168,7 +168,10 @@ class FabricClaimRepositoryTrustTest
     @Test
     void revocationOnlyDeniesInheritanceWhereTheParentStillGrantsTrust() throws Exception
     {
-        FabricClaimRepository repository = repository(subdividedDataStore());
+        Path folder = subdividedDataStore();
+        FabricClaimRepository repository = repository(folder);
+        Files.writeString(folder.resolve("config.yml"), "GriefPrevention:\n  Claims:\n    AllowNestedSubClaims: true\n");
+        repository.applyRuntimeSettings(new FabricSettings(folder, LogManager.getLogger("test")));
         ClaimSnapshot parent = repository.getClaim(1L).orElseThrow();
         ClaimSnapshot restricted = repository.getClaim(3L).orElseThrow();
         repository.grantTrust(List.of(parent), PLAYER.toString(), ClaimTrustLevel.BUILD);

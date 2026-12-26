@@ -1,9 +1,8 @@
 # Fabric Platform Roadmap
 
-Shipping: **one universal jar** for Bukkit/Paper, Fabric **1.14 – 26.4.x**, and NeoForge **1.20.2 – 1.21.11**
-and **26.1.2 – 26.4.x** (every one of the 72 releases is boot-smoked and linkage-checked by the build). It is
-about 5.6 MB, the largest size SpigotMC is known to accept; `checkUniversalJar` fails the build past it. See
-`README.md` for the layout and the checks.
+The 20.x build uses separate Bukkit, Fabric and NeoForge JARs with a 5 MB limit each.
+The combined archive remains the test reference for 50 Fabric and 22 NeoForge versions.
+See the [build checks](README.md#building-and-verifying) and [release holds](../LEGACY-PLATFORMS.md#packaging-and-release-policy).
 
 ---
 
@@ -76,6 +75,9 @@ and Forge, including the 1.20.1 that NeoForge shared with it.
       Two protocol clients verified creation, marker positions, trust, ceiling changes, chest access inside
       and outside a concave outline, and restart on Fabric and Quilt 26.4.1 and NeoForge 26.3.0.118.
       Other releases still need individual gameplay checks.
+- [x] Nested subdivisions via `Claims.AllowNestedSubClaims`, including 3D shapes, child-specific trust,
+      sibling conflicts, staff-managed descendants and branch deletion. Storage tests round-trip 16
+      levels. The two-client `--nested-subdivisions` test covers two levels on the same three servers.
 
 ---
 
@@ -104,7 +106,7 @@ and Forge, including the 1.20.1 that NeoForge shared with it.
       the player's location, or the claim selected with the shovel nib. It handles 2D and 3D claims
       and subdivisions, including shaped outlines and the boundary segment the player faces.
 - [x] `FabricPermissionDefaults` is checked against plugin.yml by `FabricPermissionTreeParityTest`.
-- [x] `/restrictsubclaim` toggles inheritance for subdivisions
+- [x] `/restrictsubclaim` toggles inheritance for first-level subdivisions.
 - [x] Subdivision trust inheritance in protection checks (trust commands already copy grants to
        inheriting subdivisions, as Paper does).
 - [x] `/scrollresize` (`/claim scrollresize`, `sr`, `src`): the mouse wheel pushes or pulls the side of
@@ -140,7 +142,6 @@ and Forge, including the 1.20.1 that NeoForge shared with it.
 ### Still missing
 
 - [x] Buying and selling claim blocks (`/buyclaimblocks`, `/sellclaimblocks`, `/claim buyblocks|sellblocks`): `GriefPrevention.Economy.*` config, messages and `griefprevention.buysellclaimblocks` parity; Fabric has no Vault/economy provider so commands validate config/amounts and report `EconomyDisabled` or `EconomyNoVault` instead of performing transactions. `/siege` remains missing.
-- [ ] Nested subdivision creation on the shared mod adapter.
 - [x] Chat-keyword educator for players who type "trapped" or "stuck" in chat without a slash (the `/trapped` command itself is complete).
 - [x] `Claims.Expiration.UnusedClaimDays` (small creative-world claims scored by the blocks placed in them, with auto-restore on expiration).
 - [x] `AutomaticNatureRestoration` for auto-cleaning claims after deletion/abandonment (`Claims.Expiration.AutomaticNatureRestoration.SurvivalWorlds`, immediate on delete/expire and delayed on abandon as on Paper).

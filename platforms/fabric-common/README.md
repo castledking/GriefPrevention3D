@@ -1,7 +1,9 @@
 # GriefPrevention3D on Fabric and NeoForge
 
-One universal jar serves Bukkit/Paper and every supported Fabric and NeoForge release. It carries one
-adapter per Minecraft range and starts the one that matches the running game:
+For 20.x, use the separate Bukkit, Fabric and NeoForge builds. The combined Universal archive
+is the reference used to verify their contents. Each mod build selects the adapter for its
+Minecraft version. The table describes the adapters in the build. [Release holds](../LEGACY-PLATFORMS.md#packaging-and-release-policy)
+still apply, including NeoForge 26.4 and 26.4.1.
 
 | Loader | Minecraft | Adapter | Java | Made from |
 |--------|-----------|---------|------|-----------|
@@ -97,19 +99,21 @@ linkage check.
 ## Building and verifying
 
 ```bash
-./gradlew universalJar            # build/libs/GriefPrevention3D-Universal-<version>.jar, for plugins/ and mods/ alike
-./gradlew checkUniversal          # everything below
+./gradlew checkSplitJars          # verify the three server JARs with Python 3
+./gradlew checkUniversal          # also run class loading, startup and linkage tests
 ```
 
-`build/libs/GriefPrevention3D.jar` is only the Bukkit input the universal jar is assembled
-from; Fabric reports it as a "non-fabric mod" and ignores it. A release renames the universal jar
-to `GriefPrevention3D.jar` when it publishes it.
+The verified JARs are in `build/experimental/split/`. Use the Bukkit file in `plugins/`
+or the matching mod file in `mods/`. The build keeps the Universal archive in `build/libs/`
+for compatibility testing.
 
-- `checkUniversalJar` — metadata, adapter index, mixin configs, bytecode levels, byte-identical Bukkit
-  and adapter inputs, that each adapter only names Minecraft classes in its own namespace, and that the
-  jar is no larger than the largest one SpigotMC is known to have accepted (`universalJarSizeLimit`,
-  about 5.6 MB). The jar is close to it, so expect to raise the limit after trying a larger upload, or to
-  split the jar.
+- `checkUniversalContents` checks metadata, adapter indexes, Mixin configurations, bytecode levels,
+  identical Bukkit and adapter inputs, and references to each adapter's Minecraft namespace.
+- `checkSplitJars` runs that check, compares every split entry with Universal, verifies coverage of
+  all reference entries, and enforces a 5,000,000-byte limit per distribution. It also writes a
+  local report identifying the held NeoForge versions.
+- `checkUniversalJar` remains an explicit check for a single-file upload. It rejects the combined
+  20.0.0 archive at the historical 5,639,043-byte limit.
 - `checkUniversalLegacyClassLoading` — loads the Bukkit entry classes on a real Java 8 runtime.
 - `checkFabricBoot`, `checkNeoForgeBoot` — boot the exact jar on every release in `fabricTargets` and
   `neoforgeTargets` (`platforms/fabric-universal.gradle.kts`): 50 Fabric releases from 1.14 to 26.4.1 and 22
@@ -311,19 +315,36 @@ Set `GriefPrevention.Claims.AllowShapedSubClaims` to `true`. This works independ
 `griefprevention.shapedsubdivideclaims`. The 3D mode also checks `griefprevention.3dsubdivideclaims`
 and `griefprevention.3dshapedsubdivideclaims`. All three permissions default to true.
 
-Use `/3dssc` and right-click with the shovel inside a top-level claim you own or manage. The first
+Use `/3dssc` and right-click with the shovel inside a claim you own or manage. The first
 click sets one face. Trace the horizontal outline, then click the first column again. After the height
 prompt, click any block in the same world to choose the other face. Only its Y coordinate matters.
 Both faces count, so clicking at the original height makes a single layer. Use `/ssc` to finish at
 closure with the usual 2D height. Put the shovel away or use `/basicclaims` to cancel.
 
 The outline must fit the parent, including concave edges and any 3D height limits. Siblings may share
-columns at separate heights. Nested creation remains unavailable on these adapters. Subdivisions cost
-no extra claim blocks. With `/scrollresize`, aim at a segment to move it or look steeply up or down
-at a 3D face to adjust the height. Right-click to save. Preview markers follow the polygon on both
-faces, including inward turns.
+columns at separate heights. Subdivisions cost no extra claim blocks. With `/scrollresize`, aim at a
+segment to move it or look steeply up or down at a 3D face to adjust the height. Right-click to save.
+Preview markers follow the polygon on both faces, including inward turns.
 
-Boundary visualization:
+### Nested subdivisions
+
+Set `GriefPrevention.Claims.AllowNestedSubClaims` to `true` to allow new subdivisions inside
+subdivisions. The default is `false`. Changing it back stops new nesting and keeps existing claims
+protected. The top-level claim is depth zero. The shovel can create up to 16 levels underneath it.
+
+Use `/sc`, `/3dsc`, `/ssc` or `/3dssc` inside the intended parent. Sneak on the first click to start a
+child at a corner or a shaped boundary that would otherwise select the parent for editing. A 3D
+parent requires 3D children. At creation reserve one block above and below a rectangular child in
+a 3D parent. A shaped child may touch either face. Both may touch the parent's sides.
+
+The deepest subdivision at the clicked height controls access. First-level subdivisions normally
+inherit trust. Deeper subdivisions require their own grants, even when the parent trusts the player.
+The owner retains control except in staff-managed space. `/restrictsubclaim` cannot enable inheritance
+for deeper subdivisions. To remove just one leaf, stand inside it and use `/abandonclaim`. To delete a
+branch with its children use `/abandontoplevelclaim`. Only staff can abandon a branch containing an
+administrative subdivision.
+
+### Boundary visualization
 
 - Boundaries are drawn with client-only fake blocks in Paper's colors, sent to the viewing player only,
   cleared after 60 seconds or by the next visualization, and re-sent a tick after the tool click.

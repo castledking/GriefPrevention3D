@@ -227,7 +227,8 @@ public final class FabricScrollResize
         // and over where they stand, so claims too small to stand in are easy to target.
         ClaimSnapshot lookingAt = claimAtTarget(player, level);
         ClaimSnapshot claim;
-        if (lookingAt != null && depth(lookingAt) > depth(selected) && depth(lookingAt) > depth(standingIn))
+        int lookingDepth = this.claims.depth(lookingAt);
+        if (lookingAt != null && lookingDepth > this.claims.depth(selected) && lookingDepth > this.claims.depth(standingIn))
         {
             claim = lookingAt;
         }
@@ -595,22 +596,10 @@ public final class FabricScrollResize
         }
     }
 
-    private int depth(@Nullable ClaimSnapshot claim)
-    {
-        int depth = -1;
-        for (ClaimSnapshot cursor = claim; cursor != null && depth < 16; )
-        {
-            depth++;
-            Long parentId = cursor.parentId();
-            cursor = parentId == null ? null : this.claims.claimById(parentId);
-        }
-        return depth;
-    }
-
     private long topLevelId(@NotNull ClaimSnapshot claim)
     {
         ClaimSnapshot topLevel = claim;
-        for (int depth = 0; topLevel.parentId() != null && depth < 16; depth++)
+        for (int depth = 0; topLevel.parentId() != null && depth < FabricClaimRepository.MAX_SUBDIVISION_DEPTH; depth++)
         {
             ClaimSnapshot parent = this.claims.claimById(topLevel.parentId());
             if (parent == null)

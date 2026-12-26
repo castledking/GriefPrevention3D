@@ -547,7 +547,7 @@ final class FabricClaimExpiration
     private @Nullable ClaimSnapshot topLevel(@Nullable ClaimSnapshot claim)
     {
         ClaimSnapshot cursor = claim;
-        for (int depth = 0; cursor != null && cursor.parentId() != null && depth < 16; depth++)
+        for (int depth = 0; cursor != null && cursor.parentId() != null && depth < FabricClaimRepository.MAX_SUBDIVISION_DEPTH; depth++)
         {
             cursor = this.claims.claimById(cursor.parentId());
         }

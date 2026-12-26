@@ -46,6 +46,23 @@ check the guest's access before and after trust changes, on both faces, in the n
 outside the height range across restart. The second boot also checks `/ssc` and a 2D subdivision in
 the notch. Both shutdowns check the stored polygon and height limits.
 
+## Nested subdivisions
+
+Use the three commands above with `--nested-subdivisions` in place of `--shaped-subdivisions`.
+The two clients create an 11 × 11 claim and a rectangular 3D subdivision, grant the guest container
+access there and confirm that nesting starts disabled. The fixture enables `AllowNestedSubClaims` via
+`/gpreload`, draws a nested L on the parent's floor, checks refusal of an overlapping sibling and
+raises the nested ceiling by one with the mouse wheel. It exercises local grants and revocation,
+then disables nesting before the restart. The owner must delete the leaf before `/abandonclaim`
+can remove its parent. Both deletions must leave the root's 879 available blocks unchanged.
+
+The run checks the saved tree after each stop and 21 chest interactions per loader. These include
+the shared floor, the changed ceiling, the L's notch, the surrounding claim and the spaces exposed
+by deletion. Fabric and standalone Quilt 26.4.1 and NeoForge 26.3.0.118 passed on local development
+builds. The protocol run covers two levels. The shared repository tests cover storage at depth 16,
+rejection of depth 17, staff restrictions and parent/child resize constraints. Other versions and
+third-party mod interactions still need separate checks.
+
 ## Refreshing active glow
 
 Use `--glow` with the matching server cache on 26.3, 26.4 or 26.4.1. The test follows two protocol clients on a real server, including one restart. The owner creates an 11 × 11 claim. Staff enables global glow, the owner opts out, and staff disables and reenables it. On restart a stick click starts a new inspection. Personal glow then turns on and the global toggle turns it off.

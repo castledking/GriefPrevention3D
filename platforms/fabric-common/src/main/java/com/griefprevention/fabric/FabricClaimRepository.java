@@ -38,6 +38,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public final class FabricClaimRepository implements ClaimRepository
 {
+    /** A top-level claim is depth zero. Limit new nesting without discarding imported claims. */
+    static final int MAX_SUBDIVISION_DEPTH = 16;
     private static final String OVERRIDE_CLAIM_COUNT_PERMISSION =
             "griefprevention.overrideclaimcountlimit";
     /** The field Paper writes on a subdivision staff administer. */
@@ -54,6 +56,7 @@ public final class FabricClaimRepository implements ClaimRepository
     private final Set<UUID> autoIgnoreClaims = ConcurrentHashMap.newKeySet();
     private volatile boolean requireIgnoreClaimsInAdminClaims;
     private volatile boolean autoIgnoreClaimsEnabled;
+    private volatile boolean allowNestedSubdivisions;
     private long nextClaimId;
 
     FabricClaimRepository(@NotNull Path dataFolder, @NotNull Logger logger)
@@ -92,6 +95,7 @@ public final class FabricClaimRepository implements ClaimRepository
     {
         this.requireIgnoreClaimsInAdminClaims = settings.requireIgnoreClaimsInAdminClaims();
         this.autoIgnoreClaimsEnabled = settings.autoIgnoreClaimsEnabled();
+        this.allowNestedSubdivisions = settings.tools().allowNestedSubdivisions();
     }
 
     /** Applies session-only auto-ignore mode on join (Paper: GriefPrevention.AutoIgnoreClaims). */
@@ -661,6 +665,7 @@ public final class FabricClaimRepository implements ClaimRepository
                 if (parentId != null
                         && result.contains(parentId)
                         && !document.inheritNothing()
+                        && !isNested(document.snapshot())
                         && !isAdminSubdivision(document)
                         && result.add(document.snapshot().id()))
                 {
@@ -672,7 +677,7 @@ public final class FabricClaimRepository implements ClaimRepository
         return result;
     }
 
-    private @NotNull Set<Long> descendantIds(@NotNull Collection<ClaimSnapshot> targets)
+    synchronized @NotNull Set<Long> descendantIds(@NotNull Collection<ClaimSnapshot> targets)
     {
         Set<Long> result = new LinkedHashSet<>();
         for (ClaimSnapshot target : targets)
@@ -693,9 +698,54 @@ public final class FabricClaimRepository implements ClaimRepository
     /** @return whether a subdivision is staff space inside a player's claim, as Paper marks it */
     synchronized boolean isAdminSubdivision(@NotNull ClaimSnapshot claim)
     {
-        Long id = claim.id();
-        ClaimDocument document = id == null || claim.parentId() == null ? null : this.documentsByClaimId.get(id);
-        return document != null && isAdminSubdivision(document);
+        // A child inside staff-managed space must not restore the root owner's edit rights.
+        int remaining = this.documentsByClaimId.size();
+        for (ClaimSnapshot cursor = claim; cursor != null && cursor.parentId() != null && remaining-- > 0; )
+        {
+            ClaimDocument document = this.documentsByClaimId.get(cursor.id());
+            if (document != null && isAdminSubdivision(document)) return true;
+            cursor = this.claimIndex.get(cursor.parentId());
+        }
+        return false;
+    }
+
+    /** An administrative descendant pins the branch against player abandonment. */
+    synchronized boolean containsAdminSubdivision(long claimId)
+    {
+        for (Long id : descendantIds(claimId, this.documentsByClaimId.values()))
+        {
+            ClaimDocument document = this.documentsByClaimId.get(id);
+            if (document != null && isAdminSubdivision(document)) return true;
+        }
+        return false;
+    }
+
+    synchronized boolean isNested(@NotNull ClaimSnapshot claim)
+    {
+        if (claim.parentId() == null) return false;
+        ClaimSnapshot parent = this.claimIndex.get(claim.parentId());
+        return parent != null && parent.parentId() != null;
+    }
+
+    synchronized int depth(@Nullable ClaimSnapshot claim)
+    {
+        if (claim == null) return -1;
+        int depth = 0;
+        while (claim.parentId() != null && depth < MAX_SUBDIVISION_DEPTH)
+        {
+            claim = this.claimIndex.get(claim.parentId());
+            if (claim == null) return MAX_SUBDIVISION_DEPTH;
+            depth++;
+        }
+        return depth;
+    }
+
+    /** Rechecked at commit because the server may reload its configuration mid-draft. */
+    synchronized @Nullable PlacementProblem nestingProblem(@NotNull ClaimSnapshot parent)
+    {
+        if (parent.parentId() == null) return null;
+        if (!this.allowNestedSubdivisions) return PlacementProblem.NESTING_DISABLED;
+        return depth(parent) >= MAX_SUBDIVISION_DEPTH ? PlacementProblem.DEPTH_LIMIT : null;
     }
 
     /** @return a claim's own subdivisions, one level down */
@@ -715,7 +765,7 @@ public final class FabricClaimRepository implements ClaimRepository
     /**
      * Creates a subdivision in a claim, as Paper's {@code createClaim} does with a parent: inside the
      * parent's columns, clear of its other subdivisions and free of claim blocks. It inherits the
-     * parent's trust unless the parent restricts new subdivisions.
+     * parent's trust only on the first level and only if the parent permits inheritance.
      *
      * @param bounds a 2D subdivision spans from the parent's floor to the top of the world
      */
@@ -728,7 +778,17 @@ public final class FabricClaimRepository implements ClaimRepository
     {
         ClaimSnapshot parent = this.claimIndex.get(parentId);
         ClaimDocument parentDocument = this.documentsByClaimId.get(parentId);
-        if (parent == null || parentDocument == null || !ClaimPlacement.fitsInParent(parent, bounds, threeDimensional))
+        if (parent == null || parentDocument == null)
+        {
+            return SubdivisionResult.failed(PlacementProblem.OUTSIDE_PARENT, parent);
+        }
+        PlacementProblem nesting = nestingProblem(parent);
+        if (nesting != null) return SubdivisionResult.failed(nesting, parent);
+        // Paper reserves a floor and ceiling block for a rectangular volume inside a 3D parent.
+        // Shaped children may use the parent's faces. Neither kind requires a horizontal inset.
+        if (!ClaimPlacement.fitsInParent(parent, bounds, threeDimensional)
+                || parent.threeDimensional() && !bounds.isShaped()
+                && (bounds.minY() <= parent.bounds().minY() || bounds.maxY() >= parent.bounds().maxY()))
         {
             return SubdivisionResult.failed(PlacementProblem.OUTSIDE_PARENT, parent);
         }
@@ -742,7 +802,7 @@ public final class FabricClaimRepository implements ClaimRepository
         }
 
         ClaimDocument document = ClaimDocument.create(snapshot, System.currentTimeMillis());
-        if (parentDocument.inheritNothingForNewSubdivisions())
+        if (parent.parentId() != null || parentDocument.inheritNothingForNewSubdivisions())
         {
             document = document.withInheritNothing(true);
         }
@@ -775,7 +835,7 @@ public final class FabricClaimRepository implements ClaimRepository
         ClaimDocument document = this.documentsByClaimId.get(subdivisionId);
         Long parentId = document == null ? null : document.snapshot().parentId();
         ClaimDocument parent = parentId == null ? null : this.documentsByClaimId.get(parentId);
-        if (document == null || parent == null)
+        if (document == null || parent == null || parent.snapshot().parentId() != null)
         {
             return null;
         }
@@ -795,7 +855,7 @@ public final class FabricClaimRepository implements ClaimRepository
     synchronized @Nullable Boolean toggleNewSubdivisionRestriction(long claimId) throws IOException
     {
         ClaimDocument document = this.documentsByClaimId.get(claimId);
-        if (document == null)
+        if (document == null || document.snapshot().parentId() != null)
         {
             return null;
         }
@@ -985,7 +1045,7 @@ public final class FabricClaimRepository implements ClaimRepository
     {
         Long id = claim.id();
         ClaimDocument document = id == null ? null : this.documentsByClaimId.get(id);
-        return claim.parentId() != null && document != null && document.inheritNothing();
+        return claim.parentId() != null && (isNested(claim) || document != null && document.inheritNothing());
     }
 
     synchronized @Nullable ClaimTrustSnapshot trustFor(@NotNull ClaimSnapshot claim)
@@ -1475,6 +1535,8 @@ public final class FabricClaimRepository implements ClaimRepository
     enum PlacementProblem
     {
         OUTSIDE_PARENT,
+        NESTING_DISABLED,
+        DEPTH_LIMIT,
         OVERLAPS_SIBLING,
         EXCLUDES_SUBDIVISION
     }

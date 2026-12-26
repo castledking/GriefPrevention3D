@@ -275,6 +275,125 @@ class FabricClaimRepositorySubdivisionTest
         assertEquals(Boolean.FALSE, reloaded.flag(2L, ClaimFlag.ALERTS));
     }
 
+    private FabricClaimRepository nestedRepository(Path folder) throws Exception
+    {
+        Files.writeString(folder.resolve("config.yml"), "GriefPrevention:\n  Claims:\n    AllowNestedSubClaims: true\n");
+        FabricClaimRepository repository = repository(folder);
+        repository.applyRuntimeSettings(new FabricSettings(folder, LogManager.getLogger("test")));
+        return repository;
+    }
+
+    @Test
+    void theDeepestEqualFootprintRemainsProtectedAtTheSupportedDepthAfterRestart() throws Exception
+    {
+        Path folder = dataStore("");
+        FabricClaimRepository repository = repository(folder);
+        ClaimSnapshot child = repository.getClaim(2L).orElseThrow();
+        assertEquals(FabricClaimRepository.PlacementProblem.NESTING_DISABLED,
+                repository.createSubdivision(2L, child.bounds(), false, null).problem());
+
+        repository = nestedRepository(folder);
+        for (int depth = 2; depth <= 16; depth++)
+        {
+            child = repository.createSubdivision(child.id(), child.bounds(), false, null).createdClaim();
+            assertNotNull(child);
+            assertEquals(depth, repository.depth(child));
+        }
+        FabricClaimRepository reloaded = nestedRepository(folder);
+        assertEquals(child.id(), reloaded.findClaimAt("world", 5, 65, 5, false, false).orElseThrow().id());
+        assertEquals(16, reloaded.depth(child));
+        assertTrue(reloaded.allows(child, OWNER, ClaimTrustLevel.EDIT));
+        assertFalse(reloaded.allows(child, BUILDER, ClaimTrustLevel.ACCESS));
+        assertEquals(FabricClaimRepository.PlacementProblem.DEPTH_LIMIT,
+                reloaded.createSubdivision(child.id(), child.bounds(), false, null).problem());
+    }
+
+    @Test
+    void nestedTrustStaysLocalEvenAfterRootGrantsOrConfigChanges() throws Exception
+    {
+        Path folder = dataStore("");
+        FabricClaimRepository repository = nestedRepository(folder);
+        ClaimSnapshot parent = repository.getClaim(2L).orElseThrow();
+        ClaimSnapshot child = repository.createSubdivision(2L,
+                ClaimBounds.rectangle(3, FLOOR, 3, 8, TOP, 8), false, null).createdClaim();
+        assertTrue(repository.isRestrictedSubdivision(child));
+        assertNull(repository.toggleSubdivisionRestriction(child.id()));
+        assertNull(repository.toggleNewSubdivisionRestriction(parent.id()));
+        repository.grantTrust(List.of(repository.getClaim(1L).orElseThrow()), STRANGER.toString(), ClaimTrustLevel.MANAGE);
+        assertTrue(repository.allows(parent, STRANGER, ClaimTrustLevel.MANAGE));
+        assertFalse(repository.allows(child, STRANGER, ClaimTrustLevel.MANAGE));
+        repository.grantTrust(List.of(child), STRANGER.toString(), ClaimTrustLevel.CONTAINER);
+        // A disabled creation setting cannot relax protection for an existing nested claim.
+        Files.writeString(folder.resolve("config.yml"), "GriefPrevention:\n  Claims:\n    AllowNestedSubClaims: false\n");
+        repository.applyRuntimeSettings(new FabricSettings(folder, LogManager.getLogger("test")));
+        assertEquals(FabricClaimRepository.PlacementProblem.NESTING_DISABLED,
+                repository.createSubdivision(child.id(), child.bounds(), false, null).problem());
+        repository.reload();
+        assertTrue(repository.allows(child, STRANGER, ClaimTrustLevel.CONTAINER));
+        assertFalse(repository.allows(child, STRANGER, ClaimTrustLevel.BUILD));
+        assertFalse(repository.allows(child, BUILDER, ClaimTrustLevel.ACCESS));
+        repository.revokeTrust(List.of(child), STRANGER.toString());
+        assertFalse(repository.allows(child, STRANGER, ClaimTrustLevel.CONTAINER));
+        assertTrue(repository.allows(parent, STRANGER, ClaimTrustLevel.MANAGE));
+    }
+
+    @Test
+    void nestedShapesTouchParentFacesWhileRectanglesNeedBothVerticalInsets() throws Exception
+    {
+        Path folder = dataStore("");
+        FabricClaimRepository repository = nestedRepository(folder);
+        int remaining = repository.claimBlockBalance(OWNER).remaining();
+        ClaimSnapshot parent = repository.createSubdivision(1L,
+                ClaimBounds.rectangle(20, 60, 20, 30, 70, 30), true, null).createdClaim();
+        for (ClaimBounds bounds : List.of(ClaimBounds.rectangle(20, 60, 20, 30, 69, 30),
+                ClaimBounds.rectangle(20, 61, 20, 30, 70, 30)))
+        {
+            assertEquals(FabricClaimRepository.PlacementProblem.OUTSIDE_PARENT,
+                    repository.createSubdivision(parent.id(), bounds, true, null).problem());
+        }
+        assertEquals(FabricClaimRepository.PlacementProblem.OUTSIDE_PARENT,
+                repository.createSubdivision(parent.id(), parent.bounds(), false, null).problem());
+        ClaimBounds shape = ShapedSubdivisionDraftTest.drawL(parent, 70, true).bounds(parent, 60, -64, TOP);
+        ClaimSnapshot child = repository.createSubdivision(parent.id(), shape, true, null).createdClaim();
+        assertNotNull(child);
+        assertEquals(FabricClaimRepository.PlacementProblem.OVERLAPS_SIBLING, repository.createSubdivision(
+                parent.id(), ClaimBounds.rectangle(24, 61, 24, 30, 69, 30), true, null).problem());
+        ClaimSnapshot sibling = repository.createSubdivision(parent.id(),
+                ClaimBounds.rectangle(25, 61, 25, 30, 69, 30), true, null).createdClaim();
+        assertNotNull(sibling);
+        assertEquals(FabricClaimRepository.PlacementProblem.OUTSIDE_PARENT, repository.updateClaimBounds(
+                child.id(), ClaimBounds.shaped(shape.polygon(), 58, 70), null).placementProblem());
+        assertEquals(FabricClaimRepository.PlacementProblem.EXCLUDES_SUBDIVISION, repository.updateClaimBounds(
+                parent.id(), ClaimBounds.rectangle(20, 61, 20, 30, 70, 30), null).placementProblem());
+        assertNotNull(repository.updateClaimBounds(child.id(), ClaimBounds.shaped(shape.polygon(), 62, 70),
+                null).updatedClaim());
+        repository.reload();
+        assertEquals(parent.id(), repository.findClaimAt("world", 20, 61, 20, false, false).orElseThrow().id());
+        assertEquals(child.id(), repository.findClaimAt("world", 20, 62, 20, false, false).orElseThrow().id());
+        assertEquals(sibling.id(), repository.findClaimAt("world", 25, 62, 25, false, false).orElseThrow().id());
+        assertEquals(remaining, repository.claimBlockBalance(OWNER).remaining());
+        assertNotNull(repository.deleteClaim(parent.id(), null));
+        repository.reload();
+        assertTrue(repository.getClaim(child.id()).isEmpty());
+        assertTrue(repository.getClaim(sibling.id()).isEmpty());
+        assertEquals(1L, repository.findClaimAt("world", 20, 62, 20, false, false).orElseThrow().id());
+        assertTrue(repository.getClaim(2L).isPresent());
+        assertEquals(remaining, repository.claimBlockBalance(OWNER).remaining());
+    }
+
+    @Test
+    void deeperStaffSpaceNeverRestoresPlayerEditOrManagement() throws Exception
+    {
+        FabricClaimRepository repository = nestedRepository(dataStore("Admin Subdivision: true"));
+        ClaimSnapshot child = repository.createSubdivision(2L,
+                ClaimBounds.rectangle(3, FLOOR, 3, 8, TOP, 8), false, null).createdClaim();
+        repository.reload();
+        assertTrue(repository.containsAdminSubdivision(1L));
+        assertTrue(repository.isAdminSubdivision(child));
+        assertFalse(repository.allows(child, OWNER, ClaimTrustLevel.EDIT));
+        assertFalse(repository.allows(child, OWNER, ClaimTrustLevel.MANAGE));
+    }
+
     private FabricClaimRepository repository(Path dataFolder)
     {
         return new FabricClaimRepository(dataFolder, LogManager.getLogger("test"), (playerId, permission) -> false);
