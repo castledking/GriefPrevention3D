@@ -1,0 +1,90 @@
+"""Pinned historical loader libraries and the dedicated Ornithe Gen2 Beta Quilt classpath."""
+
+import argparse
+import hashlib
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.request import urlopen
+from zipfile import ZipFile, ZipInfo
+
+ROOT = Path(__file__).resolve().parent
+BUILD = ROOT / "build"
+QUILT_LOADERS = ("0.31.0-beta.9", "0.30.2")
+BETA_SERVER = BUILD / "minecraft/BetaServer.jar"
+
+
+def pinned(scopes, offline):
+    folder = BUILD / "server-libraries"
+    folder.mkdir(parents=True, exist_ok=True)
+    for line in (ROOT / "server-libraries.lock").read_text().splitlines():
+        scope, digest, url = line.split()
+        if scope not in scopes:
+            continue
+        path = folder / url.rsplit("/", 1)[1]
+        if not path.exists() and not offline:
+            with urlopen(url, timeout=45) as response:
+                data = response.read()
+            if hashlib.sha256(data).hexdigest() != digest:
+                raise ValueError(f"Unexpected download from {url}")
+            path.write_bytes(data)
+        if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            raise ValueError(f"Unexpected digest for {path}")
+        yield path
+
+
+def quilt_beta_mappings(calamus):
+    # Quilt's game remapper starts from "official". Project the pinned Tiny v1
+    # resource to its server side, keeping every descriptor in intermediary.
+    resource = "mappings/mappings.tiny"
+    with ZipFile(calamus) as archive:
+        manifest = archive.read("META-INF/MANIFEST.MF")
+        lines = archive.read(resource).decode("utf-8").splitlines()
+    if lines[0] != "v1\tintermediary\tclientOfficial\tserverOfficial":
+        raise ValueError(f"Expected Gen2 Beta Calamus namespaces in {calamus}")
+    rows = ["v1\tintermediary\tofficial"]
+    server_classes = set()
+    for line in lines[1:]:
+        fields = line.split("\t")
+        if not fields[-1]:  # Client only
+            continue
+        if fields[0] == "CLASS":
+            server_classes.add(fields[-1] + ".class")
+        rows.append("\t".join(fields[:-2] + fields[-1:]))
+    with ZipFile(BETA_SERVER) as server:
+        if server_classes != {path for path in server.namelist() if path.endswith(".class")}:
+            raise ValueError("Calamus server classes do not match the Beta server")
+
+    # Do not mutate the mapping cache shared by Fabric. Stable timestamps keep
+    # this local resource reproducible. It contains no game or mod classes.
+    output = BUILD / "quilt-beta/calamus-gen2-server-b1.7.3.jar"
+    output.parent.mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=output.parent) as staging:
+        staged = Path(staging) / output.name
+        with ZipFile(staged, "w") as jar:
+            jar.writestr(ZipInfo("META-INF/MANIFEST.MF"), manifest)
+            jar.writestr(ZipInfo(resource), ("\n".join(rows) + "\n").encode())
+        if not output.exists() or staged.read_bytes() != output.read_bytes():
+            staged.replace(output)
+    return output
+
+
+def libraries(loader, target, offline, quilt_version=QUILT_LOADERS[0]):
+    scopes = {"common", loader}
+    if loader == "quilt":
+        scopes.add(f"quilt-{quilt_version}")
+    if loader == "quilt" and target == "Ornithe-b1.7.3":
+        calamus, = pinned({target}, offline)
+        yield quilt_beta_mappings(calamus)
+    else:
+        scopes.add(target)
+    yield from pinned(scopes, offline)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Print the dedicated Quilt Gen2 Beta server classpath")
+    parser.add_argument("--quilt-beta-loader", choices=QUILT_LOADERS, default=QUILT_LOADERS[0])
+    parser.add_argument("--offline", action="store_true")
+    args = parser.parse_args()
+    paths = libraries("quilt", "Ornithe-b1.7.3", args.offline, args.quilt_beta_loader)
+    print(os.pathsep.join(str(path) for path in [*paths, BETA_SERVER]))

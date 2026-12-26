@@ -101,7 +101,7 @@ for (beta in listOf(true, false)) {
 
     val alternate = if (beta) {
         mapOf(
-            // Quilt 0.31.0-beta.9 requires Gen 1's server-only "official" namespace for Beta.
+            // A Gen1 server uses a different intermediary from Gen2, even on the same loader.
             "OrnitheGen1" to fetch("BetaGen1",
                 "$ornithe/calamus-intermediary/b1.7.3-server/calamus-intermediary-b1.7.3-server-v2.jar",
                 "d62a58a8acfaa6ea3a470e0480351ecc454e8de8fa3e281b9029ddf1517ec174"),

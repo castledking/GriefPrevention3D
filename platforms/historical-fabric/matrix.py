@@ -15,17 +15,17 @@ import sys
 import tempfile
 import time
 import uuid
-from urllib.request import urlopen
 from zipfile import ZipFile
 
-ROOT = Path(__file__).resolve().parent
-BUILD = ROOT / "build"
+from server_libraries import BUILD, ROOT, QUILT_LOADERS, libraries, pinned
+
 sys.path.insert(0, str(ROOT.parent / "legacy-tests"))
 from protocol5 import Client
 from artifacts import verify
 
 MATRIX = [
     ("fabric", "Ornithe", "b1.7.3"),
+    ("quilt", "Ornithe", "b1.7.3"),  # Dedicated Gen2 server mappings, see server_libraries.py.
     ("fabric", "OrnitheGen1", "b1.7.3"),
     ("quilt", "OrnitheGen1", "b1.7.3"),
     ("fabric", "Babric", "b1.7.3"),
@@ -53,29 +53,6 @@ def check_mod_list(contents, requested, log):
     for name, version in requested.items():
         if (name, version) not in loaded:
             raise AssertionError(f"Expected {name} {version} in the loaded mod list, see {log}")
-
-
-def pinned(scopes, offline):
-    folder = BUILD / "server-libraries"
-    folder.mkdir(exist_ok=True)
-    for line in (ROOT / "server-libraries.lock").read_text().splitlines():
-        scope, digest, url = line.split()
-        if scope not in scopes:
-            continue
-        path = folder / url.rsplit("/", 1)[1]
-        if not path.exists() and not offline:
-            with urlopen(url, timeout=45) as response:
-                data = response.read()
-            if hashlib.sha256(data).hexdigest() != digest:
-                raise ValueError(f"Unexpected download from {url}")
-            path.write_bytes(data)
-        if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
-            raise ValueError(f"Unexpected digest for {path}")
-        yield path
-
-
-def libraries(loader, target, offline):
-    return map(str, pinned(("common", loader, target), offline))
 
 
 def ground_markers(corners, nibs):
@@ -311,7 +288,7 @@ def check(args, loader, platform, game):
     paths = [str(path.resolve(strict=True)) for path in args.library]
     server = BUILD / "minecraft" / ("BetaServer.jar" if beta else "ReleaseServer.jar")
     quilt = loader == "quilt"
-    if args.profile and not quilt:
+    if args.profile and not quilt and not beta:
         # Fabric discovers logging libraries in an unordered set. Give it the
         # original logging resources separately, or it can pick up Minecraft's
         # embedded Log4j API alongside the profile's newer Log4j Core.
@@ -321,7 +298,9 @@ def check(args, loader, platform, game):
             (resources / "log4j2.xml").write_bytes(archive.read("log4j2.xml"))
         paths.append(str(resources))
         paths.extend(map(str, pinned({"fabric-logging"}, args.offline)))
-    paths.extend(libraries(loader, target, args.offline))
+    quilt_beta = quilt and beta and platform == "Ornithe"
+    quilt_version = args.quilt_beta_loader or QUILT_LOADERS[0]
+    paths.extend(map(str, libraries(loader, target, args.offline, quilt_version)))
     paths.append(str(server))
     main = ("org.quiltmc" if quilt else "net.fabricmc") + ".loader.impl.launch.knot.KnotServer"
     flags = ["-Dgp3d.integrationTest=true"]
@@ -378,8 +357,19 @@ def check(args, loader, platform, game):
             contents = log.read_text(errors="replace")
             if "[GP3D] Historical server ready" not in contents:
                 raise AssertionError(f"GP3D did not initialize, see {log}")
+            if quilt_beta:
+                check_mod_list(contents, {"quilt_loader": quilt_version}, log)
+                # Quilt must produce the same 444 server class names as the independent
+                # Tiny Remapper build with the original Gen2 serverOfficial namespace.
+                remapped, = folder.glob(".cache/quilt_loader/remappedJars/*/server-intermediary.jar")
+                with ZipFile(remapped) as actual, ZipFile(BUILD / "minecraft/BetaIntermediary.jar") as expected:
+                    if ({n for n in actual.namelist() if n.endswith(".class")}
+                            != {n for n in expected.namelist() if n.endswith(".class")}):
+                        raise AssertionError(f"Quilt remapped a different Gen2 server, see {log}")
             if mod_ids:
                 check_mod_list(contents, mod_ids, log)
+                if beta and args.profile:
+                    check_mod_list(contents, {"osl-lifecycle-events": "0.6.0+mcb1.3-mcb1.7.3"}, log)
             if station:
                 deadline = time.monotonic() + 40
                 while True:
@@ -392,8 +382,8 @@ def check(args, loader, platform, game):
                     time.sleep(.15)
             elif beta:
                 client = os.pathsep.join(map(str, (BUILD / "classes/java/betaClient", BUILD / "minecraft/BetaNamed.jar")))
-                # OSL 0.16.3-server on Gen1 uses the normal protocol 14 client.
-                extended = platform == "Ornithe" and "osl" in mod_ids
+                # Gen1 OSL 0.16.3-server and Gen2 0.18.0 use the strict protocol 14 client.
+                extended = platform == "Ornithe" and "osl" in mod_ids and mod_ids["osl"] != "0.18.0"
                 client_flags = ["-Dgp3d.oslClient=true"] if extended else []
                 subprocess.run([args.java, *client_flags, "-cp", client, "com.griefprevention.fixture.BetaClient", str(port), str(attempt)],
                                cwd=folder, check=True, timeout=40)
@@ -427,27 +417,38 @@ if __name__ == "__main__":
     parser.add_argument("java")
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--target", help="Only run platforms whose name or Minecraft version contains this string")
+    parser.add_argument("--quilt-beta-loader", choices=QUILT_LOADERS,
+                        help="Quilt loader for the dedicated Ornithe Gen2 Beta profile only")
     parser.add_argument("--eula", type=Path, help="Path to an existing accepted eula.txt for 1.7.10")
     parser.add_argument("--mod", type=Path, action="append", default=[], help="Extra local mod JAR for a single target")
     parser.add_argument("--library", type=Path, action="append", default=[], help="Extra server classpath JAR for a single target")
     parser.add_argument("--profile", choices=("osl-0.18.0", "osl-0.18.0-legacy-api"),
-                        help="Ornithe Gen2 1.7.10 with OSL Lifecycle Events 0.6.1 and optionally Legacy Fabric API 1.17.1")
+                        help="Ornithe Gen2 with OSL. Only 1.7.10 adds Lifecycle Events 0.6.1 and optionally Legacy Fabric API")
     options = parser.parse_args()
     selected = [row for row in MATRIX if not options.target or options.target in "-".join(row)]
     if not selected:
         parser.error("No matching server")
+    if options.quilt_beta_loader and selected != [("quilt", "Ornithe", "b1.7.3")]:
+        parser.error("Select --target quilt-Ornithe-b1.7.3 for --quilt-beta-loader")
     if (options.mod or options.library) and len(selected) != 1:
         parser.error("Choose a single --target for optional mods")
     if any(game == "1.7.10" for _, _, game in selected):
         if not options.eula or not options.eula.is_file() or "eula=true" not in options.eula.read_text().splitlines():
             parser.error("1.7.10 requires --eula /path/to/accepted/eula.txt")
     if options.profile:
-        if len(selected) != 1 or selected[0][1:] != ("Ornithe", "1.7.10"):
-            parser.error("Select --target fabric-Ornithe-1.7.10 or quilt-Ornithe-1.7.10 for an OSL profile")
+        if len(selected) != 1 or selected[0][1] != "Ornithe":
+            parser.error("Select a single Ornithe Gen2 server for an OSL profile")
         mods = {"osl018-mod"}
-        if options.profile == "osl-0.18.0-legacy-api":
-            mods.add("legacy117-mod")
+        libs = {"osl018-lib"}
+        if selected[0][2] == "b1.7.3":
+            if options.profile != "osl-0.18.0":
+                parser.error("Legacy Fabric API requires a 1.7.10 target")
+            libs.add("osl018-beta-lib")
+        else:
+            mods.add("osl018-release-mod")
+            if options.profile == "osl-0.18.0-legacy-api":
+                mods.add("legacy117-mod")
         options.mod.extend(pinned(mods, options.offline))
-        options.library.extend(pinned({"osl018-lib"}, options.offline))
+        options.library.extend(pinned(libs, options.offline))
     for case in selected:
         check(options, *case)
