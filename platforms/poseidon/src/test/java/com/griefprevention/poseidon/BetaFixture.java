@@ -16,6 +16,7 @@ import org.bukkit.entity.Egg;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.StorageMinecart;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.Listener;
@@ -34,8 +35,10 @@ import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.player.PlayerEggThrowEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.vehicle.VehicleDamageEvent;
+import org.bukkit.event.vehicle.VehicleMoveEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.util.Vector;
 
 import java.lang.reflect.Field;
 import java.util.Arrays;
@@ -49,6 +52,7 @@ import java.util.Set;
 public final class BetaFixture extends JavaPlugin implements Listener
 {
     private Boat boat;
+    private StorageMinecart cart;
     private int targetX;
     private Boolean boatCancelled, meleeCancelled, arrowCancelled, shooterlessCancelled, dispenseCancelled;
     private Boolean hatched;
@@ -60,6 +64,13 @@ public final class BetaFixture extends JavaPlugin implements Listener
     @Override
     public void onEnable()
     {
+        getServer().getPluginManager().registerEvent(Event.Type.VEHICLE_MOVE, this, (listener, raw) -> {
+            VehicleMoveEvent move = (VehicleMoveEvent) raw;
+            if (move.getVehicle() != cart || move.getFrom().getBlockX() == move.getTo().getBlockX()) return;
+            cart.setVelocity(new Vector());
+            getServer().getPlayer("LandOwner").sendMessage("cart crossed " + move.getFrom().getBlockX()
+                    + " to " + move.getTo().getBlockX());
+        }, Event.Priority.Monitor, this);
         // Monitor the real hits so a miss, spawn immunity or a disabled game mechanic cannot pass.
         getServer().getPluginManager().registerEvent(Event.Type.ENTITY_DAMAGE, this, (listener, raw) -> {
             if (!(raw instanceof EntityDamageByEntityEvent)) return;
@@ -187,6 +198,25 @@ public final class BetaFixture extends JavaPlugin implements Listener
             case "block":
                 player.sendMessage("block=" + world.getBlockTypeIdAt(100, 100, 102));
                 return true;
+            case "cart":
+                player.getInventory().clear();
+                player.teleport(new Location(world, 104.5, 100, 100.5));
+                for (int x = 101; x <= 105; x++)
+                    world.getBlockAt(x, 100, 102).setTypeIdAndData(66, (byte) 1, false);
+                cart = world.spawn(new Location(world, 104.5, 100, 102.5), StorageMinecart.class);
+                cart.getInventory().setItem(0, new ItemStack(264, 3));
+                cart.getInventory().setItem(1, new ItemStack(264, 5));
+                cart.getInventory().setItem(2, new ItemStack(264, 7));
+                player.sendMessage("cart=" + cart.getEntityId());
+                return true;
+            case "roll":
+                cart.setVelocity(new Vector("west".equals(args[1]) ? -0.35 : 0.35, 0, 0));
+                return true;
+            case "clearcart":
+                cart.getInventory().clear();
+                cart.remove();
+                cart = null;
+                break;
             case "seedblock":
                 player.getInventory().clear();
                 // Replacing a container normally spills its contents into the next test.
@@ -224,7 +254,15 @@ public final class BetaFixture extends JavaPlugin implements Listener
                 return true;
             case "window":
             case "overflow":
+            case "cartstate":
                 net.minecraft.server.InventoryPlayer carried = ((CraftPlayer) getServer().getPlayer("GuestTest")).getHandle().inventory;
+                if ("cartstate".equals(args[0]))
+                {
+                    IInventory contents = (IInventory) ((CraftEntity) cart).getHandle();
+                    player.sendMessage("diamonds=" + diamonds(contents) + " player=" + diamonds(carried)
+                            + " cursor=" + diamonds(carried.j()) + " x=" + cart.getLocation().getBlockX());
+                    return true;
+                }
                 String stored = args.length == 2 ? String.valueOf(diamonds(inventory(world, 102, 100)))
                         : diamonds(inventory(world, 103, 98)) + "," + diamonds(inventory(world, 104, 98));
                 String extra = "overflow".equals(args[0]) ? " dropped=" + droppedDiamonds(world)

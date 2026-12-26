@@ -12,10 +12,14 @@ import net.minecraft.server.InventoryLargeChest;
 import net.minecraft.server.ItemStack;
 import net.minecraft.server.TileEntity;
 import org.bukkit.Location;
+import org.bukkit.craftbukkit.entity.CraftEntity;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.StorageMinecart;
+import org.bukkit.event.vehicle.VehicleMoveEvent;
 
 import java.lang.reflect.Field;
+import java.util.Map;
 import java.util.UUID;
 
 /** Beta Bukkit has no portable inventory-click event or server-side close API. */
@@ -48,14 +52,36 @@ final class BetaWindows
         }
     }
 
+    void moved(VehicleMoveEvent move, Map<Player, UUID> players)
+    {
+        if (!(move.getVehicle() instanceof StorageMinecart)) return;
+        Location from = move.getFrom();
+        Location to = move.getTo();
+        if (from.getWorld() == to.getWorld() && from.getBlockX() == to.getBlockX()
+                && from.getBlockY() == to.getBlockY() && from.getBlockZ() == to.getBlockZ()) return;
+        if (!claims.claimed(to.getWorld().getName(), to.getBlockX(), to.getBlockY(), to.getBlockZ())) return;
+
+        // Beta does not expose a viewer list. Only inspect the permissions of
+        // players whose current menu is backed by this exact moving cart.
+        Entity cart = ((CraftEntity) move.getVehicle()).getHandle();
+        players.forEach((player, actor) -> recheck(player, actor, cart));
+    }
+
     void recheck(Player player, UUID actor)
+    {
+        recheck(player, actor, null);
+    }
+
+    private void recheck(Player player, UUID actor, Entity cart)
     {
         EntityPlayer handle = ((CraftPlayer) player).getHandle();
         Container open = handle.activeContainer;
         if (!(open instanceof ContainerChest || open instanceof ContainerFurnace || open instanceof ContainerDispenser))
             return;
         // In each of these Beta menus slot zero belongs to the opened inventory.
-        if (allowed(open.b(0).inventory, actor)) return;
+        IInventory inventory = open.b(0).inventory;
+        if (cart != null && inventory != cart) return;
+        if (allowed(inventory, actor)) return;
 
         // A normal Beta close drops the carried stack. Return as much as fits to
         // the player before closing. Only a leftover stack follows vanilla's drop path.

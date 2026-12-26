@@ -267,6 +267,7 @@ public final class BetaSmoke implements Closeable
         guest.chest(104, 98, 0);
         guest.overflow(owner, 64, 0); // Full inventory, entire cursor drops.
         guest.overflow(owner, 63, 3); // One diamond still fits, two drop.
+        guest.storageCart(owner);
         owner.command("/gp3d delete", "Updated claim #");
         guest.build("100 100 100", true);
         // Open in wilderness. Put three diamonds on the cursor, then claim just
@@ -464,6 +465,49 @@ public final class BetaSmoke implements Closeable
         openWindow(102, 100, size);
         owner.command("/gp3d untrust GuestTest", "Updated claim #");
         verifyClosed(0, 3, "window block", "3 player=0 cursor=0");
+    }
+
+    private void storageCart(BetaSmoke owner) throws IOException
+    {
+        send(new Packet3Chat("/gpfixture cart"));
+        Packet3Chat id = (Packet3Chat) waitFor(p -> p instanceof Packet3Chat
+                && ((Packet3Chat) p).message.startsWith("cart="), "storage cart spawned");
+        int cart = Integer.parseInt(id.message.substring(5));
+        openCart(cart, true);
+        slot(0, 3, true);
+        owner.checkResult("cartstate", "diamonds=", "12 player=0 cursor=3 x=104");
+        owner.command("/gpfixture roll west", "cart crossed 104 to 103");
+        owner.checkResult("cartstate", "diamonds=", "12 player=3 cursor=0 x=103");
+        verifyClosed(1, 5, "cartstate", "12 player=3 cursor=0 x=103");
+        openCart(cart, false);
+        owner.openCart(cart, true);
+        owner.send(new Packet101CloseWindow(owner.windowId));
+
+        // Reverse on the same rails and repeat the crossing with container trust.
+        owner.command("/gpfixture roll east", "cart crossed 103 to 104");
+        owner.command("/gp3d trust GuestTest container", "Updated claim #");
+        openCart(cart, true);
+        owner.command("/gpfixture roll west", "cart crossed 104 to 103");
+        slot(1, 5, true);
+        slot(28, 0, true);
+        owner.checkResult("cartstate", "diamonds=", "7 player=8 cursor=0 x=103");
+        owner.command("/gp3d untrust GuestTest", "Updated claim #");
+        verifyClosed(2, 7, "cartstate", "7 player=8 cursor=0 x=103");
+        command("/gpfixture clearcart", "ready=clearcart");
+    }
+
+    private void openCart(int cart, boolean allowed) throws IOException
+    {
+        int before = windows;
+        Packet7UseEntity use = new Packet7UseEntity();
+        use.a = entityId;
+        use.target = cart;
+        use.c = 0;
+        send(use);
+        if (allowed) waitFor(packet -> packet instanceof Packet100OpenWindow, "cart inventory opened");
+        else command("/gpfixture sync", "ready=sync");
+        if (windows != before + (allowed ? 1 : 0) || allowed && slots != 27)
+            throw new AssertionError("Unexpected cart access, allowed=" + allowed);
     }
 
     private void overflow(BetaSmoke owner, int lastStack, int collected) throws IOException
