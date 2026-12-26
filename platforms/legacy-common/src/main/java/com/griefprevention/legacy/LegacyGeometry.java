@@ -62,7 +62,6 @@ final class LegacyGeometry
 
     static ClaimBounds extend(ClaimSnapshot claim, int x, int z, String side, int amount)
     {
-        require(amount != 0 && Math.abs((long) amount) < MAX_SIDE, "size");
         int dx = 0, dy = 0, dz = 0;
         switch (side.toLowerCase(Locale.ROOT))
         {
@@ -74,6 +73,19 @@ final class LegacyGeometry
             case "down": dy = -1; break;
             default: throw new IllegalArgumentException("usage");
         }
+        return extend(claim, x, z, dx, dy, dz, amount);
+    }
+
+    static ClaimBounds expandFacing(ClaimSnapshot claim, int x, int z, float yaw, float pitch, int amount)
+    {
+        double horizontal = Math.cos(Math.toRadians(pitch));
+        return extend(claim, x, z, -Math.sin(Math.toRadians(yaw)) * horizontal, -Math.sin(Math.toRadians(pitch)),
+                Math.cos(Math.toRadians(yaw)) * horizontal, amount);
+    }
+
+    private static ClaimBounds extend(ClaimSnapshot claim, int x, int z, double dx, double dy, double dz, int amount)
+    {
+        require(amount != 0 && Math.abs((long) amount) < MAX_SIDE, "size");
         ClaimBounds bounds = claim.bounds();
         if (!bounds.isShaped())
         {
@@ -83,7 +95,7 @@ final class LegacyGeometry
         }
         OrthogonalPolygon polygon = bounds.polygon();
         Integer edge = ClaimExtension.facedSegment(polygon, x + 0.5, z + 0.5, dx, dz);
-        require(dy == 0 && edge != null, "shape");
+        require(Math.abs(dy) <= 0.75 && edge != null, "shape");
         ClaimEditResult result = ClaimExtension.expandSegment(claim.id(), claim.subdivision(), polygon, edge,
                 ClaimExtension.expansionDirection(polygon.edges().get(edge), dx, dz), amount);
         require(result.success() && result.preview().polygon() != null, "shape");

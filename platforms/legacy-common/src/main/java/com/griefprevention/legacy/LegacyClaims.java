@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -275,13 +276,38 @@ public final class LegacyClaims
     public synchronized boolean command(UUID id, boolean admin, String world, int x, int y, int z,
             String[] args, Consumer<String> reply, Consumer<BlockPoint> show, LegacySurface surface)
     {
+        return commandWithMarkers(id, admin, world, x, y, z, args, reply, (point, marker) -> show.accept(point), surface);
+    }
+
+    /** Shared command and inspection path for adapters that render different marker materials. */
+    public synchronized boolean commandWithMarkers(UUID id, boolean admin, String world, int x, int y, int z,
+            String[] args, Consumer<String> reply, BiConsumer<BlockPoint, LegacyMarker> show, LegacySurface surface)
+    {
         try
         {
             require(id != null && world != null && !world.trim().isEmpty() && world.indexOf(';') == -1, "identity");
             require(args.length > 0, "usage");
             String op = args[0].toLowerCase(Locale.ROOT);
-            if ("blocks".equals(op))
+            if ("help".equals(op))
             {
+                reply.accept(message("usage"));
+                reply.accept(message("edithelp"));
+                reply.accept(message("trusthelp"));
+                return true;
+            }
+            if ("blocks".equals(op) || "list".equals(op))
+            {
+                if ("list".equals(op))
+                {
+                    for (ClaimDocument document : documents.values())
+                    {
+                        ClaimSnapshot claim = document.snapshot();
+                        if (claim.subdivision() || !id.equals(claim.ownerId())) continue;
+                        ClaimBounds bounds = claim.bounds();
+                        reply.accept(message("listed") + claim.id() + " " + claim.worldKey() + " ("
+                                + bounds.minX() + ", " + bounds.minZ() + ") " + bounds.area());
+                    }
+                }
                 reply.accept(message("blocks") + accounts.remaining(id, index.snapshots()));
                 return true;
             }
@@ -303,6 +329,16 @@ public final class LegacyClaims
             require(current != null, "none");
             ClaimDocument doc = documents.get(current.id());
             boolean owner = owns(current, id, admin);
+            if ("trustlist".equals(op))
+            {
+                require(owner || allows(current, id, ClaimTrustLevel.MANAGE), "owner");
+                reply.accept(message("trustlist") + current.id());
+                doc.trust().permissionsByIdentifier().forEach((target, level) ->
+                        reply.accept(level.name().toLowerCase(Locale.ROOT) + " - " + displayIdentifier(target)));
+                for (String target : doc.trust().managerIdentifiers())
+                    reply.accept("manage - " + displayIdentifier(target));
+                return true;
+            }
             if ("trust".equals(op) || "untrust".equals(op))
             {
                 changeTrust(doc, id, owner, admin, args, "untrust".equals(op));
@@ -399,8 +435,18 @@ public final class LegacyClaims
                 commit(remaining, nextId);
                 return;
             case "pvp":
-                require(args.length == 1, "usage");
-                save(doc.withPvpToggle(!canPvp(claim.worldKey(), x, y, z)));
+                require(args.length <= 2, "usage");
+                boolean enabled = !canPvp(claim.worldKey(), x, y, z);
+                if (args.length == 2)
+                {
+                    switch (args[1].toLowerCase(Locale.ROOT))
+                    {
+                        case "true": case "on": enabled = true; break;
+                        case "false": case "off": enabled = false; break;
+                        default: throw new IllegalArgumentException("usage");
+                    }
+                }
+                save(doc.withPvpToggle(enabled));
                 return;
             case "restrict":
                 require(args.length == 1 && claim.subdivision() && !index.get(claim.parentId()).subdivision(), "usage");
@@ -412,6 +458,11 @@ public final class LegacyClaims
                 int floor = args.length == 3 ? y : b.minY();
                 int top = args.length == 3 ? Math.addExact(y, Math.subtractExact(Integer.parseInt(args[2]), 1)) : b.maxY();
                 b = LegacyGeometry.rectangle(x, floor, z, Integer.parseInt(args[1]), top);
+                break;
+            case "expand":
+                require(args.length == 4, "usage");
+                b = LegacyGeometry.expandFacing(claim, x, z, Float.parseFloat(args[1]), Float.parseFloat(args[2]),
+                        Integer.parseInt(args[3]));
                 break;
             case "extend":
                 require(args.length == 3, "usage");
@@ -491,6 +542,13 @@ public final class LegacyClaims
         if (removed != null) updated.remove(removed);
         updated.put(claim.id(), replacement);
         commit(updated, creating ? Math.addExact(nextId, 1L) : nextId);
+    }
+
+    private String displayIdentifier(String identifier)
+    {
+        for (Map.Entry<UUID, String> entry : online.entrySet())
+            if (entry.getKey().toString().equals(identifier)) return entry.getValue();
+        return identifier;
     }
 
     private String resolve(String name, boolean revoke)

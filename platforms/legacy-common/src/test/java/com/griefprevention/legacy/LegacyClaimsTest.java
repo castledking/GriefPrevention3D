@@ -9,7 +9,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -43,14 +45,83 @@ class LegacyClaimsTest
         assertTrue(run(alice, 0, 64, 0, args), replies::toString);
     }
 
-    @Test void showTracesEveryClaimedEdgeBlockAndLeavesTheInteriorAlone()
+    private boolean command(UUID actor, String line)
+    {
+        String[] parts = line.split(" ");
+        String[] args = LegacyCommands.parse(parts[0], java.util.Arrays.copyOfRange(parts, 1, parts.length), 0, 0);
+        assertNotNull(args, line);
+        return claims.command(actor, false, "world", 0, 64, 0, args, replies::add, markers::add);
+    }
+
+    @Test void paperCommandsReachTheSameClaimAndPermissionChecks()
+    {
+        assertFalse(LegacyCommands.names().contains("gp3d"));
+        assertNull(LegacyCommands.parse("gp3d", new String[]{"show"}, 0, 0));
+        assertNull(LegacyCommands.parse("claimant", new String[0], 0, 0));
+        assertTrue(command(alice, "claim 3d 2 5"));
+        assertFalse(claims.claimed("world", 0, 69, 0));
+        assertFalse(command(bob, "trust Bob"));
+        assertFalse(command(bob, "aclaim create"));
+        assertTrue(command(alice, "ct Bob"));
+        assertTrue(claims.canUse(bob, "world", 0, 64, 0));
+        assertFalse(claims.canBuild(bob, "world", 0, 64, 0));
+        assertFalse(command(alice, "containertrust Bob build"));
+        assertFalse(command(bob, "trustlist"));
+        assertTrue(command(alice, "claim trustlist"));
+        assertTrue(replies.stream().anyMatch(line -> line.contains("Bob") && line.contains("container")));
+        assertTrue(command(alice, "claimslist"));
+        assertTrue(replies.stream().anyMatch(line -> line.contains("#0") && line.contains("world")));
+        assertTrue(command(alice, "claim untrust Bob"));
+        assertFalse(claims.canUse(bob, "world", 0, 64, 0));
+        assertFalse(command(bob, "unclaim"));
+        assertFalse(command(alice, "claim abandon all"));
+        assertTrue(command(alice, "abandonclaim"));
+        assertTrue(command(alice, "claim create 4"));
+        assertTrue(command(bob, "CLAIM SHOW"));
+        assertEquals(12, markers.size());
+    }
+
+    @Test void showMarksFourCornersAndOnlyTheirTwoAdjacentNibs()
     {
         ok("claim 4");
         ok("show");
-        assertEquals(32, markers.size());
+        assertEquals(12, markers.size());
         for (int x = -4; x <= 4; x++)
             for (int z = -4; z <= 4; z++)
-                assertEquals(Math.abs(x) == 4 || Math.abs(z) == 4, markers.contains(new BlockPoint(x, 63, z)));
+                assertEquals(Math.abs(x) + Math.abs(z) >= 7, markers.contains(new BlockPoint(x, 63, z)));
+    }
+
+    @Test void shortSubdivisionEdgesCoalesceNibsWithoutReplacingGlowstone()
+    {
+        assertTrue(command(alice, "claim"));
+        assertTrue(command(alice, "claim sub 1"));
+        Map<BlockPoint, Integer> blocks = new HashMap<>();
+        assertTrue(claims.commandWithMarkers(bob, false, "world", 0, 64, 0, new String[]{"show"},
+                replies::add, (point, marker) -> assertNull(blocks.put(point, marker.blockId(89))), null));
+        assertEquals(8, blocks.size());
+        for (int x = -1; x <= 1; x++)
+            for (int z = -1; z <= 1; z++)
+                if (x != 0 || z != 0)
+                    assertEquals(x == 0 || z == 0 ? 41 : 89, blocks.get(new BlockPoint(x, 63, z)));
+    }
+
+    @Test void directionalExtensionAndExplicitPvpSettingsUseTheSameClaim()
+    {
+        assertTrue(command(alice, "create 2"));
+        String[] diagonal = LegacyCommands.parse("expandclaim", new String[]{"1"}, -45, 0);
+        assertTrue(claims.command(alice, false, "world", 0, 64, 0, diagonal, replies::add, markers::add));
+        assertTrue(claims.claimed("world", 3, 64, 3));
+        assertFalse(claims.claimed("world", -3, 64, -3));
+        assertTrue(command(alice, "claim expand -1"));
+        assertFalse(claims.claimed("world", 3, 64, 3));
+        assertTrue(claims.claimed("world", 3, 64, 2));
+        assertTrue(command(alice, "claimpvp off"));
+        assertTrue(command(alice, "claim pvp false"));
+        assertFalse(command(bob, "claimpvp on"));
+        assertFalse(command(alice, "claim pvp invalid"));
+        assertFalse(claims.canPvp("world", 3, 64, 2));
+        assertTrue(command(alice, "claimpvp true"));
+        assertTrue(claims.canPvp("world", 3, 64, 2));
     }
 
     @Test void showFindsTheLocalFloorAboveAndBelowFootLevelWithoutClimbingThroughACaveCeiling()
@@ -58,22 +129,22 @@ class LegacyClaimsTest
         ok("claim 4");
         assertTrue(claims.command(alice, false, "world", 0, 64, 0, new String[]{"show"},
                 replies::add, markers::add, (x, y, z) -> y <= 63 + x || y >= 75));
-        assertEquals(32, markers.size());
+        assertEquals(12, markers.size());
         for (BlockPoint p : markers) assertEquals(63 + p.x(), p.y());
     }
 
-    @Test void largePreviewsKeepAllSidesWithinOnePacketBudget()
+    @Test void largeRectanglesStillUseTwelveMarkers()
     {
         assertTrue(claims.command(alice, true, "world", 0, 64, 0,
                 new String[]{"admin", "511"}, replies::add, markers::add));
         ok("show");
-        assertTrue(markers.size() <= 512);
+        assertEquals(12, markers.size());
         for (int sign : new int[]{-1, 1})
         {
             assertTrue(markers.contains(new BlockPoint(sign * 511, 63, -511)));
             assertTrue(markers.contains(new BlockPoint(sign * 511, 63, 511)));
-            assertTrue(markers.stream().anyMatch(p -> p.x() == sign * 511 && Math.abs(p.z()) < 10));
-            assertTrue(markers.stream().anyMatch(p -> p.z() == sign * 511 && Math.abs(p.x()) < 10));
+            assertTrue(markers.stream().anyMatch(p -> p.x() == sign * 511 && Math.abs(p.z()) == 510));
+            assertTrue(markers.stream().anyMatch(p -> p.z() == sign * 511 && Math.abs(p.x()) == 510));
         }
     }
 
@@ -230,8 +301,9 @@ class LegacyClaimsTest
         ok("shape 0,0 8,0 8,3 3,3 3,8 0,8");
         ok("subshape 0,0 6,0 6,1 1,1 1,6 0,6");
         ok("show");
-        assertEquals(24, markers.size());
-        assertTrue(markers.contains(new BlockPoint(1, 63, 4)));
+        assertEquals(14, markers.size());
+        assertTrue(markers.contains(new BlockPoint(1, 63, 5)));
+        assertFalse(markers.contains(new BlockPoint(1, 63, 4)));
         assertFalse(markers.contains(new BlockPoint(6, 63, 4)));
         open();
         assertTrue(claims.claimed("world", 1, 64, 7));

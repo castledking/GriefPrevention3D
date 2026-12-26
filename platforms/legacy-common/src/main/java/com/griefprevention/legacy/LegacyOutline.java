@@ -7,10 +7,12 @@ import com.griefprevention.geometry.OrthogonalPoint2i;
 import com.griefprevention.protection.BlockPoint;
 
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
 /** Client-only outlines on the inclusive block coordinates used by the claim index. */
 final class LegacyOutline
@@ -20,12 +22,43 @@ final class LegacyOutline
 
     private LegacyOutline() {}
 
-    static void show(ClaimSnapshot claim, int y, Consumer<BlockPoint> show, LegacySurface surface)
+    static void show(ClaimSnapshot claim, int y, BiConsumer<BlockPoint, LegacyMarker> show, LegacySurface surface)
     {
         ClaimBounds b = claim.bounds();
         List<OrthogonalEdge2i> edges = b.isShaped() ? b.polygon().edges() : rectangle(b);
-        int low = claim.threeDimensional() ? b.minY() : Math.max(b.minY(), y - 1);
-        int high = claim.threeDimensional() ? b.maxY() : low;
+        if (claim.threeDimensional())
+        {
+            frame(edges, b.minY(), b.maxY(), show);
+            return;
+        }
+
+        // Place corners first. Two nibs can coincide on a short segment, and
+        // neither may overwrite a corner on a narrow or single-block claim.
+        Map<OrthogonalPoint2i, LegacyMarker> markers = new LinkedHashMap<>();
+        for (OrthogonalEdge2i edge : edges)
+        {
+            if (markers.size() == MAX_MARKERS) break;
+            markers.put(edge.start(), LegacyMarker.CORNER);
+        }
+        for (OrthogonalEdge2i edge : edges)
+        {
+            if (markers.size() == MAX_MARKERS) break;
+            if (edge.length() < 2) continue;
+            OrthogonalPoint2i a = edge.start(), end = edge.end();
+            int dx = Integer.compare(end.x(), a.x()), dz = Integer.compare(end.z(), a.z());
+            markers.putIfAbsent(new OrthogonalPoint2i(a.x() + dx, a.z() + dz), LegacyMarker.NIB);
+            if (markers.size() < MAX_MARKERS)
+                markers.putIfAbsent(new OrthogonalPoint2i(end.x() - dx, end.z() - dz), LegacyMarker.NIB);
+        }
+        int base = Math.max(b.minY(), y - 1);
+        markers.forEach((column, marker) -> {
+            BlockPoint point = project(column, base, b, surface);
+            if (point != null) show.accept(point, marker);
+        });
+    }
+
+    private static void frame(List<OrthogonalEdge2i> edges, int low, int high, BiConsumer<BlockPoint, LegacyMarker> show)
+    {
         int rims = high == low ? 1 : 2;
         int corners = Math.min(edges.size(), MAX_MARKERS / rims);
 
@@ -56,11 +89,7 @@ final class LegacyOutline
             for (int j = 1; j < vertical; j++)
                 points.add(new BlockPoint(a.x(), low + (int) (j * ((long) high - low) / vertical), a.z()));
         }
-        for (BlockPoint point : points)
-        {
-            if (claim.threeDimensional() || surface == null) show.accept(point);
-            else project(point, b, surface, show);
-        }
+        for (BlockPoint point : points) show.accept(point, LegacyMarker.FRAME);
     }
 
     private static List<OrthogonalEdge2i> rectangle(ClaimBounds b)
@@ -73,23 +102,24 @@ final class LegacyOutline
                 new OrthogonalEdge2i(se, sw), new OrthogonalEdge2i(sw, nw));
     }
 
-    private static void project(BlockPoint point, ClaimBounds b, LegacySurface surface, Consumer<BlockPoint> show)
+    private static BlockPoint project(OrthogonalPoint2i point, int base, ClaimBounds b, LegacySurface surface)
     {
         // Find the local floor rather than projecting straight onto a roof above the viewer.
-        int x = point.x(), y = point.y(), z = point.z();
+        int x = point.x(), y = base, z = point.z();
+        if (surface == null) return new BlockPoint(x, y, z);
         if (surface.solid(x, y, z))
         {
-            while (y < b.maxY() && y - point.y() < SEARCH_HEIGHT && surface.solid(x, y + 1, z)) y++;
+            while (y < b.maxY() && y - base < SEARCH_HEIGHT && surface.solid(x, y + 1, z)) y++;
         }
         else
         {
             do
             {
-                if (y <= b.minY() || point.y() - y >= SEARCH_HEIGHT) return;
+                if (y <= b.minY() || base - y >= SEARCH_HEIGHT) return null;
                 y--;
             }
             while (!surface.solid(x, y, z));
         }
-        show.accept(new BlockPoint(x, y, z));
+        return new BlockPoint(x, y, z);
     }
 }
