@@ -42,7 +42,7 @@ def run(args, directory, port, phase, launch):
             # Netty's optional BSD native transport is probed by the NeoForge log appender on Linux.
             if "io.netty.channel.kqueue" not in line and any(word in line for word in SERVER_ERRORS):
                 errors.append(line)
-            if args.neo_compat and "GP3D NeoForge filter registration completed on " in line:
+            if (args.neo_compat or args.neo_standalone) and "GP3D NeoForge filter registration completed on " in line:
                 observed_filters.add(line.split("registration completed on ", 1)[1].strip())
             output.put(line)
         output.put(None)
@@ -110,7 +110,7 @@ def run(args, directory, port, phase, launch):
                 console("list", "There are 0 of a max of")
                 print(f"Verified paired login {attempt}", flush=True)
         elif args.protection:
-            protection(VERSIONS[args.minecraft], port, phase, console)
+            protection(VERSIONS[args.minecraft], port, phase, console, not args.allow_cross_claim_hoppers)
         elif args.menu:
             # Pre-1.17 uses the older inventory transaction protocol and a
             # different field descriptor for the menu's slot list.
@@ -137,7 +137,7 @@ def run(args, directory, port, phase, launch):
         thread.join(5)
     if process.returncode or errors:
         raise RuntimeError(f"Server failed ({process.returncode}): {errors}")
-    if args.neo_compat and observed_filters != {"event loop", "server thread"}:
+    if (args.neo_compat or args.neo_standalone) and observed_filters != {"event loop", "server thread"}:
         raise RuntimeError(f"Missing NeoForge filter registration evidence: {observed_filters}")
 
 
@@ -164,7 +164,12 @@ def main():
     parser.add_argument("--server-dir", type=Path)
     parser.add_argument("--nio", action="store_true", help="Set use-native-transport=false on this disposable server")
     parser.add_argument("--no-compression", action="store_true", help="Disable the server's default packet compression")
-    parser.add_argument("--neo-compat", type=Path, help="Install the experimental 26.4 NeoForge login companion")
+    parser.add_argument("--allow-cross-claim-hoppers", action="store_true",
+                        help="Run the protection suite with HoppersRequireBuildTrust explicitly disabled")
+    compat = parser.add_mutually_exclusive_group()
+    compat.add_argument("--neo-compat", type=Path, help="Install the experimental 26.4 NeoForge login companion")
+    compat.add_argument("--neo-standalone", action="store_true",
+                        help="Verify the login mixin in a single experimental 26.4 NeoForge server JAR")
     parser.add_argument("--quilt-standalone", action="store_true",
                         help="Use the dedicated Quilt 26.4 adapter without Fabric API")
     mode = parser.add_mutually_exclusive_group()
@@ -175,10 +180,15 @@ def main():
     mode.add_argument("--protection", action="store_true",
                       help="Check players, blocks, chests, pistons, water, TNT and (on 26.4+) entities")
     args = parser.parse_args()
+    if args.allow_cross_claim_hoppers and not args.protection:
+        parser.error("--allow-cross-claim-hoppers requires --protection")
     if args.menu and (args.platform == "neoforge" or args.minecraft not in ("1.14", "1.14.4", "1.15.2", "1.16.5")):
         parser.error("--menu requires a Fabric or Quilt 1.14, 1.14.4, 1.15.2 or 1.16.5 test server")
-    if args.neo_compat and (args.platform != "neoforge" or args.minecraft not in ("26.4", "26.4.1") or args.boot_only):
-        parser.error("--neo-compat requires a NeoForge 26.4 or 26.4.1 client test")
+    if args.neo_compat or args.neo_standalone:
+        if args.platform != "neoforge" or args.minecraft not in ("26.4", "26.4.1") or args.boot_only:
+            parser.error("NeoForge login compatibility requires a NeoForge 26.4 or 26.4.1 client test")
+        if args.neo_standalone and not args.jar:
+            parser.error("--neo-standalone requires the standalone GP3D JAR")
     if args.login_control or args.login_pairs is not None:
         if args.platform != "neoforge" or args.minecraft not in VERSIONS:
             parser.error("Paired logins require NeoForge 26.2–26.4.1")
@@ -249,7 +259,10 @@ def main():
             # The flat world's sea level is -63. Allow unclaimed surface TNT damage
             # so the explosion control must succeed independently of claim protection.
             surface = "  BlockSurfaceOtherExplosions: false\n" if args.protection else ""
-            config.write_text(f"GriefPrevention:\n{surface}  Claims:\n    InitialBlocks: 1000\n")
+            hoppers = ""
+            if args.protection:
+                hoppers = "    HoppersRequireBuildTrust: " + ("false" if args.allow_cross_claim_hoppers else "true") + "\n"
+            config.write_text(f"GriefPrevention:\n{surface}  Claims:\n    InitialBlocks: 1000\n{hoppers}")
             metrics = server / "config/faststats/config.properties"
             metrics.parent.mkdir(parents=True)
             metrics.write_text("enabled=false\n")

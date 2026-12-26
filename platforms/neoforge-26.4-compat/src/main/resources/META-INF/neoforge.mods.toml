@@ -15,13 +15,13 @@ config="gp3d-neocompat.mixins.json"
 [[dependencies.gp3d_neocompat]]
 modId="neoforge"
 type="required"
-versionRange="[26.4.0.4-beta],[26.4.0.34-beta],[26.4.1.5-beta]"
+versionRange="${neoforgeRange}"
 ordering="NONE"
 side="SERVER"
 
 [[dependencies.gp3d_neocompat]]
 modId="minecraft"
 type="required"
-versionRange="[26.4],[26.4.1]"
+versionRange="${minecraftRange}"
 ordering="NONE"
 side="SERVER"

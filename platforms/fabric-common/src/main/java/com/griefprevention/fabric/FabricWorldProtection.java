@@ -4,7 +4,9 @@ import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.claims.ClaimTrustLevel;
 import com.griefprevention.compat.Compat;
+import com.griefprevention.fabric.mixin.CompoundContainerAccessor;
 import com.griefprevention.fabric.mixin.EntityAccessor;
+import com.griefprevention.fabric.mixin.ItemEntityAccessor;
 import com.griefprevention.messages.MessageKey;
 import com.griefprevention.persistence.ClaimDocument;
 import com.griefprevention.protection.BlockPoint;
@@ -41,6 +43,7 @@ import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.vehicle.VehicleEntity;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
@@ -49,6 +52,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.BaseFireBlock;
 import net.minecraft.world.level.block.DispenserBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.LecternBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
@@ -1196,13 +1200,22 @@ public final class FabricWorldProtection
         }
     }
 
-    private static ContainerLocation containerLocation(net.minecraft.world.Container container) {
-        if (container instanceof net.minecraft.world.level.block.entity.BlockEntity && ((net.minecraft.world.level.block.entity.BlockEntity) container).getLevel() instanceof ServerLevel)
-            return new ContainerLocation((ServerLevel) ((net.minecraft.world.level.block.entity.BlockEntity) container).getLevel(), ((net.minecraft.world.level.block.entity.BlockEntity) container).getBlockPos());
-        if (container instanceof Entity && ((com.griefprevention.fabric.mixin.EntityAccessor)((Entity) container)).griefPrevention$getLevel() instanceof ServerLevel)
-            return new ContainerLocation(((ServerLevel) ((com.griefprevention.fabric.mixin.EntityAccessor)((Entity) container)).griefPrevention$getLevel()), ((Entity) container).blockPosition());
+    private static @Nullable ContainerLocation containerLocation(Object inventory)
+    {
+        if (inventory instanceof BlockEntity)
+        {
+            BlockEntity tile = (BlockEntity) inventory;
+            Level level = tile.getLevel();
+            if (level instanceof ServerLevel) return new ContainerLocation((ServerLevel) level, tile.getBlockPos());
+        }
+        else if (inventory instanceof Entity)
+        {
+            Level level = ((EntityAccessor) inventory).griefPrevention$getLevel();
+            if (level instanceof ServerLevel) return new ContainerLocation((ServerLevel) level, ((Entity) inventory).blockPosition());
+        }
         return null;
     }
+
     /** A claim can be created or trust revoked while the player still has the menu open. */
     public static boolean mayUseOpenMenu(@NotNull ServerPlayer player)
     {
@@ -1210,10 +1223,9 @@ public final class FabricWorldProtection
         AbstractContainerMenu menu = player.containerMenu;
         if (protection == null || menu == player.inventoryMenu) return true;
         ClaimTrustLevel trust = protection.settings.blockUse().requiredTrust(BlockUseKind.CONTAINER);
-        if (trust == null) return true;
 
         // A shift-click or drag can affect a different inventory from the clicked
-        // slot. Check all backing blocks once per contiguous group of slots.
+        // slot. Resolve each contiguous group at its current location.
         Container last = null;
         for (Slot slot : FabricInventories.slots(menu))
         {
@@ -1224,16 +1236,18 @@ public final class FabricWorldProtection
         return true;
     }
 
-    private boolean mayUseMenuInventory(ServerPlayer player, Container inventory, ClaimTrustLevel trust)
+    private boolean mayUseMenuInventory(ServerPlayer player, Container inventory, @Nullable ClaimTrustLevel trust)
     {
         if (inventory instanceof CompoundContainer)
         {
-            com.griefprevention.fabric.mixin.CompoundContainerAccessor halves =
-                    (com.griefprevention.fabric.mixin.CompoundContainerAccessor) inventory;
+            CompoundContainerAccessor halves = (CompoundContainerAccessor) inventory;
             return mayUseMenuInventory(player, halves.griefPrevention$first(), trust)
                     && mayUseMenuInventory(player, halves.griefPrevention$second(), trust);
         }
-        if (!(inventory instanceof net.minecraft.world.level.block.entity.BlockEntity)) return true;
+        // Match handleEntityUse even when block container protection is disabled.
+        // A storage cart can cross a claim edge without the player closing its menu.
+        if (inventory instanceof Entity) trust = ClaimTrustLevel.CONTAINER;
+        if (trust == null) return true;
         ContainerLocation at = containerLocation(inventory);
         if (at == null || !applies(at.level)) return true;
         ClaimSnapshot claim = claims.findClaimAt(at.level, at.pos);
@@ -1242,26 +1256,42 @@ public final class FabricWorldProtection
         return false;
     }
 
-    public static boolean mayTransferItems(net.minecraft.world.Container source, net.minecraft.world.Container destination) {
+    public static boolean mayTransferItems(Container source, Container destination)
+    {
         FabricWorldProtection protection = active;
         if (protection == null || source == null || !protection.settings.hoppersRequireBuildTrust()) return true;
-        if (source instanceof net.minecraft.world.CompoundContainer) {
-            com.griefprevention.fabric.mixin.CompoundContainerAccessor halves = (com.griefprevention.fabric.mixin.CompoundContainerAccessor) source;
-            return mayTransferItems(halves.griefPrevention$first(), destination) && mayTransferItems(halves.griefPrevention$second(), destination);
+        if (source instanceof CompoundContainer)
+        {
+            CompoundContainerAccessor halves = (CompoundContainerAccessor) source;
+            return mayTransferItems(halves.griefPrevention$first(), destination)
+                    && mayTransferItems(halves.griefPrevention$second(), destination);
         }
-        if (destination instanceof net.minecraft.world.CompoundContainer) {
-            com.griefprevention.fabric.mixin.CompoundContainerAccessor halves = (com.griefprevention.fabric.mixin.CompoundContainerAccessor) destination;
-            return mayTransferItems(source, halves.griefPrevention$first()) && mayTransferItems(source, halves.griefPrevention$second());
+        if (destination instanceof CompoundContainer)
+        {
+            CompoundContainerAccessor halves = (CompoundContainerAccessor) destination;
+            return mayTransferItems(source, halves.griefPrevention$first())
+                    && mayTransferItems(source, halves.griefPrevention$second());
         }
-        ContainerLocation from = containerLocation(source), to = containerLocation(destination);
-        if (from == null || to == null || !protection.applies(from.level)) return true;
-        ClaimSnapshot a = protection.claims.findClaimAt(from.level, from.pos);
-        ClaimSnapshot b = protection.claims.findClaimAt(to.level, to.pos);
+        return protection.sameInventoryClaim(containerLocation(source), containerLocation(destination));
+    }
+
+    private boolean sameInventoryClaim(@Nullable ContainerLocation from, @Nullable ContainerLocation to)
+    {
+        if (from == null || to == null || !applies(from.level)) return true;
+        if (from.level != to.level) return false;
+        ClaimSnapshot a = claims.findClaimAt(from.level, from.pos);
+        ClaimSnapshot b = claims.findClaimAt(to.level, to.pos);
         return a == null ? b == null : b != null && java.util.Objects.equals(a.id(), b.id());
     }
-    public static boolean mayHopperPickup(net.minecraft.world.Container hopper, net.minecraft.world.entity.item.ItemEntity item) {
-        if (((com.griefprevention.fabric.mixin.ItemEntityAccessor)item).griefPrevention$getTarget() != null) return false;
-        return true;
+
+    public static boolean mayHopperPickup(Container hopper, ItemEntity item)
+    {
+        if (((ItemEntityAccessor) item).griefPrevention$getTarget() != null) return false;
+        FabricWorldProtection protection = active;
+        // Loose items have no source Container. Check the block containing the
+        // item before vanilla attempts to split its stack or consume the entity.
+        return protection == null || !protection.settings.hoppersRequireBuildTrust()
+                || protection.sameInventoryClaim(containerLocation(item), containerLocation(hopper));
     }
 
     // ---------------------------------------------------------------------------------------------

@@ -55,7 +55,7 @@ Add `--protection` to a client command above to run the following checks with tw
 4. The owner grants `/trust`. The guest breaks the torch. After the console replaces it and the owner runs `/untrust`, both actions are denied. The owner can still open the chest.
 5. The owner abandons the claim and recovers all 1,000 blocks. The guest opens the chest and breaks the torch again.
 
-Twice the guest holds a chest open across a change in access. Before claim creation and again before revocation after restart, the guest shift-clicks three diamonds out, then tries to take five more with the original window ID. The server must retain five in slot 1, leave slot 0 empty and remove exactly three diamonds from the guest during cleanup. On the Fabric 26.4.1 control build the guest took all eight. The shared fix checks block-backed slots at server-side click processing, including both halves of a double inventory. The live 26.x test uses a single chest. It does not establish protection for arbitrary inventory wrappers or moving storage entities.
+Twice the guest holds a chest open across a change in access. Before claim creation and again before revocation after restart, the guest shift-clicks three diamonds out, then tries to take five more with the original window ID. The server must retain five in slot 1, leave slot 0 empty and remove exactly three diamonds from the guest during cleanup. On the Fabric 26.4.1 control build the guest took all eight. The shared fix checks block-backed slots at server-side click processing, including both halves of a double inventory. The live 26.x test uses a single chest. Arbitrary inventory wrappers still need separate tests.
 
 The clients use normal protocol actions and GP3D commands. The console prepares the test area and checks the world. Successful chest access requires a chest screen packet. An unexpected screen fails the test. GP3D limits repeated denial messages, so after a rejected transfer the client waits for the matching action acknowledgement and a second command reply while checking that no screen opens. Each torch attempt requires its own acknowledgement and a server-side `execute if block` check for torch or air.
 
@@ -69,7 +69,11 @@ The protection run also checks the eastern edge of the 11×11 claim at x=105 bef
 - In a three-block channel, water at x=106 must flow to x=107 and stop at the claim. Once the owner abandons the claim, it must also flow to x=105.
 - Primed TNT above the boundary must appear, detonate and destroy glass at x=106. The adjacent glass at x=105 must survive until the test repeats after abandonment. The flat world's sea level is −63. The disposable protection config sets `BlockSurfaceOtherExplosions: false` so global surface protection cannot mask a missing claim check.
 
-For example, this runs the two-player check against NeoForge 26.4.1.
+The disposable world explicitly sets `Claims.HoppersRequireBuildTrust` to true. A diamond stack of three overlaps the collector from the adjacent block. The test checks both directions across the claim edge for hoppers, and inward from the claim into a stationary hopper minecart outside. Each collector must leave the diamonds intact and collect a local iron stack. A separate hopper tries to push emeralds into a claimed chest. After abandonment all transfers must succeed. Add `--allow-cross-claim-hoppers` to `--protection` to check the normal false setting throughout.
+
+On 26.4 and 26.4.1 the guest opens a storage minecart at x=106.5 and takes three emeralds. The console gives it horizontal velocity and the cart brakes on an unpowered rail at x=104. The second shift-click uses the original window. Five emeralds must stay in the cart without trust. After restart, container trust must allow the guest to take all eight. The test checks both inventories on the server.
+
+This runs the two-player check against NeoForge 26.4.1. For repeated logins and the held beta builds see the [login experiment](../../neoforge-26.4-compat/README.md).
 
 ```sh
 python3 -B "$test" 26.4.1 "$jar" --java "$java" --platform neoforge --protection \
@@ -140,6 +144,19 @@ The 2026-12-26 run verified both access changes in all 13 configurations. Fabric
 | NeoForge split | `d34269029e68c8c563c280c685ae672e853438ac459fb6a03cfe5ed2f55f5bcb` |
 | Quilt standalone | `0f5a8832eaa3b3dbb8b58f2d318dd1a9b0f80e5cad2626a3f7fa53fe3d6a0144` |
 | Universal for separate boot and linkage tests | `cfa084e40bb60e86bfd23ea88a1b684b426485172332709514087e4b0ed6ab19` |
+
+### Moving inventories and pickup results
+
+The 2026-12-26 Fabric 26.4.1 controls collected the overlapping diamonds and let a guest take the second stack from the moving cart. With the shared fixes all 13 protection and restart profiles passed. All exercised hopper pickup and chest transfer. Seven 26.4.x profiles also exercised the moving chest cart. Separate permissive runs passed on Fabric 26.4.1 and NeoForge 26.3.
+
+| Artifact | Profiles | SHA-256 |
+| --- | --- | --- |
+| Fabric split | Fabric 26.2–26.4.1 and Quilt 26.2–26.3 | `fcc705c20bdd3298ae3c3bb01062f98286870976afbbc1b4d8a5fc39212a1f5c` |
+| Quilt standalone | 26.4, 26.4.1 | `d12d63dbf7d14eb0bfebd795b1c540c2d6781679269a4b5716d8111c6941d58b` |
+| NeoForge split | 26.2, 26.3 | `1b63a199e33636d229cda1b0af2b9514d88f2c0db269dc9325395649f36db6de` |
+| Experimental NeoForge standalone | 26.4.0.4-beta, 26.4.0.34-beta, 26.4.1.5-beta | `a9c6c29ad70502f1b009905509b8a9d1bb7ef6b8d2133c203a528902a86256da` |
+
+For the independent linkage and boot pass the Universal JAR was `5b31ff4c034fb6f22a09d46b8a2d0a57269eb9bf6254062e88e6805bd27dc1c7`, built before the separate Bukkit minecart change. All 72 Fabric and NeoForge targets passed linkage, Mixin checks and GP3D status. NeoForge 1.21.2 (21.2.1-beta) timed out on process exit once after reporting all dimensions saved. Three individual runs then exited cleanly. The cause of that timeout remains unknown.
 
 ### NeoForge login control
 

@@ -175,8 +175,11 @@ class Client:
                     return
             elif packet_id == wire.open_screen:
                 window = number(frame)
-                if event not in ("chest", "hold chest") or b"container.chest" not in frame.read():
-                    raise RuntimeError(f"Unexpected screen for {self.name} while waiting for {event}")
+                title = frame.read()
+                if event == "cart" and b"entity.minecraft.chest_minecart" in title:
+                    return window
+                if event not in ("chest", "hold chest") or b"container.chest" not in title:
+                    raise RuntimeError(f"Unexpected screen {title!r} for {self.name} while waiting for {event}")
                 if event == "hold chest":
                     return window
                 self.send(19, varint(window))  # close container
@@ -233,12 +236,15 @@ class Client:
             self.wait("spawn", position)
         return varint(self.entities[position])
 
-    def take_boots(self, console, allowed):
-        # INTERACT with the main hand, a hit 0.25 blocks up the stand and no secondary action.
+    def interact(self, position):
+        # INTERACT with the main hand, a hit 0.25 blocks up and no secondary action.
         # LpVec3 packs scale 1 and three 15-bit components into a little-endian short and a big-endian int.
         packed = 1 | (16383 << 3) | (20479 << 18) | (16383 << 33)
         hit = struct.pack("<H", packed & 0xffff) + struct.pack(">I", packed >> 16)
-        self.send(26, self.entity_at((101.5, -60, 101.5)) + b"\0" + hit + b"\0")
+        self.send(26, self.entity_at(position) + b"\0" + hit + b"\0")
+
+    def take_boots(self, console, allowed):
+        self.interact((101.5, -60, 101.5))
         self.command("claimslist", b"1000 total")  # flush the interaction before sampling equipment
         holder = "entity LegacyGuest weapon.mainhand" if allowed else "entity @e[type=armor_stand,limit=1] armor.feet"
         console(f"execute if items {holder} minecraft:iron_boots", "Test passed")
@@ -326,7 +332,76 @@ def boundary_effects(console, claimed):
           flush=True)
 
 
-def protection(wire, port, phase, console):
+def storage_cart(console, guest, trusted):
+    # A chest minecart rolls from wilderness into the existing claim while the
+    # guest keeps the menu open. An unpowered rail brakes it inside the claim.
+    cart = "@e[type=chest_minecart,tag=storage,limit=1]"
+    console("tp LegacyGuest 104.5 -60 100.5 0 0")
+    guest.wait("position", (104.5, -60, 100.5))
+    console("fill 104 -60 99 107 -60 99 rail[shape=east_west]", "Successfully filled")
+    console("setblock 104 -60 99 powered_rail[shape=east_west]", "Changed the block")
+    console('summon chest_minecart 106.5 -59.9375 99.5 {Tags:["storage"]}', "Summoned")
+    console(f"item replace entity {cart} container.0 with emerald 3")
+    console(f"item replace entity {cart} container.1 with emerald 5")
+    console(f"execute as {cart} at @s if block ~ ~ ~ rail", "Test passed")
+    guest.interact((106.5, -59.9375, 99.5))
+    window = guest.wait("cart")
+    guest.shift_click(window, 0)
+    console(f"execute unless items entity {cart} container.0 *", "Test passed")
+    console(f"data merge entity {cart} {{Motion:[-0.22d,0d,0d]}}")
+    console("tick sprint 30", "Sprint completed")
+    console(f"execute as {cart} at @s if block ~ ~ ~ powered_rail", "Test passed")
+    guest.shift_click(window, 1)
+    guest.send(19, varint(window))
+    if trusted:
+        console(f"execute unless items entity {cart} container.* *", "Test passed")
+    else:
+        console(f'execute if data entity {cart} Items[{{Slot:1b,id:"minecraft:emerald",count:5}}]', "Test passed")
+    console("clear LegacyGuest emerald", f"Removed {8 if trusted else 3} item")
+    # Move the guest away before destroying the cart. The retained stack would
+    # otherwise drop at their feet and change the next empty-hand interaction.
+    console("tp LegacyGuest 100.5 -60 101.5 0 0")
+    guest.wait("position", (100.5, -60, 101.5))
+    console("kill " + cart)
+    console("fill 104 -60 99 107 -60 99 air", "Successfully filled")
+    console("kill @e[type=item,x=103,y=-61,z=98,dx=5,dy=3,dz=2]")
+    print(f"Verified moving chest cart, trusted={trusted}", flush=True)
+
+
+def hopper_effects(console, guarded):
+    # The item entity's bounding box overlaps the collector, its center does not.
+    # Stage the protected drop first. A denied pickup must not starve the next one.
+    cart = "@e[type=hopper_minecart,tag=collector,limit=1]"
+    console("setblock 105 -60 97 chest", "Changed the block")
+    console("setblock 106 -60 97 hopper[facing=west]", "Changed the block")
+    console("item replace block 106 -60 97 container.0 with emerald 2")
+    console("setblock 106 -60 100 hopper", "Changed the block")
+    console("setblock 105 -60 102 hopper", "Changed the block")
+    console("setblock 106 -60 95 rail", "Changed the block")
+    console('summon hopper_minecart 106.5 -59.9375 95.5 {Tags:["collector"]}', "Summoned")
+    cases = [("block 106 -60 100", 105.96, 106.5, 100),
+             ("block 105 -60 102", 106.04, 105.5, 102),
+             ("entity " + cart, 105.96, 106.5, 95)]
+    for _, edge, center, z in cases:
+        for x, item in [(edge, "diamond"), (center, "iron_ingot")]:
+            console(f'summon item {x} -59 {z + .5} {{Tags:["drop{z}"],NoGravity:1b,PickupDelay:32767s,'
+                    f'Motion:[0d,0d,0d],Item:{{id:"minecraft:{item}",count:3}}}}', "Summoned")
+    console("tick sprint 32", "Sprint completed")
+    source, destination = ("if", "unless") if guarded else ("unless", "if")
+    console(f"execute {source} items block 106 -60 97 container.* emerald", "Test passed")
+    console(f"execute {destination} items block 105 -60 97 container.* emerald", "Test passed")
+    for holder, _, _, z in cases:
+        console(f"execute if items {holder} container.* iron_ingot", "Test passed")
+        console(f"execute {destination} items {holder} container.* diamond", "Test passed")
+        console(f'execute {source} entity @e[type=item,tag=drop{z},nbt={{Item:{{id:"minecraft:diamond",count:3}}}}]', "Test passed")
+        console(f"kill @e[tag=drop{z}]")
+    console("kill " + cart)
+    console("fill 105 -60 95 106 -60 102 air", "Successfully filled")
+    console("kill @e[type=item,x=104,y=-61,z=94,dx=4,dy=3,dz=10]")
+    print("Verified hopper and cart pickups and block transfers, guarded=" + str(guarded), flush=True)
+
+
+def protection(wire, port, phase, console, guard_hoppers=True):
     def place_torch():
         console("setblock 102 -60 102 minecraft:torch", "Changed the block at 102, -60, 102")
 
@@ -371,6 +446,7 @@ def protection(wire, port, phase, console):
                 console("summon minecraft:armor_stand 101.5 -60 101.5", "Summoned")
                 console("item replace entity @e[type=armor_stand,limit=1] armor.feet with minecraft:iron_boots")
                 guest.hit_cow(console, False)
+                storage_cart(console, guest, False)
             owner.command("containertrust LegacyGuest", b"permission to access containers")
             guest.chest(True)
             guest.break_torch(console, False)
@@ -378,6 +454,7 @@ def protection(wire, port, phase, console):
                 guest.hit_cow(console, True)
                 guest.take_boots(console, False)
             boundary_effects(console, True)
+            hopper_effects(console, guard_hoppers)
         else:
             owner.command("claimslist", b" = 879 blocks")
             console("execute unless items entity LegacyGuest weapon.mainhand *", "Test passed")
@@ -385,6 +462,7 @@ def protection(wire, port, phase, console):
             guest.break_torch(console, False)
             if wire.protocol >= 778:
                 guest.take_boots(console, False)
+                storage_cart(console, guest, True)
             owner.command("trust LegacyGuest", b"permission to build in this claim")
             if wire.protocol >= 778:
                 guest.take_boots(console, True)
@@ -395,10 +473,12 @@ def protection(wire, port, phase, console):
             guest.break_torch(console, False)
             owner.chest(True)
             boundary_effects(console, True)
+            hopper_effects(console, guard_hoppers)
             owner.command("abandonclaim", b"1000 available claim blocks")
             guest.chest(True)
             guest.break_torch(console, True)
             boundary_effects(console, False)
+            hopper_effects(console, False)
     print("Verified " + phase + " protection")
 
 
