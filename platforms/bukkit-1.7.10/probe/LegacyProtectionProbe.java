@@ -297,11 +297,14 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
             case "completedSaved":
                 queued(args[0]);
                 break;
+            case "randomTicks":
+            case "randomResult":
+            case "randomPersisted":
             case "delayed":
                 try {
-                    runFixture("delayed");
+                    runFixture(args[0]);
                 } catch (ReflectiveOperationException error) {
-                    throw new AssertionError("Deferred update readback failed", error);
+                    throw new AssertionError("Machine probe " + args[0] + " failed", error);
                 }
                 break;
             case "readback":

@@ -52,6 +52,7 @@ public final class ForgeFixture
         GameRegistry.registerTileEntity(Machine.class, "gp3d_test_tile");
         MachineProbe.register();
         QueuedProbe.register();
+        RandomProbe.register();
     }
 
     public static final class Machine extends QueuedProbe.Source
@@ -200,6 +201,13 @@ public final class ForgeFixture
                     break;
                 case "lightning":
                     LightningProbe.start(w);
+                    break;
+                case "randomTicks":
+                    RandomProbe.start(w);
+                    break;
+                case "randomResult":
+                case "randomPersisted":
+                    RandomProbe.verify(w, "randomPersisted".equals(args[0]));
                     break;
                 case "queue":
                     QueuedProbe.start(w, machine, "saved".equals(args[1]));

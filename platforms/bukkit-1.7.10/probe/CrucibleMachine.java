@@ -39,6 +39,7 @@ public final class CrucibleMachine {
         GameRegistry.registerTileEntity(Machine.class, "gp3d_machine_tile");
         MachineProbe.register();
         QueuedProbe.register();
+        RandomProbe.register();
     }
 
     public static void install(World world) {
@@ -82,6 +83,12 @@ public final class CrucibleMachine {
     }
 
     public static void queueLive(World world) { QueuedProbe.start(world, machine, false); }
+
+    public static void randomTicks(World world) { RandomProbe.start(world); }
+
+    public static void randomResult(World world) { RandomProbe.verify(world, false); }
+
+    public static void randomPersisted(World world) { RandomProbe.verify(world, true); }
 
     public static void queueSaved(World world) { QueuedProbe.start(world, machine, true); }
 

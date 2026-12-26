@@ -226,6 +226,7 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
             send("gp3dprobe completed " + queue)
             wait("GP3D probe passed completed")
         print("Verified restored callbacks and saved outcomes after both claim edits", flush=True)
+        probe("randomPersisted")
         if visitor.complete("/claim too") != ["tools"] or visitor.complete("/getto") != ["/gettools"]:
             raise AssertionError("Missing kit aliases in Forge tab completion after restart")
         for label in ("claimkit", "claim tools", "gettools"):
@@ -537,6 +538,11 @@ def queued_updates(staff, member, command, send, wait):
             send("gp3dprobe completed live")
             wait("GP3D probe passed completed")
             print("Verified live callbacks after shrinking claim with two pending ticks", flush=True)
+            send("gp3dprobe randomTicks")
+            wait("GP3D probe passed randomTicks")
+            wait("GP3D random callbacks complete")
+            send("gp3dprobe randomResult")
+            wait("GP3D probe passed randomResult")
 
 
 def vanilla_pair(port, clients, send, wait, restart):

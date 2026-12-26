@@ -20,7 +20,7 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.Predicate;
 
-/** Scope a tile or scheduled block update to its source. The platform supplies the claim lookup. */
+/** Scope a tile or block update to its source. The platform supplies the claim lookup. */
 public final class MachineHooks
 {
     @FunctionalInterface
@@ -142,8 +142,8 @@ public final class MachineHooks
 
     public static void scheduled(Block block, World world, int x, int y, int z, Random random)
     {
-        // Vanilla physics has separate policies. A mod's scheduled block update may
-        // run many ticks after its initiating tile, and may have no tile of its own.
+        // Both scheduled and random ticks can run without a tile. Give a custom
+        // block its own origin while leaving vanilla physics to its usual policies.
         if (vanilla(block))
         {
             block.func_149674_a(world, x, y, z, random);

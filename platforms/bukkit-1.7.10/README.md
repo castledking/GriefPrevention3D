@@ -171,6 +171,8 @@ The table records the initial world-access probe. Both configurations loaded the
 
 The [shared machine probe](../forge-1.7.10/src/machineProbe/java/com/griefprevention/fixture/MachineProbe.java) also retains a combined inventory in both orientations, a chest with custom slot methods and a chest minecart. Both the allowed and denied controls must run. On all three hybrids the checks passed with the companion. Without it, Crucible logged a warning and allowed all four owner-profile fake-player actions in the negative control.
 
+The [random block tick fixture](../forge-1.7.10/src/machineProbe/java/com/griefprevention/fixture/RandomProbe.java) runs on Crucible 5.4 and both Thermos builds with the companion. After the claim shrinks, the game's chunk update loop selects a custom block inside the claim and another in wilderness. The companion now uses each block's own location for the same world and cached inventory checks as scheduled updates. The fixture checks local and cross-boundary changes in both directions, then checks the saved result after the claim expands, ownership changes and the server restarts.
+
 ### Hopper configuration and coverage
 
 On a 1.7.10 Bukkit server with FML, an absent `GriefPrevention.Claims.HoppersRequireBuildTrust` now defaults to `true`. Other Bukkit servers keep the previous default of `false`. **Existing configurations keep their value.** If an older hybrid installation wrote `false`, set it to `true` and use `/gpreload` to enable the checks. The plugin warns when checks are off on a hybrid or when it cannot find the Crucible companion. The companion remains necessary for direct machine access.

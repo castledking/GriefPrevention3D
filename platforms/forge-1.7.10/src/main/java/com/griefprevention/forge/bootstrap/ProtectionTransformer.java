@@ -214,10 +214,11 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                         break;
                 }
             }
-            if (server && (key.equals("func_147454_a(III" + BLOCK + "II)V") || key.equals("func_72955_a(Z)Z")))
+            if (server && (key.equals("func_147454_a(III" + BLOCK + "II)V")
+                    || key.equals("func_72955_a(Z)Z") || key.equals("func_147456_g()V")))
             {
-                // The priority overload may dispatch immediately. Normal delayed
-                // updates run later from the pending tick list, including after reload.
+                // Immediate, pending and random ticks invoke the same Block.updateTick.
+                // Only the priority overload is also a scheduling entry point.
                 if (method.name.equals("func_147454_a"))
                 {
                     InsnList prefix = new InsnList();
@@ -266,7 +267,7 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                     break;
             }
         }
-        int expected = world ? 6 : server ? 3 : chunk ? 5 : inventory ? 4 : fire || lightning ? 2 : custom ? declaredSlots : 1;
+        int expected = world ? 6 : server ? 4 : chunk ? 5 : inventory ? 4 : fire || lightning ? 2 : custom ? declaredSlots : 1;
         if (hopper) expected += machinesOnly ? 1 : 5; // shared insertion, native lookups, drop scan and pickup
         if (changes != expected)
             throw new IllegalStateException("GP3D did not find all required protection hooks in " + type + " (" + changes + ")");

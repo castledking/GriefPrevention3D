@@ -116,6 +116,7 @@ def exercise(owner, guest, console, restart, machine):
         console(None, "GP3D queued callback ran")
         probe("completedSaved")
         probe("completedLive")
+        probe("randomPersisted")
     probe("hoppers-on" if isinstance(guest, FmlClient) else "hoppers-off")
     # Protocol 5 Animation (arm swing). Require the real server event on both boots.
     line = console("gp3dprobe swing", "GP3D_SWING_PLAYER ")
@@ -219,6 +220,9 @@ def exercise(owner, guest, console, restart, machine):
                 console(None, "GP3D queued callback ran")
                 console(None, "GP3D queued callback ran")
                 probe("completedLive")
+                probe("randomTicks")
+                console(None, "GP3D random callbacks complete")
+                probe("randomResult")
             else:
                 # The newly enclosed chest must lose its shared stacks before shutdown.
                 console(None, "GP3D retained references exercised x=38")
