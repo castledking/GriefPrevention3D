@@ -22,8 +22,8 @@ jobs:
           cache: gradle
       - name: "Test"
         run: ./gradlew test
-      - name: "Verify the experimental standalone Quilt JAR"
-        run: ./gradlew -PlegacyPlatforms=true :quilt-26.4:check
+      - name: "Verify the experimental split JARs and standalone Quilt JAR"
+        run: ./gradlew -PlegacyPlatforms=true :checkSplitJars :quilt-26.4:check
 
   legacy:
     name: "Experimental server artifacts and shared tests"

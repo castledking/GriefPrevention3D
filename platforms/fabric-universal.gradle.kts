@@ -1019,9 +1019,50 @@ val checkUniversal = tasks.register("checkUniversal") {
     )
 }
 
-// Opt-in. Use the exact same target list, JVM and server installation as the linkage matrix.
-// The client test always copies that installation to a separate loopback world.
 if (findProject(":legacy-common") != null) {
+    // Opt-in candidates for hosts with a decimal 5 MB limit. Keep them outside
+    // build/libs and reuse the verified adapters, bootstrap and metadata verbatim.
+    val coreJar = project(":gp3d-core").tasks.named<Jar>("shadowJar").flatMap { it.archiveFile }
+    val splitDirectory = layout.buildDirectory.dir("experimental/split")
+    fun modJar(loader: String) = tasks.register<Jar>("split${loader}Jar") {
+        val family = loader.lowercase()
+        archiveBaseName.set("${project.name}-$loader")
+        archiveVersion.set(projectVersion)
+        destinationDirectory.set(layout.buildDirectory.dir("intermediates/split/$family"))
+        from(coreJar.map { zipTree(it) }) { exclude("META-INF/MANIFEST.MF") }
+        from(universalJar.flatMap { it.archiveFile }.map { zipTree(it) }) {
+            include("com/griefprevention/$family/**", "META-INF/griefprevention3d/$family-adapters.properties",
+                "alias.yml", "messages*.yml", "dev/faststats/**", "META-INF/faststats.properties",
+                "META-INF/faststats/griefprevention3d.token", "META-INF/licenses/**")
+            if (family == "fabric") {
+                include("fabric.mod.json", "griefprevention3d*.mixins.json")
+                exclude("griefprevention3d-neoforge-*.mixins.json")
+            } else {
+                include("META-INF/mods.toml", "META-INF/neoforge.mods.toml", "griefprevention3d-neoforge-*.mixins.json")
+            }
+        }
+    }
+    val fabricSplit = modJar("Fabric")
+    val neoforgeSplit = modJar("NeoForge")
+    val splitJars = tasks.register<Sync>("splitJars") {
+        into(splitDirectory)
+        from(bukkitJar) { rename { "${project.name}-Bukkit-$projectVersion.jar" } }
+        from(fabricSplit, neoforgeSplit)
+    }
+    tasks.register<Exec>("checkSplitJars") {
+        group = "verification"
+        description = "Verify the separate Bukkit, Fabric and NeoForge candidates against Universal and the 5 MB limit."
+        dependsOn(checkUniversalJar, splitJars)
+        doFirst {
+            commandLine("python3", "platforms/legacy-tests/split.py", projectVersion,
+                universalJar.get().archiveFile.get().asFile, bukkitJar.get().archiveFile.get().asFile,
+                coreJar.get().asFile, splitDirectory.get().asFile,
+                fabricTargets.joinToString(",") { it.minecraft }, neoforgeTargets.joinToString(",") { it.minecraft })
+        }
+    }
+
+    // Use the exact same target list, JVM and server installation as the linkage matrix.
+    // The client test always copies that installation to a separate loopback world.
     val clients = tasks.register("checkModernClients") {
         group = "verification"
         description = "Create a claim and verify the persisted balance after restart on every universal mod target."
