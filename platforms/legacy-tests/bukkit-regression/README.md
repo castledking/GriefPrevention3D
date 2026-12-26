@@ -26,6 +26,19 @@ On 2026-12-26 the [1.7.10 combat, siege and lightning fixes](../../bukkit-1.7.10
 
 A failed assertion or timeout gives a nonzero exit code. The printed temporary directory contains the disposable world, `initial.log`, `restart.log` and `clients.log` for diagnosis. Remove that directory after reviewing the logs. These checks cover specific Bukkit regressions. They do not establish complete protection coverage or verify rendering in a graphical client.
 
+## 20.0.0+paper candidate
+
+On 2026-12-26, the staged JAR with SHA-256 `a569db8f9b52ce9718fe81c7a4fc1a7f30a075d6d2fd4a34f0235902018e6871` passed the following two-player gameplay and restart checks. The servers ran on isolated local networks with protocol clients. No online authentication or external plugins were tested.
+
+| Server | Evidence on this JAR |
+| --- | --- |
+| [PaperSpigot 1.7.10](../../bukkit-1.7.10/README.md) ab9e48b | The first run hit a broken pipe on owner disconnect after resizing. An unchanged retry passed both boots and 49 probe checks, including claim kits, lightning, ignition, lava, siege, inventory windows, storage minecarts and hopper configuration reload. |
+| Spigot 1.8.8, Paper 1.21.11 build 133, Purpur 1.21.11 build 2568, Folia 1.21.11 build 14 | Each passed the standard run, including persisted trust, armor stand interactions, private investigation, resize, abandonment and item counts after revoking open chest access. The guest retained three diamonds and the chest retained five. |
+| Folia 1.21.11 build 14 | The sequential test recorded nine samples with both players in one region and nine with them in separate regions. The concurrency test observed two region threads. Revoking the manager stopped a pending grant and the revoked access stayed denied after restart. |
+| Paper 26.4.1 build 91 | The standard and glow suites passed across four boots. Seven glow checkpoints verified 12 private markers, immediate changes via `/gpglow`, `/claim glow` and `/claimglow`, and saved preferences after restart. |
+
+The offline environment blocked Mojang key refreshes, and the initial Folia run stopped on the runner's console error check. The supplemental 1.21.11 runs kept that diagnostic in the raw logs and excluded only that refresh error from the console check. Paper 133 also needed `-Dpaper.disableStartupVersionCheck=true` after the first run stopped on its update check. The first Folia concurrency attempts had a single scheduler thread and a floating-player disconnect. The passing fixture exposed CPU topology and used two region threads.
+
 ## Paper 26.4.1
 
 This opt-in check uses Python 3, Java 25 and the local [26.x protocol client](../modern/client26.py). Point it at a trusted Paper 26.4.1 directory containing `server.jar`, `cache/mojang_26.4.1.jar`, `plugins/GriefPrevention3D.jar` and your previously accepted `eula.txt`. Only those four files are copied. The test binds a new server to loopback, uses default English settings and deletes its temporary world on exit. Redirect output to retain both server logs.
