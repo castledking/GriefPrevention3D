@@ -2,6 +2,7 @@ package com.griefprevention.fixture;
 
 import io.netty.buffer.Unpooled;
 import net.minecraft.block.Block;
+import net.minecraft.block.material.Material;
 import net.minecraft.block.entity.ChestBlockEntity;
 import net.minecraft.block.entity.DropperBlockEntity;
 import net.minecraft.block.entity.HopperBlockEntity;
@@ -25,6 +26,20 @@ import java.util.Random;
 
 final class Blocks
 {
+    abstract static class TickBlock extends Block
+    {
+        public static final int ID = 245;
+
+        TickBlock() { super(Material.STONE); }
+
+        void schedule(World world, int x, int y, int z, int delay)
+        {
+            // Exercise the separate queue restoration path on the inside-to-outside row.
+            if (z == 111) world.loadScheduledTick(x, y, z, this, delay, 0);
+            else world.scheduleTick(x, y, z, this, delay);
+        }
+    }
+
     static final int[] INVENTORIES = {54, 23, 61, 117, 154, 158}; // Chest, dispenser, furnace, brewing stand, hopper, dropper
 
     static void insert(TestMachine machine, Inventory inventory, boolean allowed)

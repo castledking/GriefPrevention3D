@@ -12,6 +12,8 @@ import net.minecraft.block.entity.FurnaceBlockEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.living.player.PlayerEntity;
 import net.minecraft.entity.projectile.ArrowEntity;
+import net.minecraft.inventory.DoubleInventory;
+import net.minecraft.inventory.slot.InventorySlot;
 import net.minecraft.item.BedItem;
 import net.minecraft.item.BucketItem;
 import net.minecraft.item.DoorItem;
@@ -57,7 +59,7 @@ public final class HistoricalServer
                 ServerPlayerEntity.class, ServerPlayNetworkHandler.class, PistonBaseBlock.class,
                 FireBlock.class, FlowingLiquidBlock.class, Explosion.class, BucketItem.class, DispenserBlock.class,
                 ArrowEntity.class, World.class, WorldChunk.class, ChestBlockEntity.class,
-                DispenserBlockEntity.class, FurnaceBlockEntity.class};
+                DispenserBlockEntity.class, FurnaceBlockEntity.class, DoubleInventory.class, InventorySlot.class};
         Path folder = Paths.get("config", "GriefPrevention3D");
         authenticated = Game.authenticated(server);
         LegacyClaims.checkIdentityMode(folder, authenticated);
@@ -141,8 +143,11 @@ public final class HistoricalServer
         Preview previous = previews.remove(id);
         if (previous != null) previous.restore(player);
         Preview preview = new Preview(player.world);
-        claims.command(id, Game.admin(player), world(player.world), x, y, z, args,
+        boolean success = claims.command(id, Game.admin(player), world(player.world), x, y, z, args,
                 message -> Game.message(player, message), point -> preview.show(player, point));
+        if (success && !"show".equalsIgnoreCase(args[0]) && !"blocks".equalsIgnoreCase(args[0])
+                && !"pvp".equalsIgnoreCase(args[0]))
+            connected.forEach((viewer, actor) -> OpenWindows.recheck(claims, (ServerPlayerEntity) viewer, actor));
         if (!preview.points.isEmpty()) previews.put(id, preview);
     }
 

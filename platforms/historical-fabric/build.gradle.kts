@@ -153,7 +153,7 @@ for (beta in listOf(true, false)) {
                 if (fixture) {
                     archiveFileName.set("fixture-$platform-$game.jar")
                     destinationDirectory.set(layout.buildDirectory.dir("fixtures"))
-                    val probe = if (beta) ", \"StationProbeMixin\"" else ""
+                    val probe = if (beta) ", \"StationProbeMixin\", \"StationRegistryMixin\"" else ", \"BlockRegistryMixin\""
                     inputs.property("probe", probe)
                     from("src/fixture/resources") { expand("probe" to probe) }
                 } else {
@@ -165,7 +165,7 @@ for (beta in listOf(true, false)) {
                     val values = mapOf("version" to project.version, "platform" to platform,
                         "minecraft" to if (beta) "1.0.0-beta.7.3" else game,
                         "extraMixin" to if (beta) ", \"ExplosionFireMixin\"$station"
-                            else ", \"BlockUpdateAccessor\", \"DoubleInventoryAccessor\", \"HopperMixin\", \"HopperCartMixin\"")
+                            else ", \"BlockUpdateAccessor\", \"HopperMixin\", \"HopperCartMixin\"")
                     inputs.properties(values)
                     from("src/common/resources") { expand(values) }
                 }

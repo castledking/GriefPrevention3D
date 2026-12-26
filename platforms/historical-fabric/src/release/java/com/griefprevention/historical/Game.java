@@ -19,6 +19,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.network.packet.s2c.play.BlockUpdateS2CPacket;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.server.entity.living.player.ServerPlayerEntity;
 import net.minecraft.text.LiteralText;
 import net.minecraft.world.World;
@@ -35,8 +36,8 @@ public final class Game
     static boolean authenticated(MinecraftServer server) { return server.isOnlineMode(); }
 
     static final int MAX_Y = 255;
-    static final Class<?>[] TARGETS = {BlockUpdateS2CPacket.class, HopperBlockEntity.class, DropperBlock.class,
-            BrewingStandBlockEntity.class, HopperMinecartEntity.class, InventoryMinecartEntity.class, DoubleInventory.class};
+    static final Class<?>[] TARGETS = {ServerWorld.class, BlockUpdateS2CPacket.class, HopperBlockEntity.class, DropperBlock.class,
+            BrewingStandBlockEntity.class, HopperMinecartEntity.class, InventoryMinecartEntity.class};
 
     public static boolean inventory(Inventory target)
     {

@@ -1,6 +1,7 @@
 package com.griefprevention.fixture;
 
 import net.minecraft.block.Block;
+import net.minecraft.block.material.Material;
 import net.minecraft.entity.projectile.ArrowEntity;
 import net.minecraft.entity.vehicle.BoatEntity;
 import net.minecraft.inventory.Inventory;
@@ -14,6 +15,18 @@ import net.minecraft.world.World;
 
 final class Blocks
 {
+    abstract static class TickBlock extends Block
+    {
+        static final int ID = 190;
+
+        TickBlock() { super(ID, Material.STONE); }
+
+        void schedule(World world, int x, int y, int z, int delay)
+        {
+            world.scheduleTick(x, y, z, ID, delay);
+        }
+    }
+
     static final int[] INVENTORIES = {54, 23, 61}; // Chest, dispenser, furnace
 
     static void insert(TestMachine machine, Inventory chest, boolean allowed) { /* No hopper API in Beta. */ }

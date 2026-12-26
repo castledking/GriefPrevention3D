@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -86,14 +87,14 @@ def release_clients(port, restart):
             command(owner, "show", "Claim #")
             owner.wait(lambda: sum(p[0] == 41 for _, p in owner.blocks[before:]) == count, "boundary markers")
 
-        def chest(allowed):
+        def chest(allowed, hold=False):
             before = len(guest.opened)
             guest.click(8, 104, 109)
             # The reply establishes that the server finished processing the click.
             command(guest, "blocks", "Remaining claim blocks")
             if len(guest.opened) != before + int(allowed):
                 raise AssertionError(f"Unexpected chest access, expected {allowed}")
-            if allowed:
+            if allowed and not hold:
                 guest.send(0x0D, guest.opened[-1][:1])
 
         fixture(owner, "prepare")
@@ -120,9 +121,19 @@ def release_clients(port, restart):
             fixture(guest, "pvp")
         else:
             markers(4)
+            fixture(guest, "deferred")
             chest(True)
             fixture(guest, "allowed")
+            fixture(guest, "stock")
+            chest(True, hold=True)
+            window = guest.opened[-1][:1]
+            # Left-click the first stack onto the cursor. Reuse the original
+            # window ID after revocation and verify both inventories directly.
+            guest.send(0x0E, window + struct.pack(">hbhbhbhh", 0, 0, 1, 0, 57, 3, 0, -1))
+            fixture(guest, "carried")
             command(owner, "untrust GuestTester", "Updated claim #")
+            guest.send(0x0E, window + struct.pack(">hbhbhbhh", 1, 0, 2, 0, 57, 5, 0, -1))
+            fixture(guest, "retained")
             fixture(guest, "denied")
             chest(False)
             command(owner, "delete", "Updated claim #")

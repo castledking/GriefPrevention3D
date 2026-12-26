@@ -15,7 +15,6 @@ import static com.griefprevention.fixture.Blocks.put;
 final class TestMachine extends BlockEntity
 {
     private static final int BASE_Y = 114;
-    private final ServerPlayerEntity observer;
     private final Target inside;
     private final Target outside;
     private final DoubleInventory mixed;
@@ -24,14 +23,14 @@ final class TestMachine extends BlockEntity
     static void install(ServerPlayerEntity player)
     {
         // Register one-shot ticks only. No unregistered tile is serialized to the chunk.
-        player.world.blockEntities.add(new TestMachine(player.world, 12, 105, 11, 13, null));
-        player.world.blockEntities.add(new TestMachine(player.world, 10, 111, 9, 12, player));
+        ScheduledMachine.BLOCK.install(player.world);
+        player.world.blockEntities.add(new TestMachine(player.world, 12, 105, 11, 13));
+        player.world.blockEntities.add(new TestMachine(player.world, 10, 111, 9, 12));
     }
 
-    private TestMachine(World world, int x, int z, int inside, int outside, ServerPlayerEntity observer)
+    private TestMachine(World world, int x, int z, int inside, int outside)
     {
         this.world = world;
-        this.observer = observer;
         this.x = x;
         this.y = BASE_Y;
         this.z = z;
@@ -78,8 +77,8 @@ final class TestMachine extends BlockEntity
         attempt(inside, x == 10);
         attempt(outside, x == 12);
         Blocks.insert(this, mixed, false);
+        ScheduledMachine.BLOCK.enqueue(world, z);
         markRemoved();
-        if (observer != null) Blocks.reply(observer, "verified environment");
     }
 
     private void attempt(Target target, boolean allowed)

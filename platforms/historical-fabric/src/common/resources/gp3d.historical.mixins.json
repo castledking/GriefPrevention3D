@@ -5,7 +5,8 @@
   "compatibilityLevel": "JAVA_8",
   "server": [
     "ServerMixin", "PlayersMixin", "CommandMixin", "MiningMixin", "UseMixin",
-    "MachineMixin", "ChunkMachineMixin", "WorldWriteMixin", "ChunkWriteMixin", "InventoryMixin",
+    "InventorySlotAccessor", "DoubleInventoryAccessor",
+    "MachineMixin", "ScheduledTickMixin", "ChunkMachineMixin", "WorldWriteMixin", "ChunkWriteMixin", "InventoryMixin",
     "EntityMixin", "DamageMixin", "ArrowMixin", "PistonPowerMixin", "PistonMixin", "FireMixin", "LiquidMixin",
     "DispenserMixin", "ExplosionMixin", "BucketMixin"${extraMixin}
   ],

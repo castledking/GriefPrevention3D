@@ -5,6 +5,8 @@ import net.minecraft.network.packet.ChatMessagePacket;
 import net.minecraft.network.packet.CloseInventoryMenuPacket;
 import net.minecraft.network.packet.DisconnectPacket;
 import net.minecraft.network.packet.OpenInventoryMenuPacket;
+import net.minecraft.network.packet.InventoryMenuClickSlotPacket;
+import net.minecraft.item.ItemStack;
 import net.minecraft.network.packet.PlayerUsePacket;
 import net.minecraft.network.packet.HandshakePacket;
 import net.minecraft.network.packet.LoginPacket;
@@ -28,6 +30,8 @@ public final class BetaClient implements Closeable
     private final DataInputStream input;
     private final DataOutputStream output;
     private int x, z, markers, opens;
+    private int heldWindow = -1;
+    private boolean keepOpen;
 
     private BetaClient(int port, String name) throws IOException
     {
@@ -54,7 +58,8 @@ public final class BetaClient implements Closeable
 
     private void await(Predicate<Packet> condition, String description) throws IOException
     {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        // New Beta worlds drain a large backlog of scheduled ticks after spawn.
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(description.equals("environment") ? 30 : 10);
         String last = "";
         while (System.nanoTime() < deadline)
         {
@@ -92,7 +97,9 @@ public final class BetaClient implements Closeable
             if (packet instanceof BlockUpdatePacket && ((BlockUpdatePacket) packet).block == 41) markers++;
             if (packet instanceof OpenInventoryMenuPacket)
             {
-                send(new CloseInventoryMenuPacket(((OpenInventoryMenuPacket) packet).menuId));
+                int id = ((OpenInventoryMenuPacket) packet).menuId;
+                if (keepOpen) heldWindow = id;
+                else send(new CloseInventoryMenuPacket(id));
                 opens++;
             }
             if (packet instanceof ChatMessagePacket) last = ((ChatMessagePacket) packet).message;
@@ -130,6 +137,16 @@ public final class BetaClient implements Closeable
         click();
         command("blocks", "Remaining claim blocks");
         if (opens != before + (permitted ? 1 : 0)) throw new AssertionError("Chest access " + permitted);
+    }
+
+    private void take(int slot, int count) throws IOException
+    {
+        InventoryMenuClickSlotPacket click = new InventoryMenuClickSlotPacket();
+        click.menuId = heldWindow;
+        click.slot = slot;
+        click.interactionId = (short) (slot + 1);
+        click.item = new ItemStack(57, count, 0);
+        send(click);
     }
 
     private void show(int expected) throws IOException
@@ -210,8 +227,19 @@ public final class BetaClient implements Closeable
             else
             {
                 owner.show(4);
+                guest.fixture("deferred");
                 guest.fixture("allowed");
+                guest.fixture("stock");
+                guest.keepOpen = true;
+                guest.chest(true);
+                guest.keepOpen = false;
+                guest.take(0, 3);
+                guest.fixture("carried");
                 owner.command("untrust GuestTester", "Updated claim #");
+                guest.await(packet -> packet instanceof CloseInventoryMenuPacket
+                        && ((CloseInventoryMenuPacket) packet).id == guest.heldWindow, "server window close");
+                guest.take(1, 5);
+                guest.fixture("retained");
                 guest.fixture("denied");
                 guest.chest(false);
                 owner.command("delete", "Updated claim #");

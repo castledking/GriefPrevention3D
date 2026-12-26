@@ -1,0 +1,31 @@
+package com.griefprevention.historical.mixin;
+
+import com.griefprevention.historical.MachineAccess;
+import net.minecraft.block.Block;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.world.World;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.Random;
+
+@Mixin(ServerWorld.class)
+abstract class ScheduledTickMixin
+{
+    @Inject(method = {"scheduleTick(IIILnet/minecraft/block/Block;II)V", "loadScheduledTick(IIILnet/minecraft/block/Block;II)V"},
+            at = @At("HEAD"), cancellable = true, require = 2)
+    private void gp3d$queue(int x, int y, int z, Block block, int delay, int priority, CallbackInfo ci)
+    {
+        if (!MachineAccess.canSchedule((World) (Object) this, x, y, z, block)) ci.cancel();
+    }
+
+    @Redirect(method = {"scheduleTick(IIILnet/minecraft/block/Block;II)V", "doScheduledTicks(Z)Z"}, require = 2,
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/block/Block;tick(Lnet/minecraft/world/World;IIILjava/util/Random;)V"))
+    private void gp3d$scheduled(Block block, World world, int x, int y, int z, Random random)
+    {
+        MachineAccess.scheduled(block, world, x, y, z, random);
+    }
+}

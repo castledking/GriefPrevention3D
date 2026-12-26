@@ -1,11 +1,14 @@
 package com.griefprevention.historical;
 
+import net.minecraft.block.Block;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.entity.ChestBlockEntity;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.WorldChunk;
 
-/** Origin of a synchronous block-entity tick. World and inventory hooks share this scope. */
+import java.util.Random;
+
+/** Origin shared by the world and inventory hooks during a tile or scheduled block tick. */
 public final class MachineAccess
 {
     private static final ThreadLocal<MachineAccess> CURRENT = ThreadLocal.withInitial(MachineAccess::new);
@@ -14,26 +17,61 @@ public final class MachineAccess
 
     private MachineAccess() {}
 
+    private boolean enter(World world, int x, int y, int z)
+    {
+        // Snapshot before calling mod code. A nested tick retains the initiating machine.
+        if (origin != null) return false;
+        origin = world;
+        this.x = x;
+        this.y = y;
+        this.z = z;
+        return true;
+    }
+
     public static void tick(World world, BlockEntity tile)
     {
         MachineAccess scope = CURRENT.get();
-        // Snapshot before calling mod code. A nested tick retains the initiating machine.
-        if (scope.origin != null)
-        {
-            tile.tick();
-            return;
-        }
-        scope.origin = world;
-        scope.x = tile.x;
-        scope.y = tile.y;
-        scope.z = tile.z;
+        boolean entered = scope.enter(world, tile.x, tile.y, tile.z);
         try
         {
             tile.tick();
         }
         finally
         {
-            scope.origin = null;
+            if (entered) scope.origin = null;
+        }
+    }
+
+    private static boolean vanilla(Block block)
+    {
+        // All supported intermediary mappings keep vanilla blocks in net.minecraft.
+        return block != null && block.getClass().getName().startsWith("net.minecraft.");
+    }
+
+    public static boolean canSchedule(World world, int x, int y, int z, Block block)
+    {
+        // A machine must not activate a remote custom block as a new local actor.
+        return CURRENT.get().origin == null || vanilla(block) || allowed(world, x, y, z);
+    }
+
+    public static void scheduled(Block block, World world, int x, int y, int z, Random random)
+    {
+        // Keep vanilla physics on its existing policies. A custom scheduled block
+        // runs independently of any tile and may have been queued many ticks ago.
+        if (vanilla(block))
+        {
+            block.tick(world, x, y, z, random);
+            return;
+        }
+        MachineAccess scope = CURRENT.get();
+        boolean entered = scope.enter(world, x, y, z);
+        try
+        {
+            block.tick(world, x, y, z, random);
+        }
+        finally
+        {
+            if (entered) scope.origin = null;
         }
     }
 

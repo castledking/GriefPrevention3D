@@ -4,6 +4,7 @@ import com.griefprevention.fixture.mixin.PlayerAccess;
 import net.minecraft.block.entity.DispenserBlockEntity;
 import net.minecraft.entity.projectile.ArrowEntity;
 import net.minecraft.entity.vehicle.BoatEntity;
+import net.minecraft.inventory.Inventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.server.entity.living.player.ServerPlayerEntity;
 import net.minecraft.util.math.BlockPos;
@@ -58,6 +59,37 @@ public final class TestWorld
                 return;
             case "machine":
                 TestMachine.verify(world);
+                ScheduledMachine.verify(world);
+                break;
+            case "deferred":
+                ScheduledMachine.verify(world);
+                break;
+            case "stock":
+                put(world, 9, 103, 109, 1, 0);
+                put(world, 9, 105, 109, 0, 0);
+                put(world, 9, 104, 109, 54, 0);
+                Inventory stock = (Inventory) world.getBlockEntity(8, 104, 109);
+                stock.setItem(0, new ItemStack(byId(57), 3));
+                stock.setItem(1, new ItemStack(byId(57), 5));
+                break;
+            case "carried":
+            case "retained":
+                boolean open = action.equals("carried");
+                Inventory chest = (Inventory) world.getBlockEntity(8, 104, 109);
+                ItemStack cursor = player.inventory.getCursorItem();
+                int count = 0;
+                for (ItemStack stack : player.inventory.items)
+                    if (stack != null && stack.getItem() == new ItemStack(byId(57)).getItem()) count += stack.size;
+                check(open ? player.menu.slots.size() == 90 : player.menu == player.playerMenu, "window " + action);
+                check(open ? cursor != null && cursor.size == 3 : cursor == null, "cursor " + action);
+                check(count == (open ? 0 : 3), "player inventory " + action);
+                check(chest.getItem(0) == null && chest.getItem(1) != null && chest.getItem(1).size == 5,
+                        "stored stack " + action);
+                if (!open)
+                {
+                    player.inventory.items[player.inventory.selectedSlot] = null;
+                    put(world, 9, 104, 109, 0, 0);
+                }
                 break;
             case "denied":
             case "allowed":
