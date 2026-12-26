@@ -458,6 +458,14 @@ if (findProject(":legacy-common") != null) {
             ":forge-1.7.10:probeJar", ":forge-1.7.10:hybridProbeJar", ":forge-1.7.10-compat:check")
         commandLine("python3", "-B", "platforms/legacy-tests/artifacts.py", project.version.toString())
     }
+    if (findProject(":quilt-26.4") != null) {
+        tasks.register<Exec>("stageReleaseAssets") {
+            group = "distribution"
+            description = "Stage six checked server JARs and offline Modrinth metadata for CASTLEDCODEX."
+            dependsOn("checkPomVersion", "checkSplitJars", "checkLegacyPlatforms", ":quilt-26.4:checkRangedQuilt")
+            commandLine("python3", "-B", "platforms/legacy-tests/release_assets.py", project.version.toString())
+        }
+    }
     tasks.register("checkLegacyServers") {
         group = "verification"
         description = "Run the loopback Poseidon, historical loader and Forge suites with -PlegacyEula=..."

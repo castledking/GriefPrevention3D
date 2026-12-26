@@ -22,8 +22,8 @@ jobs:
           cache: gradle
       - name: "Test"
         run: ./gradlew test
-      - name: "Verify experimental split, standalone Quilt and NeoForge login JARs"
-        run: ./gradlew -PlegacyPlatforms=true :checkSplitJars :quilt-26.4:check :neoforge-26.4-compat:check
+      - name: "Verify the six release candidates and experimental adapters"
+        run: ./gradlew -PlegacyPlatforms=true :stageReleaseAssets :quilt-26.4:check :neoforge-26.4-compat:check
 
   legacy:
     name: "Experimental server artifacts and shared tests"

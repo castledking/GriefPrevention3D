@@ -1,4 +1,9 @@
-plugins { java }
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+
+plugins {
+    java
+    id("com.gradleup.shadow") apply false
+}
 
 group = rootProject.group
 version = rootProject.version
@@ -62,4 +67,36 @@ servers.last().configure { mustRunAfter(servers.first()) }
 tasks.register("checkQuiltServers") {
     group = "verification"
     dependsOn(servers)
+}
+
+// The first five adapter packages are already isolated in the Fabric split. Relocate
+// only the standalone 26.4 implementation, keeping its shared bootstrap package.
+val ranged = sourceSets.create("ranged") {
+    compileClasspath += sourceSets.main.get().compileClasspath
+}
+tasks.named<JavaCompile>(ranged.compileJavaTaskName) {
+    options.release.set(8)
+    options.compilerArgs.add("-Xlint:-options")
+}
+val relocateQuilt by tasks.registering(ShadowJar::class) {
+    archiveClassifier.set("adapter")
+    destinationDirectory.set(layout.buildDirectory.dir("intermediates"))
+    configurations.set(emptyList())
+    from(sourceSets.main.get().output) { include("com/griefprevention/fabric/**/*.class") }
+    relocate("com.griefprevention.fabric", "com.griefprevention.quilt") {
+        exclude("com.griefprevention.fabric.bootstrap.**")
+    }
+}
+val checkRangedQuilt by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Build and check the Quilt-only candidate for the tested modern Quilt releases."
+    val fabricJar = rootProject.tasks.named<Jar>("splitFabricJar").flatMap { it.archiveFile }
+    val adapter = relocateQuilt.flatMap { it.archiveFile }
+    val entry = ranged.output.classesDirs.singleFile.resolve("com/griefprevention/fabric/bootstrap/RangedQuiltBootstrap.class")
+    dependsOn(verifyQuiltJar, ":checkSplitJars", relocateQuilt, ranged.classesTaskName)
+    inputs.files(fabricJar, adapter, quiltJar, entry, file("ranged.py"), file("../legacy-tests/modern/results.csv"))
+    outputs.file(layout.buildDirectory.file("ranged/GriefPrevention3D-Quilt-$version.jar"))
+    outputs.file(layout.buildDirectory.file("reports/ranged.json"))
+    commandLine("python3", "-B", "ranged.py", fabricJar.get().asFile, adapter.get().asFile, quiltJar.get().asFile,
+        entry, version.toString())
 }
