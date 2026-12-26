@@ -1,6 +1,6 @@
 # Legacy Minecraft compatibility
 
-**Development branch `feat/legacy-platforms`** · test record for the 19.3.9 development checkout · 2026-12-25
+**Development branch `feat/legacy-platforms`** · test record for the 19.3.9 development checkout · 2026-12-26
 
 The version string matches the starting checkout. Previously published 19.3.9 files do not include these changes. This work adds opt-in builds and tests. All new targets are **experimental**. No new target has full protection coverage or production approval.
 
@@ -25,12 +25,12 @@ Use exactly the server profile shown. The JAR column omits the common `GriefPrev
 | Beta 1.7.3 | Ornithe Gen2, Fabric 0.19.3, Java 8 | Ornithe-b1.7.3 | Functional, two clients and restart |
 | Beta 1.7.3 | Ornithe Gen1 server, Quilt 0.31.0-beta.9, Java 8 | OrnitheGen1-b1.7.3 | Functional, two clients and restart. Gen2 blocked at loader mapping lookup |
 | Beta 1.7.3 | Babric upstream intermediary, Fabric 0.19.3, Java 8 | Babric-b1.7.3 | Functional, two clients and restart |
-| 1.7.10 | CraftBukkit b3108jnks and Spigot 1649, Java 8 | Universal | Functional on each, two clients and restart |
+| 1.7.10 | CraftBukkit b3108jnks and Spigot 1649, Java 8 | Universal or Bukkit | Functional on each, two clients and restart |
 | 1.7.10 | Ornithe Gen2, Fabric 0.19.3 and Quilt 0.31.0-beta.9, Java 8 | Ornithe-1.7.10 | Functional on each, two clients and restart |
 | 1.7.10 | Legacy Fabric, Fabric 0.19.3, Java 8 | LegacyFabric-1.7.10 | Functional, two clients and restart |
 | 1.7.10 | Forge 10.13.4.1614, Java 8 | Forge-1.7.10 | Functional, FML clients, custom machine and restart |
 | 1.7.10 | Crucible 5.4, Java 8 | Universal alone | Functional Bukkit tests, **failed** cross-claim machine isolation |
-| 1.7.10 | Crucible 5.4, Java 8 | Universal plus Crucible-1.7.10 | Functional, FML clients, custom machine and restart |
+| 1.7.10 | Crucible 5.4, Java 8 | Universal or Bukkit, plus Crucible-1.7.10 | Functional, FML clients, custom machine and restart |
 | 1.7.10 | Thermos 57 and 58 alpha, Java 8 | Universal | **Blocked** in stock SpecialSource before plugin enable |
 | 1.7.10 | Thermos 57 and 58 alpha, Forge 1614, Java 8 | Thermos-1.7.10 plus Crucible-1.7.10 | Functional on each stock server with FML clients, machine guards and restart. Intermittent login timeouts observed during testing |
 | 1.7.10 | Original Cauldron | No verified original distribution | Untested. A Cauldron banner on a fork is insufficient |
@@ -41,17 +41,19 @@ Each historical functional row includes creating, resizing, trusting, reopening 
 
 | Suite | Geometry, use and visualization | Environmental and entity checks | Important remaining cases |
 | --- | --- | --- | --- |
-| [Beta Bukkit](poseidon/README.md) | Protocol 14, chest, digging, placement, marker and restoration. Nested, shaped and 3D event checks | Powered piston and sticky pull, water, lava, buckets, blast, controlled fire, sword and bow hits, dispenser arrows and eggs, boat damage, Nether beds and offline UUID refusal | Unattended spread, authenticated logins, earlier Bukkit revisions |
+| [Beta Bukkit](poseidon/README.md) | Protocol 14, single and double chests, denied placement item counts, digging, marker and restoration. Nested, shaped and 3D event checks | Powered piston and sticky pull, water, lava, buckets, blast, controlled fire, sword and bow hits, dispenser arrows and eggs, boat damage, Nether beds and offline UUID refusal | Unattended spread, authenticated logins, earlier Bukkit revisions |
 | [Bukkit 1.7.10](bukkit-1.7.10/README.md) | Protocol 5, chest, extension, private marker packets, 3D and shaped subdivisions and nesting | Bukkit events for piston, fluid, explosion, fire, double chest, hopper, cow, PvP | Full vanilla physics, other plugins, database migration |
-| [Historical Fabric and Quilt](historical-fabric/README.md) | Protocol 14 or 5, chest, stick, 3D and shaped edges, real placement and mining, synthetic player checks | Pistons, water, fire, blast, boats, arrows, PvP, dispensers, synchronous custom tile writes, cached chests and 1.7.10 mixed drop pickup by hoppers and carts | Other projectiles, deferred jobs, mutable stack references, raw storage edits and arbitrary mod inventories |
+| [Historical Fabric and Quilt](historical-fabric/README.md) | Protocol 14 or 5, chest, stick, 3D and shaped edges, real placement and mining, synthetic player checks | Pistons, water, fire, blast, boats, arrows, PvP, dispensers, synchronous custom tile writes, cached chests, mixed drops and 1.7.10 inventory helpers with double chests, carts and a custom tile | Other projectiles, deferred jobs, mutable stack references, raw storage edits and arbitrary mod inventories |
 | [Native Forge](forge-1.7.10/README.md) | FML, chest and private marker, 3D and shaped events, custom machine, multi-place and fake-player events | Powered piston, bucket dispenser, water, deterministic fire spread, blast, PvP, boats, direct hopper transfers, 3D floors, double chests, minecarts and mixed drops | Raw storage arrays, retained item stacks, off-thread actions, altered world methods |
-| [Crucible and Thermos](bukkit-1.7.10/README.md#crucible-machine-test) | Bukkit suite plus fake players with generic and owner profiles, multi-placement and actual tile ticks | The companion guarded World and Chunk writes, tile access and cached chests. With transfer checks enabled, Bukkit blocked crossing pushes and cart pulls through 3D floors | Other inventories, delayed work, automation networks and specific modpacks |
+| [Crucible and Thermos](bukkit-1.7.10/README.md#crucible-machine-test) | Bukkit suite plus fake players with generic and owner profiles, multi-placement and actual tile ticks | The companion guarded world and chunk writes, tile access, cached double inventories, overridden slots and carts. Bukkit blocked cross-claim pushes, pulls and loose-item pickup | Other inventories, delayed work, automation networks and specific modpacks |
 
 **Machine protection needs the right pair of files.** On [stock Thermos](bukkit-1.7.10/README.md#stock-thermos) the dedicated plugin adapts the normal Bukkit bytecode for its older remapper. Both Thermos and Crucible need the companion for the tested machines. Native Forge uses one standalone mod. A synthetic tile initially crossed the boundary through direct chunk methods and a cached chest. The shared guards now recheck those operations during the tick. Forge verified both inventories and both block states again after restart. No arbitrary modpack has been verified.
 
-**Hybrid hopper checks are opt-in.** The real inventory tests enabled `GriefPrevention.Claims.HoppersRequireBuildTrust` on all three hybrids. The default is `false`. Each server blocked a stationary push across a claim edge and a hopper cart pulling from a chest through a subdivision floor. Both transfer types succeeded in wilderness and within one claim. The listener checks the block occupied by the cart, including fractional entity positions. Moving carts on rails remain unverified.
+**Check existing hybrid configurations.** New 1.7.10 Forge/Bukkit configurations enable `GriefPrevention.Claims.HoppersRequireBuildTrust`. An explicit `false` survives upgrades and produces a warning. CraftBukkit and Spigot retain the old default of `false`. All five servers passed the missing-key, persisted-value and explicit override checks. The hybrid fixtures caught an item crossing a 3D floor through loose-item pickup. The fix checks the block occupied by each item and collector. All three hybrids denied pickup through the floor and across a horizontal edge while allowing wilderness and same-claim controls. [Detailed checks](bukkit-1.7.10/README.md#hopper-configuration-and-coverage) distinguish world scans from direct transfers. Moving carts on rails remain unverified.
 
-The final four Beta Bukkit runs each completed three launches without the earlier socket exceptions. UberBukkit still logged an exception on a second shutdown after saving. A clean control reproduced it without plugins. All four reloaded the claims. See the [Beta logs and limits](poseidon/README.md#reproduce-the-compatibility-tests).
+**Cached inventories.** On 1.7.10, denying a slot write after a hopper consumed the incoming stack could lose the item. The historical loader and Forge paths now check both halves of a combined inventory before insertion. Native Forge and the companion also check retained cart and custom tile inventory methods. A custom API that mutates raw storage, a retained stack or a deferred job still needs separate testing.
+
+**Beta Bukkit.** All four hosts completed the three-launch suite. A denied placement beside the claimed chest left the guest's item count intact. When a double chest straddled the boundary, the wilderness half opened a 54-slot window for the owner and a container-trusted guest. Revocation denied access again. Deletion restored access. Inventory movement within an open window remains unverified. UberBukkit logged its second-shutdown exception after saving, also seen without plugins. See the [Beta logs and limits](poseidon/README.md#reproduce-the-compatibility-tests).
 
 **Optional APIs change the result.** Legacy Fabric API 1.13.5 and OSL 0.28.0 passed the respective 1.7.10 Fabric suites. Beta OSL needed a test client that reads packet 250. StationAPI 2.0.0-alpha.6.5 passed both loopback clients and restart using the server fixture’s packet registry. The standalone vanilla protocol decoder still fails on packet 254. On Ornithe 1.7.10 Fabric, Legacy Fabric API 1.18.3 passed alongside OSL 0.28.0 or 0.19.3. Permissions module warnings remain. OSL 0.28.0 failed on Quilt and in combination with API 1.19.0 or 1.25.0 on Fabric, including without GP3D. Quilt with OSL 0.18.0 completed gameplay but threw during shutdown. The runner now rejects this failure even with exit code zero. [Exact API combinations and reproduction steps](historical-fabric/README.md#optional-api-probes).
 
@@ -63,7 +65,7 @@ The [86 recorded client runs](legacy-tests/modern/results.csv) include all 50 Fa
 
 [Spigot 1.8.8 and Paper 1.21.11 build 133](legacy-tests/bukkit-regression/README.md), [Purpur 1.21.11 build 2568](https://api.purpurmc.org/v2/purpur/1.21.11/2568) and [Folia 1.21.11 build 14](https://fill.papermc.io/v3/projects/folia/versions/1.21.11/builds/14) passed two-client checks for chest and precise armor stand interactions, trust tiers, persisted equipment, revocation, resizing, stick inspection and abandonment. [Folia region checks](legacy-tests/bukkit-regression/README.md#folia-region-changes) confirmed nine paired observations in separate regions and nine in the same region, including trust changes, reconnection and a restart. [Concurrent Folia checks](legacy-tests/bukkit-regression/README.md#concurrent-folia-claims) also verified separate-thread creation, trust changes, deletion and a race over one shared block column. The same winner retained exclusive chest access after restart. Concurrent changes to an existing shared claim remain untested. Other modern Bukkit-family combinations were not replayed.
 
-The unit suites passed 549 Bukkit tests, 276 core tests, 662 loader and build-tool tests, 12 shared legacy tests and six Beta identity tests. GPExpansion and [GPFlags 5.14 source](https://github.com/akdukaan/GPFlags/tree/a8e4f98e9ec0d4b1ee88493ddf918fbbc25bcec0) compiled against the Bukkit API. GPFlags uses Java 11’s `String.isBlank()`. Only its addon check needs the newer language level. Supply `-PgpFlagsRepo=/path/to/GPFlags` and `-PgpExpansionRepo=/path/to/GPExpansion` to enable both optional checks outside the default checkout layout.
+The unit suites passed 550 Bukkit tests, 276 core tests, 662 loader and build-tool tests, 12 shared legacy tests and six Beta identity tests. GPExpansion and [GPFlags 5.14 source](https://github.com/akdukaan/GPFlags/tree/a8e4f98e9ec0d4b1ee88493ddf918fbbc25bcec0) compiled against the Bukkit API. GPFlags uses Java 11’s `String.isBlank()`. The GPExpansion check uses a Java 25 compiler for its Paper 26.1.2 dependency and keeps the Java 21 target. Both addon checks passed with Gradle running on JDK 21. Supply `-PgpFlagsRepo=/path/to/GPFlags` and `-PgpExpansionRepo=/path/to/GPExpansion` to enable both optional checks outside the default checkout layout.
 
 The [Quilt server installer](https://quiltmc.org/en/install/server/) ran the existing Universal JAR with the matching Fabric API through 26.3. The last row covers the separate experimental build.
 
@@ -79,7 +81,9 @@ The tested 26.4 loader profile for Quilt 0.30.2 was unavailable from the install
 
 The [two-player test](legacy-tests/modern/README.md#two-player-protection) passed on Fabric and NeoForge 26.2, 26.3, 26.4 and 26.4.1, and Quilt 26.2 through 26.4.1 with the artifacts listed above. Across twelve combinations, clients attempted 96 chest interactions and 72 torch breaks. Each run checked container trust versus build trust, revocation, the 879-block balance after restart and the full 1,000-block refund after abandonment. All six 26.4 and 26.4.1 combinations also verified cow damage and armor stand equipment against the required trust tiers. The remaining versions have the narrower single-client claim and restart test.
 
-**NeoForge login stability remains open.** Both 26.4 betas passed the expanded tests with Java NIO. Some default-transport sessions failed during vanilla login in NeoForge's network filter registration. [Repeated 26.4.1 login controls](legacy-tests/modern/README.md#neoforge-login-control) reproduced the failure without GP3D on both transports. The matrix records successful sessions and does not establish consistent connectivity.
+The [expanded two-player suite](legacy-tests/modern/README.md#two-player-protection) powered pistons, released water and detonated TNT at a claim edge before and after restart. It repeated the water and TNT controls after abandonment. Successful sessions covered Fabric, NeoForge and Quilt on 26.2, 26.3, 26.4 and 26.4.1. Those sessions include different builds. The tests distinguish claim protection from the global surface-explosion setting.
+
+**NeoForge 26.4.x login stability blocks release.** Both pinned betas intermittently failed to register `neoforge:vanilla_filter` during vanilla login. With an empty mods directory and default compression, both failed on the second pair of clients. The 26.2 and 26.3 controls each completed ten pairs. Neither Java NIO nor disabling compression reliably resolves it. [Runs and controls](legacy-tests/modern/README.md#neoforge-login-control) include failed restarts as well as successful sessions.
 
 ## Architecture decisions
 
@@ -134,6 +138,7 @@ The first task checks the shared code and nine separate artifacts. The second ad
 tools=$(mktemp -d)
 npm install --prefix "$tools" --ignore-scripts --no-audit --no-fund minecraft-protocol@1.68.0
 export NODE_PATH="$tools/node_modules"
+./gradlew -PlegacyPlatforms=true :checkSplitJars
 ./gradlew -PlegacyPlatforms=true :checkModernClients
 ./gradlew -PlegacyPlatforms=true :quilt-26.4:check :quilt-26.4:checkQuiltServers
 # Individual examples
@@ -146,6 +151,16 @@ The modern client task depends on the existing boot and linkage tasks. The stand
 
 ## Packaging and release policy
 
-Ordinary builds keep the existing Universal JAR and public loader/version metadata. Its size in this run was 5,504,248 bytes, below the repository limit of 5,639,043 bytes but above 5 MB. The separate Thermos plugin is 1,584,949 bytes, and the tested standalone Quilt JAR is 1,297,734 bytes. Each other opt-in artifact is below 670 KB. The new opt-in CI job verifies Java 8 bytecode, mapping targets, bootstrap metadata, isolation, sizes and SHA-256 hashes. It retains **only** the local compatibility report.
+Ordinary builds keep the existing Universal JAR and public metadata. The JDK 21 Gradle run produced 5,504,943 bytes for Universal, under the repository's 5,639,043-byte cap but over the requested 5 MB. Use `./gradlew -PlegacyPlatforms=true :checkSplitJars` for separate test candidates under `build/experimental/split/`. Install one matching JAR in place of Universal. The hybrid companion requirements above still apply.
+
+| Candidate | Bytes on this build | Client and restart evidence across builds |
+| --- | ---: | --- |
+| Bukkit | 1,695,060 | CraftBukkit and Spigot 1.7.10, Crucible 5.4 with companion, Spigot 1.8.8, Paper, Purpur and Folia 1.21.11 |
+| Fabric | 3,087,500 | Fabric 1.14, 1.16, 1.18.2, 1.21.11 and 26.2–26.4.1. Quilt 26.2 and 26.3 with Fabric API |
+| NeoForge | 2,534,379 | 1.20.2, 1.21.10, 1.21.11 and 26.2–26.4.1. Intermittent login failures on both 26.4 betas |
+
+The [split verifier](legacy-tests/split.py) compares Bukkit byte for byte with the plugin and all file contents with the same build's Universal JAR. It checks that each mod has its own adapter set, descriptors and Mixins, that the union covers every Universal file, and that no split exceeds 5,000,000 bytes. Local negative controls rejected a missing alias file, a Bukkit descriptor in Fabric and a 5,000,001-byte JAR. CI builds and verifies the three candidates. The negative controls ran locally. JDK 21 and 25 builds can produce different bytecode and hashes. The evidence above samples each adapter and does not repeat the entire Universal version matrix.
+
+The report at `build/reports/legacy/split.json` contains SHA-256 hashes, per-loader draft game lists and `publish: false`. The Bukkit draft covers only the additional 1.7.10 experiment. The NeoForge draft holds 26.4 and 26.4.1 pending stable logins. Existing release settings and assembled runtime ranges are unchanged. The separate Thermos plugin is 1,585,333 bytes and standalone Quilt is 1,297,753 bytes on the JDK 21 build. Each other experimental JAR is below 670 KB.
 
 [The manifest generator](legacy-tests/artifacts.py) writes `build/reports/legacy/artifacts.json` with draft GitHub asset labels and [Modrinth version fields](https://docs.modrinth.com/api/operations/createversion/). The [standalone Quilt check](quilt-26.4/verify.py) writes a separate report at `platforms/quilt-26.4/build/reports/quilt.json` for exactly 26.4 and 26.4.1 with the Quilt loader. Publication is disabled. Do not union these tags into the existing universal release. Ornithe Gen1 and Gen2 need distinct profiles despite sharing the same Modrinth tag, and the two hybrid files have no suitable standalone loader tag. The Bukkit 1.7.10 and Quilt experiments do not change the published version ranges. Any future release needs profile-specific verification and matching changes to the external publisher.
