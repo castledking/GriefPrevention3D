@@ -12,6 +12,7 @@ import com.griefprevention.claims.ClaimSnapshotIndex;
 import com.griefprevention.claims.ClaimTrustLevel;
 import com.griefprevention.claims.ClaimTrustSnapshot;
 import com.griefprevention.persistence.ClaimDocument;
+import com.griefprevention.persistence.ClaimFileStore;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -75,7 +76,7 @@ public final class FabricClaimRepository implements ClaimRepository
     synchronized int reload()
     {
         this.claimBlocks.reload();
-        FabricClaimFileStore.LoadedClaims loaded = FabricClaimFileStore.load(this.dataFolder, logger);
+        ClaimFileStore.LoadedClaims loaded = ClaimFileStore.load(this.dataFolder, logger::info);
         this.claimIndex.rebuild(loaded.snapshots());
         this.documentsByClaimId.clear();
         for (ClaimDocument document : loaded.documents())
@@ -523,26 +524,7 @@ public final class FabricClaimRepository implements ClaimRepository
             throw new IllegalArgumentException("Edit trust is owner-only.");
         }
         String normalized = requireIdentifier(identifier);
-        updateTrust(inheritingClaimIds(targets), trust -> {
-            Map<String, ClaimTrustLevel> permissions = new LinkedHashMap<>(trust.permissionsByIdentifier());
-            Set<String> managers = new LinkedHashSet<>(trust.managerIdentifiers());
-            Set<String> neighbors = new LinkedHashSet<>(trust.neighborIdentifiers());
-            // Manage, neighbor and interaction trust are independent tracks, as in Paper's setPermission.
-            if (level == ClaimTrustLevel.MANAGE)
-            {
-                managers.add(normalized);
-            }
-            else if (level == ClaimTrustLevel.NEIGHBOR)
-            {
-                neighbors.add(normalized);
-            }
-            else
-            {
-                permissions.put(normalized, level);
-            }
-            return new ClaimTrustSnapshot(trust.ownerId(), permissions, managers, neighbors,
-                    trust.deniedIdentifiers(), trust.pvpTrustedIdentifiers(), trust.pveTrustedIdentifiers());
-        });
+        updateTrust(inheritingClaimIds(targets), trust -> trust.grant(normalized, level));
     }
 
     /**
@@ -556,20 +538,7 @@ public final class FabricClaimRepository implements ClaimRepository
             throws IOException
     {
         String normalized = requireIdentifier(identifier);
-        updateTrust(descendantIds(targets), trust -> {
-            Map<String, ClaimTrustLevel> permissions = new LinkedHashMap<>(trust.permissionsByIdentifier());
-            Set<String> managers = new LinkedHashSet<>(trust.managerIdentifiers());
-            Set<String> neighbors = new LinkedHashSet<>(trust.neighborIdentifiers());
-            Set<String> pvp = new LinkedHashSet<>(trust.pvpTrustedIdentifiers());
-            Set<String> pve = new LinkedHashSet<>(trust.pveTrustedIdentifiers());
-            permissions.remove(normalized);
-            managers.remove(normalized);
-            neighbors.remove(normalized);
-            pvp.remove(normalized);
-            pve.remove(normalized);
-            return new ClaimTrustSnapshot(trust.ownerId(), permissions, managers, neighbors,
-                    trust.deniedIdentifiers(), pvp, pve);
-        });
+        updateTrust(descendantIds(targets), trust -> trust.revoke(normalized));
     }
 
     /** Clears all trust, including deny entries, in each claim and all its subdivisions. */
@@ -1174,7 +1143,7 @@ public final class FabricClaimRepository implements ClaimRepository
             @NotNull List<ClaimDocument> documents)
             throws IOException
     {
-        FabricClaimFileStore.save(this.dataFolder, documents, this.nextClaimId);
+        ClaimFileStore.save(this.dataFolder, documents, this.nextClaimId);
         List<ClaimSnapshot> snapshots = new ArrayList<>();
         Map<Long, ClaimDocument> byId = new LinkedHashMap<>();
         for (ClaimDocument document : documents)

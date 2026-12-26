@@ -8,6 +8,7 @@ import com.griefprevention.geometry.OrthogonalPoint2i;
 import com.griefprevention.geometry.OrthogonalPolygon;
 import com.griefprevention.persistence.ClaimDataSchema;
 import com.griefprevention.persistence.ClaimDocument;
+import com.griefprevention.persistence.ClaimFileStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.apache.logging.log4j.Logger;
@@ -38,7 +39,7 @@ class FabricClaimFileStoreTest
     {
         Path dataFolder = this.tempDir.resolve("GriefPreventionData");
 
-        FabricClaimFileStore.LoadedClaims loaded = FabricClaimFileStore.load(dataFolder, LOGGER);
+        ClaimFileStore.LoadedClaims loaded = ClaimFileStore.load(dataFolder, LOGGER::info);
 
         assertTrue(loaded.documents().isEmpty());
         assertTrue(loaded.snapshots().isEmpty());
@@ -109,7 +110,7 @@ class FabricClaimFileStoreTest
                     Modified Date: 1779679843818
                 """.formatted(owner, builder), StandardCharsets.UTF_8);
 
-        FabricClaimFileStore.LoadedClaims loaded = FabricClaimFileStore.load(dataFolder, LOGGER);
+        ClaimFileStore.LoadedClaims loaded = ClaimFileStore.load(dataFolder, LOGGER::info);
 
         assertEquals(2, loaded.documents().size());
         assertEquals(30L, loaded.nextClaimId());
@@ -224,7 +225,7 @@ class FabricClaimFileStoreTest
                 Map.of()
         );
 
-        FabricClaimFileStore.save(dataFolder, List.of(parentDocument, childDocument), 14L);
+        ClaimFileStore.save(dataFolder, List.of(parentDocument, childDocument), 14L);
         Path parentFile = claimDataFolder.resolve("12.yml");
         String yaml = Files.readString(parentFile, StandardCharsets.UTF_8);
 
@@ -244,7 +245,7 @@ class FabricClaimFileStoreTest
         assertEquals("leave-me-alone",
                 Files.readString(claimDataFolder.resolve("_addon-index"), StandardCharsets.UTF_8));
 
-        FabricClaimFileStore.LoadedClaims loaded = FabricClaimFileStore.load(dataFolder, LOGGER);
+        ClaimFileStore.LoadedClaims loaded = ClaimFileStore.load(dataFolder, LOGGER::info);
 
         assertEquals(List.of(parentDocument, childDocument), loaded.documents());
         assertEquals(14L, loaded.nextClaimId());
@@ -265,7 +266,7 @@ class FabricClaimFileStoreTest
         Files.writeString(claimDataFolder.resolve("1.yml"), claimYaml(1L, null), StandardCharsets.UTF_8);
         Files.writeString(claimDataFolder.resolve("2.yml"), claimYaml(2L, 1L), StandardCharsets.UTF_8);
 
-        FabricClaimFileStore.LoadedClaims loaded = FabricClaimFileStore.load(dataFolder, LOGGER);
+        ClaimFileStore.LoadedClaims loaded = ClaimFileStore.load(dataFolder, LOGGER::info);
 
         assertEquals(2, loaded.documents().size());
         assertEquals(3L, loaded.nextClaimId());
@@ -314,9 +315,9 @@ class FabricClaimFileStoreTest
         );
 
         assertThrows(IllegalStateException.class,
-                () -> FabricClaimFileStore.load(futureData, LOGGER));
+                () -> ClaimFileStore.load(futureData, LOGGER::info));
         assertThrows(IllegalStateException.class,
-                () -> FabricClaimFileStore.load(malformedData, LOGGER));
+                () -> ClaimFileStore.load(malformedData, LOGGER::info));
     }
 
     @Test
@@ -329,7 +330,7 @@ class FabricClaimFileStoreTest
         Files.writeString(legacy, "possible legacy claim", StandardCharsets.UTF_8);
 
         assertThrows(IllegalStateException.class,
-                () -> FabricClaimFileStore.load(dataFolder, LOGGER));
+                () -> ClaimFileStore.load(dataFolder, LOGGER::info));
         assertTrue(Files.isRegularFile(legacy));
     }
 
@@ -364,7 +365,7 @@ class FabricClaimFileStoreTest
                 Modified Date: 1779681984295
                 """, StandardCharsets.UTF_8);
 
-        FabricClaimFileStore.LoadedClaims loaded = FabricClaimFileStore.load(dataFolder, LOGGER);
+        ClaimFileStore.LoadedClaims loaded = ClaimFileStore.load(dataFolder, LOGGER::info);
         ClaimDocument document = loaded.documents().getFirst();
         ClaimTrustSnapshot trust = loaded.trustByClaimId().get(1L);
 
@@ -374,12 +375,12 @@ class FabricClaimFileStoreTest
         assertTrue(trust.neighborIdentifiers().contains("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"));
         assertTrue(trust.neighborIdentifiers().contains("[gp3d.vip]"));
 
-        FabricClaimFileStore.save(dataFolder, loaded.documents(), loaded.nextClaimId());
+        ClaimFileStore.save(dataFolder, loaded.documents(), loaded.nextClaimId());
         String saved = Files.readString(claimDataFolder.resolve("1.yml"), StandardCharsets.UTF_8);
         assertTrue(saved.contains("Neighbors:"));
         assertTrue(saved.contains("allowAllNeighbors: true"));
 
-        FabricClaimFileStore.LoadedClaims reloaded = FabricClaimFileStore.load(dataFolder, LOGGER);
+        ClaimFileStore.LoadedClaims reloaded = ClaimFileStore.load(dataFolder, LOGGER::info);
 
         assertEquals(loaded.documents(), reloaded.documents());
         assertTrue(reloaded.trustByClaimId().get(1L).neighborIdentifiers().contains("[gp3d.vip]"));
@@ -429,15 +430,15 @@ class FabricClaimFileStoreTest
                     Modified Date: 1779681984295
                 """, StandardCharsets.UTF_8);
 
-        FabricClaimFileStore.LoadedClaims loaded = FabricClaimFileStore.load(dataFolder, LOGGER);
+        ClaimFileStore.LoadedClaims loaded = ClaimFileStore.load(dataFolder, LOGGER::info);
         assertRevokedInheritedGrant(loaded.trustByClaimId());
 
         // The restart: the server writes the loaded graph back out and boots from what it wrote.
-        FabricClaimFileStore.save(dataFolder, loaded.documents(), loaded.nextClaimId());
+        ClaimFileStore.save(dataFolder, loaded.documents(), loaded.nextClaimId());
         assertTrue(Files.readString(claimDataFolder.resolve("28.yml"), StandardCharsets.UTF_8)
                 .contains("Denied:"));
 
-        FabricClaimFileStore.LoadedClaims reloaded = FabricClaimFileStore.load(dataFolder, LOGGER);
+        ClaimFileStore.LoadedClaims reloaded = ClaimFileStore.load(dataFolder, LOGGER::info);
         assertRevokedInheritedGrant(reloaded.trustByClaimId());
         assertEquals(loaded.documents(), reloaded.documents());
     }

@@ -81,6 +81,54 @@ public final class ClaimTrustSnapshot
                 this.pveTrustedIdentifiers);
     }
 
+    public @NotNull ClaimTrustSnapshot grant(@NotNull String identifier, @NotNull ClaimTrustLevel level)
+    {
+        String normalized = normalizeIdentifier(identifier);
+        if (normalized.isEmpty() || level == ClaimTrustLevel.EDIT)
+        {
+            throw new IllegalArgumentException("Invalid trust entry.");
+        }
+        Map<String, ClaimTrustLevel> permissions = new LinkedHashMap<>(this.permissionsByIdentifier());
+        Set<String> managers = new LinkedHashSet<>(this.managerIdentifiers());
+        Set<String> neighbors = new LinkedHashSet<>(this.neighborIdentifiers());
+        // Manage, neighbor and interaction trust are independent tracks, as in Paper's setPermission.
+        if (level == ClaimTrustLevel.MANAGE)
+        {
+            managers.add(normalized);
+        }
+        else if (level == ClaimTrustLevel.NEIGHBOR)
+        {
+            neighbors.add(normalized);
+        }
+        else
+        {
+            permissions.put(normalized, level);
+        }
+        return new ClaimTrustSnapshot(this.ownerId(), permissions, managers, neighbors,
+                this.deniedIdentifiers(), this.pvpTrustedIdentifiers(), this.pveTrustedIdentifiers());
+    }
+
+    public @NotNull ClaimTrustSnapshot revoke(@NotNull String identifier)
+    {
+        String normalized = normalizeIdentifier(identifier);
+        if (normalized.isEmpty())
+        {
+            throw new IllegalArgumentException("Invalid trust entry.");
+        }
+        Map<String, ClaimTrustLevel> permissions = new LinkedHashMap<>(this.permissionsByIdentifier());
+        Set<String> managers = new LinkedHashSet<>(this.managerIdentifiers());
+        Set<String> neighbors = new LinkedHashSet<>(this.neighborIdentifiers());
+        Set<String> pvp = new LinkedHashSet<>(this.pvpTrustedIdentifiers());
+        Set<String> pve = new LinkedHashSet<>(this.pveTrustedIdentifiers());
+        permissions.remove(normalized);
+        managers.remove(normalized);
+        neighbors.remove(normalized);
+        pvp.remove(normalized);
+        pve.remove(normalized);
+        return new ClaimTrustSnapshot(this.ownerId(), permissions, managers, neighbors,
+                this.deniedIdentifiers(), pvp, pve);
+    }
+
     public static @NotNull String normalizeIdentifier(@Nullable String identifier)
     {
         if (identifier == null)

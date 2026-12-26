@@ -1,15 +1,10 @@
-package com.griefprevention.fabric;
+package com.griefprevention.persistence;
 
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.claims.ClaimTrustSnapshot;
 import com.griefprevention.compat.Compat;
-import com.griefprevention.persistence.ClaimDataSchema;
-import com.griefprevention.persistence.ClaimDocument;
-import com.griefprevention.persistence.ClaimDocumentCodec;
-import com.griefprevention.persistence.ClaimDocumentFormatException;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -32,14 +27,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /**
- * Fabric adapter for GriefPrevention's flat-file claim datastore.
+ * Shared storage for GriefPrevention's flat-file claim datastore.
  *
  * <p>All claim semantics are decoded and encoded by {@link ClaimDocumentCodec}. This class owns
  * filesystem layout, graph validation, migration backups, and atomic ClaimData promotion only.
  */
-final class FabricClaimFileStore
+public final class ClaimFileStore
 {
     private static final String CLAIM_DATA_FOLDER = "ClaimData";
     private static final String PLAYER_DATA_FOLDER = "PlayerData";
@@ -49,11 +45,11 @@ final class FabricClaimFileStore
     private static final String MIGRATION_BACKUP_FOLDER = "MigrationBackups";
     private static final ClaimDocumentCodec CODEC = new ClaimDocumentCodec();
 
-    private FabricClaimFileStore()
+    private ClaimFileStore()
     {
     }
 
-    static @NotNull LoadedClaims load(@NotNull Path dataFolder, @NotNull Logger logger)
+    public static @NotNull LoadedClaims load(@NotNull Path dataFolder, @NotNull Consumer<String> log)
     {
         Path claimDataFolder = claimDataFolder(dataFolder);
         Path playerDataFolder = playerDataFolder(dataFolder);
@@ -83,11 +79,8 @@ final class FabricClaimFileStore
                 }
                 Path backup = createMigrationBackup(dataFolder, source);
                 save(dataFolder, documents, nextClaimId);
-                logger.info(
-                        "Migrated Fabric claim data to schema {} after validation; backup: {}.",
-                        ClaimDataSchema.CURRENT_VERSION,
-                        backup
-                );
+                log.accept("Migrated claim data to schema " + ClaimDataSchema.CURRENT_VERSION
+                        + " after validation. Backup at " + backup + ".");
             }
 
             return new LoadedClaims(documents, nextClaimId);
@@ -96,13 +89,13 @@ final class FabricClaimFileStore
         {
             throw new IllegalStateException(
                     "Could not safely load GriefPrevention claim data from " + dataFolder
-                            + "; Fabric protection was not started.",
+                            + "; protection was not started.",
                     exception
             );
         }
     }
 
-    static void save(
+    public static void save(
             @NotNull Path dataFolder,
             @NotNull Collection<ClaimDocument> sourceDocuments,
             long requestedNextClaimId)
@@ -628,7 +621,7 @@ final class FabricClaimFileStore
         }
     }
 
-    private static void writeAtomically(@NotNull Path target, @NotNull String contents) throws IOException
+    public static void writeAtomically(@NotNull Path target, @NotNull String contents) throws IOException
     {
         Path parent = target.getParent();
         Files.createDirectories(parent);
@@ -689,7 +682,7 @@ final class FabricClaimFileStore
         return backup;
     }
 
-    static void copyRecursively(@NotNull Path source, @NotNull Path target) throws IOException
+    public static void copyRecursively(@NotNull Path source, @NotNull Path target) throws IOException
     {
         if (!Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS))
         {
@@ -724,7 +717,7 @@ final class FabricClaimFileStore
         });
     }
 
-    static void deleteRecursivelyQuietly(@NotNull Path path)
+    public static void deleteRecursivelyQuietly(@NotNull Path path)
     {
         if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS))
         {
@@ -778,7 +771,7 @@ final class FabricClaimFileStore
         return dataFolder.resolve(PLAYER_DATA_FOLDER);
     }
 
-    static final class LoadedClaims
+    public static final class LoadedClaims
     {
         private final @NotNull List<ClaimDocument> documents;
         private final @NotNull List<ClaimSnapshot> snapshots;
@@ -800,22 +793,22 @@ final class FabricClaimFileStore
             this.nextClaimId = nextClaimId;
         }
 
-        @NotNull List<ClaimDocument> documents()
+        public @NotNull List<ClaimDocument> documents()
         {
             return this.documents;
         }
 
-        @NotNull List<ClaimSnapshot> snapshots()
+        public @NotNull List<ClaimSnapshot> snapshots()
         {
             return this.snapshots;
         }
 
-        @NotNull Map<Long, ClaimTrustSnapshot> trustByClaimId()
+        public @NotNull Map<Long, ClaimTrustSnapshot> trustByClaimId()
         {
             return this.trustByClaimId;
         }
 
-        long nextClaimId()
+        public long nextClaimId()
         {
             return this.nextClaimId;
         }

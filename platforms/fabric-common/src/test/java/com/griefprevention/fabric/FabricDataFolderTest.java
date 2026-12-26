@@ -1,5 +1,6 @@
 package com.griefprevention.fabric;
 
+import com.griefprevention.persistence.ClaimFileStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.apache.logging.log4j.LogManager;
@@ -179,7 +180,7 @@ class FabricDataFolderTest
                 StandardCharsets.UTF_8
         ));
         assertTrue(Files.isRegularFile(paperData.resolve(FabricDataFolder.LOCATION_MIGRATION_MARKER)));
-        assertEquals(1, FabricClaimFileStore.load(paperData, LogManager.getLogger("test")).documents().size());
+        assertEquals(1, ClaimFileStore.load(paperData, LogManager.getLogger("test")::info).documents().size());
 
         assertEquals(
                 paperData,

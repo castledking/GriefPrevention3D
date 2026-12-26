@@ -4,6 +4,7 @@ import com.griefprevention.claims.ClaimBlockConfigCodec;
 import com.griefprevention.claims.ClaimBlockConfigException;
 import com.griefprevention.claims.ClaimBlockSettings;
 import com.griefprevention.compat.Compat;
+import com.griefprevention.persistence.ClaimFileStore;
 import org.jetbrains.annotations.NotNull;
 import org.apache.logging.log4j.Logger;
 
@@ -220,11 +221,11 @@ final class FabricDataFolder
             Path parent = destination.getParent();
             Files.createDirectories(parent);
             staged = Files.createTempDirectory(parent, ".GriefPreventionData.import-");
-            FabricClaimFileStore.copyRecursively(source, staged);
+            ClaimFileStore.copyRecursively(source, staged);
 
             // This validates the complete graph, schema, IDs, and player-data layout before the
             // shared path becomes visible. Any required schema normalization happens only in the copy.
-            FabricClaimFileStore.load(staged, logger);
+            ClaimFileStore.load(staged, logger::info);
             Compat.writeString(
                     staged.resolve(LOCATION_MIGRATION_MARKER),
                     LOCATION_MIGRATION_MARKER_CONTENT,
@@ -255,7 +256,7 @@ final class FabricDataFolder
         {
             if (!promoted && staged != null)
             {
-                FabricClaimFileStore.deleteRecursivelyQuietly(staged);
+                ClaimFileStore.deleteRecursivelyQuietly(staged);
             }
         }
     }
