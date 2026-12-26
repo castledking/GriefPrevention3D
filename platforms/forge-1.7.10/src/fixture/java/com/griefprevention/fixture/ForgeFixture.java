@@ -182,6 +182,9 @@ public final class ForgeFixture
         {
             switch (args[0])
             {
+                case "ignition":
+                    IgnitionProbe.verify(w, args[1], owner, guest);
+                    break;
                 case "lightning":
                     LightningProbe.start(w);
                     break;
@@ -256,17 +259,19 @@ public final class ForgeFixture
                     check(!MinecraftForge.EVENT_BUS.post(new AttackEntityEvent(guest, owner)), "enabled PvP");
                     break;
                 case "3d":
+                    IgnitionProbe.verify(w, args[0], owner, guest);
                     check(blocked(w, guest, 2, 4, 2) && blocked(w, guest, 2, 6, 2)
                             && !blocked(w, guest, 2, 3, 2) && !blocked(w, guest, 2, 7, 2), "3D limits");
                     HopperProbe.floor(w);
                     break;
                 case "shape":
+                    IgnitionProbe.verify(w, args[0], owner, guest);
                     check(blocked(w, guest, 41, 4, 45) && blocked(w, guest, 45, 4, 41)
                             && !blocked(w, guest, 45, 4, 45), "concave notch");
                     break;
                 default: throw new AssertionError("Unknown probe");
             }
-            System.out.println("GP3D probe passed " + args[0]);
+            System.out.println("GP3D probe passed " + String.join(" ", args));
             return;
         }
         check(MinecraftForge.EVENT_BUS.post(new AttackEntityEvent(guest, owner)), "disabled PvP");

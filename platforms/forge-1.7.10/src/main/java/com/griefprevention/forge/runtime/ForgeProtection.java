@@ -22,9 +22,11 @@ import net.minecraft.block.material.Material;
 import net.minecraft.command.CommandBase;
 import net.minecraft.command.ICommandSender;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.passive.EntityPig;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.entity.projectile.EntityFireball;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.inventory.InventoryLargeChest;
@@ -35,6 +37,7 @@ import net.minecraft.network.PacketBuffer;
 import net.minecraft.network.play.server.S23PacketBlockChange;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ChatComponentText;
+import net.minecraft.util.DamageSource;
 import net.minecraft.world.World;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.FakePlayer;
@@ -386,6 +389,28 @@ public final class ForgeProtection extends BlockGuards
         String world = key(e.world);
         e.getAffectedBlocks().removeIf(p -> !store.canExplode(world, p.field_151329_a, p.field_151327_b, p.field_151328_c));
         e.getAffectedEntities().removeIf(t -> !(t instanceof EntityPlayer) && store.claimed(world, x(t), y(t), z(t)));
+    }
+
+    // Only live server players supply trust. A dispenser, mob or copied owner has no grant.
+    private static boolean mayAffect(EntityFireball shot, World world, int x, int y, int z)
+    {
+        if (active == null || world.field_72995_K) return true;
+        EntityPlayer shooter = shot.field_70235_a instanceof EntityPlayer ? (EntityPlayer) shot.field_70235_a : null;
+        return active.build(shooter, world, x, y, z);
+    }
+
+    public static boolean fireballIgnite(World world, int x, int y, int z, Block fire, EntityFireball shot)
+    {
+        return mayAffect(shot, world, x, y, z) && world.func_147449_b(x, y, z, fire);
+    }
+
+    public static boolean fireballHit(Entity target, DamageSource damage, float amount, EntityFireball shot)
+    {
+        // Boats and other nonliving targets take the direct hit before explosion filtering.
+        // Keep living combat on the existing LivingAttackEvent path.
+        if (!(target instanceof EntityLivingBase)
+                && !mayAffect(shot, target.field_70170_p, x(target), y(target), z(target))) return false;
+        return target.func_70097_a(damage, amount);
     }
 
     @SubscribeEvent public void lightning(EntityStruckByLightningEvent e)

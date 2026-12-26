@@ -21,6 +21,8 @@ import org.objectweb.asm.tree.VarInsnNode;
 public final class ProtectionTransformer implements IClassTransformer, Opcodes
 {
     private static final String HOOKS = "com/griefprevention/forge/runtime/WorldHooks";
+    private static final String PROTECTION = "com/griefprevention/forge/runtime/ForgeProtection";
+    private static final String FIREBALL = "Lnet/minecraft/entity/projectile/EntityFireball;";
     private static final String HOPPERS = "com/griefprevention/forge/runtime/HopperHooks";
     private static final String MACHINE = "com/griefprevention/forge/runtime/MachineHooks";
     // Crucible supplies the Bukkit mechanics. The companion contains only the tile guards.
@@ -60,10 +62,12 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
         final boolean fluid = type.equals("net.minecraft.block.BlockDynamicLiquid");
         final boolean dispenser = type.equals("net.minecraft.block.BlockDispenser");
         final boolean fire = type.equals("net.minecraft.block.BlockFire");
+        final boolean smallFireball = type.equals("net.minecraft.entity.projectile.EntitySmallFireball");
+        final boolean fireball = smallFireball || type.equals("net.minecraft.entity.projectile.EntityLargeFireball");
         final boolean lightning = type.equals("net.minecraft.entity.effect.EntityLightningBolt");
         final boolean lava = type.equals("net.minecraft.block.BlockStaticLiquid");
         final boolean custom = !type.startsWith("net.minecraft.");
-        if (!custom && !machine && (machinesOnly || !(players || cart || piston || fluid || fire || lightning || lava || dispenser))) return bytes;
+        if (!custom && !machine && (machinesOnly || !(players || cart || piston || fluid || fire || fireball || lightning || lava || dispenser))) return bytes;
 
         ClassReader reader = new ClassReader(bytes);
         int declaredSlots = 0;
@@ -90,7 +94,7 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                 {
                     if (insn.getOpcode() != RETURN) continue;
                     method.instructions.insertBefore(insn, new MethodInsnNode(INVOKESTATIC,
-                            "com/griefprevention/forge/runtime/ForgeProtection", "operatorsChanged", "()V", false));
+                            PROTECTION, "operatorsChanged", "()V", false));
                     changes++;
                 }
             }
@@ -99,9 +103,9 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                 guard(method, "piston", 1, 5, IRETURN);
                 changes++;
             }
-            if ((fluid || lava || dispenser) && key.equals("func_149674_a" + TICK))
+            if ((fluid || dispenser) && key.equals("func_149674_a" + TICK))
             {
-                guard(method, dispenser ? "dispense" : fluid ? "fluid" : "lava", 1, 3, RETURN);
+                guard(method, dispenser ? "dispense" : "fluid", 1, 3, RETURN);
                 changes++;
             }
             if (fire && (key.equals("tryCatchFire(" + WORLD + "IIIILjava/util/Random;ILnet/minecraftforge/common/util/ForgeDirection;)V")
@@ -110,9 +114,26 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                 guard(method, "burn", 1, 3, key.endsWith("V") ? RETURN : IRETURN);
                 changes++;
             }
-            if (lightning && (key.equals("<init>(" + WORLD + "DDD)V") || key.equals("func_70071_h_()V")))
+            if (fireball && key.equals("func_70227_a(Lnet/minecraft/util/MovingObjectPosition;)V"))
             {
-                // Bolts place fire directly at impact, at nearby random offsets and on later flashes.
+                String damage = "Lnet/minecraft/util/DamageSource;F";
+                MethodInsnNode hit = requireCall(method, "net/minecraft/entity/Entity", "func_70097_a", "(" + damage + ")Z");
+                method.instructions.insertBefore(hit, new VarInsnNode(ALOAD, 0));
+                method.instructions.set(hit, new MethodInsnNode(INVOKESTATIC, PROTECTION, "fireballHit",
+                        "(Lnet/minecraft/entity/Entity;" + damage + FIREBALL + ")Z", false));
+                if (smallFireball)
+                {
+                    MethodInsnNode place = requireCall(method, "net/minecraft/world/World", "func_147449_b", "(III" + BLOCK + ")Z");
+                    method.instructions.insertBefore(place, new VarInsnNode(ALOAD, 0));
+                    method.instructions.set(place, new MethodInsnNode(INVOKESTATIC, PROTECTION, "fireballIgnite",
+                            "(" + WORLD + "III" + BLOCK + FIREBALL + ")Z", false));
+                }
+                changes++;
+            }
+            if ((lava && key.equals("func_149674_a" + TICK))
+                    || (lightning && (key.equals("<init>(" + WORLD + "DDD)V") || key.equals("func_70071_h_()V"))))
+            {
+                // One lava tick or lightning strike can target both sides of a claim.
                 int sites = 0;
                 for (AbstractInsnNode insn : method.instructions.toArray())
                 {
@@ -120,12 +141,12 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                     MethodInsnNode call = (MethodInsnNode) insn;
                     if (!call.owner.equals("net/minecraft/world/World") || !call.name.equals("func_147449_b")
                             || !call.desc.equals("(III" + BLOCK + ")Z")) continue;
-                    method.instructions.set(call, new MethodInsnNode(INVOKESTATIC, HOOKS, "lightningFire",
+                    method.instructions.set(call, new MethodInsnNode(INVOKESTATIC, HOOKS, "ignite",
                             "(" + WORLD + "III" + BLOCK + ")Z", false));
                     sites++;
                 }
-                if (sites != (method.name.equals("<init>") ? 2 : 1))
-                    throw new IllegalStateException("GP3D unexpected lightning ignition count in " + method.name + ": " + sites);
+                if (sites != (lava || method.name.equals("<init>") ? 2 : 1))
+                    throw new IllegalStateException("GP3D unexpected ignition count in " + type + "." + method.name + ": " + sites);
                 changes++;
             }
             if (!machinesOnly && (hopper || cart) && hookHopper(method, key, cart)) changes++;

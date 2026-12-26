@@ -1,6 +1,5 @@
 package com.griefprevention.forge.runtime;
 
-import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.legacy.LegacyClaims;
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
@@ -65,17 +64,8 @@ public final class WorldHooks
         return claims == null || world.field_72995_K || !claims.claimed(ForgeProtection.key(world), x, y, z);
     }
 
-    public static boolean lightningFire(World world, int x, int y, int z, Block fire)
+    public static boolean ignite(World world, int x, int y, int z, Block fire)
     {
         return burn(world, x, y, z) && world.func_147449_b(x, y, z, fire);
-    }
-
-    public static boolean lava(World world, int x, int y, int z)
-    {
-        LegacyClaims claims = ForgeProtection.store;
-        if (claims == null || world.field_72995_K) return true;
-        String key = ForgeProtection.key(world);
-        // Include the full random ignition reach of stationary lava.
-        return !claims.intersects(key, ClaimBounds.rectangle(x - 3, y - 1, z - 3, x + 3, y + 4, z + 3));
     }
 }
