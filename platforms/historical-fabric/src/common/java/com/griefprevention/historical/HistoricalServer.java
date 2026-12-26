@@ -2,6 +2,7 @@ package com.griefprevention.historical;
 
 import com.griefprevention.legacy.LegacyClaims;
 import com.griefprevention.legacy.LegacyCommands;
+import com.griefprevention.legacy.LegacyDataFolder;
 import com.griefprevention.legacy.LegacyKit;
 import com.griefprevention.legacy.LegacyMarker;
 import com.griefprevention.legacy.LegacySurface;
@@ -74,9 +75,8 @@ public final class HistoricalServer
                 LiquidSourceBlock.class, ArrowEntity.class, EggEntity.class, SnowballEntity.class, FireballEntity.class,
                 LightningBoltEntity.class, World.class, WorldChunk.class, ChestBlockEntity.class,
                 DispenserBlockEntity.class, FurnaceBlockEntity.class, DoubleInventory.class, InventorySlot.class};
-        Path folder = Paths.get("config", "GriefPrevention3D");
         authenticated = Game.authenticated(server);
-        LegacyClaims.checkIdentityMode(folder, authenticated);
+        Path folder = LegacyDataFolder.resolve(Paths.get(""), Paths.get("config", "GriefPrevention3D"), authenticated);
         claims = new LegacyClaims(folder, 0, Game.MAX_Y);
         System.out.println("[GP3D] Historical server ready (" + (targets.length + Game.TARGETS.length) + " targets, max Y " + Game.MAX_Y + ")");
     }

@@ -25,6 +25,7 @@ class BetaSettingsTest
     {
         BetaSettings settings = BetaSettings.load(data);
         assertEquals(280, settings.toolId);
+        assertEquals(284, settings.modificationToolId);
         assertEquals(100, settings.distance);
         assertEquals(150, settings.nearbyRadius);
         assertEquals(200, settings.visualizationTicks);
@@ -44,6 +45,14 @@ class BetaSettingsTest
         assertEquals("That block has been claimed by Jo.", settings.message("BlockClaimed", "", "Jo"));
         // Paper treats the colon and repeated definition in messages_en.yml as literal message text.
         assertTrue(settings.message("ShapedClaimsCutStarted", "").contains("Warning: cut means"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"GOLDEN_SHOVEL", "GOLD_SPADE", "284"})
+    void acceptsModernAndBetaShovelNames(String value) throws Exception
+    {
+        Compat.writeString(data.resolve("config.yml"), "GriefPrevention:\n  Claims:\n    ModificationTool: " + value + "\n");
+        assertEquals(284, BetaSettings.load(data).modificationToolId);
     }
 
     @Test

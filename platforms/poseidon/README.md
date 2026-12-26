@@ -12,7 +12,9 @@ From the repository root with a Gradle-compatible JDK and a Java 8 test toolchai
 
 Copy only `platforms/poseidon/build/libs/GriefPrevention3D-Poseidon-b1.7.3.jar` to the server's `plugins/` directory. Verify the log includes `[GP3D] Beta protection active` before admitting players. A bad identity mode, unreadable store or missing required event during initialization triggers login refusal. Keep backups and test against a copy of the world.
 
-The adapter uses unique Bukkit world names as keys and limits Y to 0–127. Keep world names stable across restarts and dimension changes. All platform data lives under `plugins/GriefPrevention3D-Beta/`. The `data/` directory holds the identity marker, shared claim and player files, claim block and tool settings in `config.yml`, the `Lang/` catalog and local message overrides. Claim block delivery uses online minutes.
+The adapter uses unique Bukkit world names as keys and limits Y to 0–127. Keep world names stable across restarts and dimension changes. The plugin stores `identity.properties`, `identity.mode`, claim and player files, `config.yml`, `Lang/` and message overrides together in `plugins/GriefPreventionData/`. Claim block delivery uses online minutes.
+
+**Before upgrading**, stop the server and back up both folders. On first startup GP3D checks the configured identity mode and host capabilities, then moves the contents of `plugins/GriefPrevention3D-Beta/data/` and its sibling `identity.properties` into `plugins/GriefPreventionData/`. If both locations contain data, startup refuses logins. Review both stores offline and keep only the intended one in service. The folder move preserves ownership and trust.
 
 ## Identity and migration
 
@@ -24,14 +26,14 @@ The adapter refuses mode changes against an existing store and refuses to guess 
 
 ```sh
 ./gradlew -PlegacyPlatforms=true -Pjitpack=true :legacy-common:migrateIdentities \
-  --args='/srv/beta/plugins/GriefPrevention3D-Beta/data /srv/beta/export /srv/beta/verified.txt'
+  --args='/srv/beta/plugins/GriefPreventionData /srv/beta/export /srv/beta/verified.txt'
 ```
 
-Review the export, retain the old store separately, install the verified export as `data/` and set `mode=authenticated-uuid` before restarting. Never edit `data/identity.mode` to bypass migration.
+Review the export, retain the old store separately, install the verified export as `plugins/GriefPreventionData/` and set `mode=authenticated-uuid` in its `identity.properties` before restarting. Never edit `identity.mode` to bypass migration.
 
 ## Configuration and language
 
-The plugin reads `plugins/GriefPrevention3D-Beta/data/` on startup. A new installation gets [config.yml](src/main/resources/beta-config.yml). Existing configurations stay byte-for-byte intact. Missing settings use the defaults below and an upgrade writes `config.example.yml` beside your file. Merge any settings you want into the existing sections and restart the server.
+The plugin reads `plugins/GriefPreventionData/` on startup. A new installation gets [config.yml](src/main/resources/beta-config.yml). Existing configurations stay byte-for-byte intact. Missing settings use the defaults below and an upgrade writes `config.example.yml` beside your file. Merge any settings you want into the existing sections and restart the server.
 
 | Setting beneath `GriefPrevention` | Default | Effect |
 | --- | --- | --- |
@@ -39,19 +41,20 @@ The plugin reads `plugins/GriefPrevention3D-Beta/data/` on startup. A new instal
 | `Claims.ClaimKit` | `["GOLDEN_SHOVEL 1", "STICK 1"]` | List of item names or numeric IDs with amounts. Use `[]` to disable kits |
 | `Claims.ClaimKitDelay` | `86400` | Seconds between grants per player, or `0` for no delay |
 | `Claims.InvestigationTool` | `STICK` | Beta Bukkit material name or numeric item ID such as `280` |
+| `Claims.ModificationTool` | `GOLDEN_SHOVEL` | Claim and resize tool. Also accepts `GOLD_SPADE` or `284` |
 | `Claims.InvestigationDistance` | `100` | Maximum line-of-sight distance in blocks, from 1 to 512 |
 | `Claims.NearbyRadius` | `150` | Horizontal range on each side of the player, from 1 to 512 |
 | `VisualizationTicks` | `200` | Preview time in server ticks, from 1 to 12000 |
 
-The 15 Paper message catalogs ship in the JAR. Missing language files are added under `Lang/` without replacing local edits. Put individual overrides under `Messages:` in [messages.yml](src/main/resources/beta-messages.yml). The selected locale supplies missing entries, followed by English. For example, `BlockClaimed: '&bThis block belongs to {0}.'` uses the owner name. Colors accept `&` or `$`. Beta cannot show RGB colors. Existing [messages.properties](../legacy-common/src/main/resources/gp3d-legacy.properties) command overrides still take precedence. A few Beta-only help and validation messages use their legacy wording. Beta has no tab completion and generates no `alias.yml`.
+The 15 Paper message catalogs ship in the JAR. Missing language files are added under `Lang/` without replacing local edits. Put individual overrides under `Messages:` in [messages.yml](../legacy-common/src/main/resources/legacy-messages.yml). The selected locale supplies missing entries, followed by English. For example, `BlockClaimed: '&bThis block belongs to {0}.'` uses the owner name. Colors accept `&` or `$`. Beta cannot show RGB colors. Existing [messages.properties](../legacy-common/src/main/resources/gp3d-legacy.properties) command overrides still take precedence. A few Beta-only help and validation messages use their legacy wording. Beta has no tab completion and generates no `alias.yml`.
 
 ### Claim kit
 
-All players have `griefprevention.claimkit` by default. Use `/claimkit` or `/claim kit` in game. Both check the same permission and share the cooldown saved in `data/ClaimKitData/`. The entire kit must fit in the main inventory. An invalid item or insufficient space gives nothing and starts no cooldown.
+All players have `griefprevention.claimkit` by default. Use `/claimkit` or `/claim kit` in game. Both check the same permission and share the cooldown saved in `plugins/GriefPreventionData/ClaimKitData/`. The entire kit must fit in the main inventory. An invalid item or insufficient space gives nothing and starts no cooldown.
 
 `/claimkit GuestTest` and `/claim kit GuestTest` require `griefprevention.claimkit.others` and an exact online name. The sender’s `griefprevention.claimkit.bypass` skips the recipient’s cooldown without resetting it. Both nodes default to operators and belong to `griefprevention.admin.*`.
 
-To add `/claim tools` and `/gettools`, create `data/alias.yml` beside `config.yml` and restart. The standard `/claimkit` command stays available.
+To add `/claim tools` and `/gettools`, create `plugins/GriefPreventionData/alias.yml` beside `config.yml` and restart. The standard `/claimkit` command stays available.
 
 ```yaml
 subcommands:
@@ -65,6 +68,7 @@ subcommands:
 
 Start with `/claim help`. The former `/gp3d` command has been removed. The [legacy command reference](../LEGACY-PLATFORMS.md#commands-and-data) includes subdivisions, shaping, resizing, merging, PvP and administrative claims.
 
+- Hold a golden shovel for 15 ticks to see your mode and remaining blocks. You can click immediately. Right-click two opposite corners on the ground to create a rectangular claim. To resize a top-level 2D rectangle, right-click an owned corner and then its new position. Switch away from the shovel to cancel an unfinished selection. Use commands for shaped claims, volumes and subdivisions.
 - Use `/claim create 4` for a 9×9 claim, `/claimslist` to find your claims and `/abandonclaim` to remove the current claim.
 - Use `/trust <name>`, `/accesstrust <name>`, `/containertrust <name>` or `/managetrust <name>` with an exact connected name. Check `/trustlist` or revoke access with `/untrust <name>`.
 - Use `/aclaim help` for the [staff commands and permissions](../LEGACY-PLATFORMS.md#staff-commands). `/adminclaims` and `/basicclaims` switch the creation mode for claim commands. `/ignoreclaims` temporarily allows direct access to protected blocks and containers.
@@ -107,7 +111,7 @@ Eggs may hatch inside a claim only for a player with build permission at the hat
   -PposeidonServerJar=/absolute/path/to/server.jar -PposeidonJava=/absolute/path/to/java
 ```
 
-The default uses the pinned Poseidon server from its [Maven repository](https://repository.johnymuffin.com/repository/maven-public/). The smoke task creates fresh offline loopback worlds, a local profile lookup stub and a test-only fixture under `build/smoke/`. **Never deploy the fixture.** It can place blocks, grant items and teleport players. The harness drives two protocol 14 clients through two name-mode launches. A third launch intentionally tries authenticated UUIDs on the offline host. The expected refusal in `pass-2.log` must match the actual disconnect packet, and the original identity marker must remain intact.
+The default uses the pinned Poseidon server from its [Maven repository](https://repository.johnymuffin.com/repository/maven-public/). The smoke task creates fresh offline loopback worlds, a local profile lookup stub and a test-only fixture under `build/smoke/`. **Never deploy the fixture.** It can place blocks, grant items and teleport players. The harness drives two protocol 14 clients through two name-mode launches. Between launches it places the first run’s data in the old split layout and checks the upgrade on restart. A third launch intentionally tries authenticated UUIDs on the offline host. The expected refusal in `pass-2.log` must match the actual disconnect packet, and the original identity marker must remain intact.
 
 | Server | Tested JVM | Evidence |
 | --- | --- | --- |
@@ -145,6 +149,7 @@ The harness requests disconnects through the server console, waits for both clie
 
 **UberBukkit shutdown warning.** On 2.0.2 the [main loop](https://github.com/Moresteck/uberbukkit/blob/3a5552bf7f30360abf261529f9daf328b0a84574/src/main/java/net/minecraft/server/MinecraftServer.java#L450-L458) stops the server, then the [JVM shutdown hook](https://github.com/Moresteck/uberbukkit/blob/3a5552bf7f30360abf261529f9daf328b0a84574/src/main/java/org/bukkit/craftbukkit/util/ServerShutdownThread.java#L12-L15) calls `stop()` again. [PoseidonServer.shutdownServer()](https://github.com/Moresteck/uberbukkit/blob/3a5552bf7f30360abf261529f9daf328b0a84574/src/main/java/com/legacyminecraft/poseidon/PoseidonServer.java#L104-L119) throws on this second call. The log may end with a truncated `Thread-2` exception. An independent run with no plugins and an uncaught exception handler recorded `UnsupportedOperationException: Server not initialized` at line 106, after the chunk save. The process exited with code zero. The harness flags that specific post-save sequence as a warning. Review the log even after a pass.
 
+- **Claim tools** use the actual kit slots and protocol 14 hotbar and block-click packets. The fixture checks the selected slot, cancellation on switching away, an immediate click after re-equipping, a 5×5 claim, resize to 6×5 and stick feedback inside and outside the new boundary.
 - **Wire interactions** cover login, claim creation, trust changes, resize, extension, deletion, reconnect after restart, chest access, torch placement and digging, cross-boundary flint and steel, stick marker packets and restoration. Water bucket tests check both the held item and the destination block after filling and emptying.
 - **Commands and trust** check that the retired root is absent, all 25 commands and their aliases belong to the plugin, and the help and listing commands reply. A temporary denial of `griefprevention.containertrust` keeps the chest closed after both `/ct` and `/claim trust GuestTest container`. Removing the denial lets the owner grant access again.
 - **Staff sessions** exercise the server console's `op` and `deop`, action-specific denials, confirmation of a transfer and persistence of the resulting claim block balance. Removing operator status while viewing a chest through ignore mode or administrative access closed both menus. Attempts to use the old window left all three diamonds in the chest.

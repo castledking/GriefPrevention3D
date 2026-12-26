@@ -245,9 +245,12 @@ final class BetaProtection implements Listener
     {
         Block b = event.getClickedBlock();
         Player player = event.getPlayer();
-        if ((event.getAction() == Action.RIGHT_CLICK_BLOCK || event.getAction() == Action.RIGHT_CLICK_AIR)
-                && event.getItem() != null && plugin.investigate(player,
-                b == null ? null : b.getLocation(), event.getItem().getTypeId())) return false;
+        if (event.getAction() == Action.RIGHT_CLICK_BLOCK || event.getAction() == Action.RIGHT_CLICK_AIR)
+        {
+            org.bukkit.inventory.ItemStack hand = player.getItemInHand();
+            if (hand != null && plugin.useTool(player, b == null ? null : b.getLocation(), hand.getTypeId()))
+                return false;
+        }
         if (b == null) return true;
         if (event.getAction() == Action.LEFT_CLICK_BLOCK)
         {

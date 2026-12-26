@@ -1,10 +1,16 @@
 package com.griefprevention.forge.runtime;
 
+import com.griefprevention.claims.ClaimBounds;
+import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.legacy.LegacyClaims;
 import com.griefprevention.legacy.LegacyCommands;
+import com.griefprevention.legacy.LegacyDataFolder;
 import com.griefprevention.legacy.LegacyKit;
 import com.griefprevention.legacy.LegacyMarker;
+import com.griefprevention.legacy.LegacyMessages;
+import com.griefprevention.legacy.LegacyOutline;
 import com.griefprevention.legacy.LegacySurface;
+import com.griefprevention.messages.MessageKey;
 import com.griefprevention.protection.BlockPoint;
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.FMLLog;
@@ -56,6 +62,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -71,23 +78,28 @@ public final class ForgeProtection extends BlockGuards
 {
     static volatile LegacyClaims store;
     private static ForgeProtection active;
-    private Path folder;
+    private Path config;
+    private LegacyMessages messages;
     private boolean authenticated;
     private final Map<EntityPlayer, UUID> connected = new IdentityHashMap<>();
+    // Display only. Trust and identity must always come from live connections.
+    private final Map<UUID, String> names = new HashMap<>();
+    private final Map<EntityPlayer, Long> lastDenial = new IdentityHashMap<>();
     private final Map<EntityPlayerMP, Preview> markers = new IdentityHashMap<>();
     private final Map<EntityPlayer, BlockPoint> lastActive = new IdentityHashMap<>();
 
     @Mod.EventHandler public void configure(FMLPreInitializationEvent event)
     {
-        folder = event.getModConfigurationDirectory().toPath().resolve("GriefPrevention3D");
+        config = event.getModConfigurationDirectory().toPath().toAbsolutePath().normalize();
     }
 
     @Mod.EventHandler public void start(FMLServerStartingEvent event) throws IOException
     {
         if (!event.getServer().func_71262_S()) throw new IllegalStateException("GP3D requires a dedicated server.");
         authenticated = event.getServer().func_71266_T();
-        LegacyClaims.checkIdentityMode(folder, authenticated);
-        store = new LegacyClaims(folder, 0, 255);
+        Path folder = LegacyDataFolder.resolveForge(config.getParent(), config.resolve("GriefPrevention3D"), authenticated);
+        messages = LegacyMessages.load(folder);
+        store = new LegacyClaims(folder, 0, 255, messages);
         active = this;
         MachineHooks.policy = WorldHooks::machine;
         FMLCommonHandler.instance().bus().register(this);
@@ -107,6 +119,8 @@ public final class ForgeProtection extends BlockGuards
         MinecraftForge.EVENT_BUS.unregister(this);
         FMLCommonHandler.instance().bus().unregister(this);
         connected.clear();
+        names.clear();
+        lastDenial.clear();
         lastActive.clear();
         markers.clear();
         MachineHooks.policy = null;
@@ -154,6 +168,7 @@ public final class ForgeProtection extends BlockGuards
             return;
         }
         connected.put(player, id);
+        names.put(id, name);
         store.join(id, name, () -> isOperator(player));
     }
 
@@ -166,6 +181,7 @@ public final class ForgeProtection extends BlockGuards
         connected.keySet().removeIf(p -> p.func_110124_au().equals(event.player.func_110124_au()));
         markers.keySet().retainAll(connected.keySet());
         lastActive.keySet().retainAll(connected.keySet());
+        lastDenial.keySet().retainAll(connected.keySet());
         bind(event.player);
     }
 
@@ -177,6 +193,7 @@ public final class ForgeProtection extends BlockGuards
         if (id != null) store.quit(id);
         markers.remove(event.player);
         lastActive.remove(event.player);
+        lastDenial.remove(event.player);
     }
 
     private final class Command extends CommandBase
@@ -251,6 +268,35 @@ public final class ForgeProtection extends BlockGuards
         }
     };
 
+    private static void send(EntityPlayer player, String message)
+    {
+        for (String line : message.split("\\r?\\n"))
+        {
+            if (!line.isEmpty()) player.func_145747_a(new ChatComponentText(line));
+        }
+    }
+
+    private String owner(ClaimSnapshot claim)
+    {
+        UUID id = store.ownerOf(claim);
+        if (id == null) return messages.text(MessageKey.OWNER_NAME_FOR_ADMIN_CLAIMS);
+        String name = names.get(id);
+        return name != null ? name : messages.message("UnknownPlayerName", "someone");
+    }
+
+    private void denied(EntityPlayer player, String world, int x, int y, int z, MessageKey reason)
+    {
+        // One click can fire interaction, placement and multiple block events.
+        if (!connected.containsKey(player)) return;
+        long now = System.nanoTime();
+        Long last = lastDenial.get(player);
+        if (last != null && now - last < 500_000_000L) return;
+        ClaimSnapshot claim = store.at(world, x, y, z);
+        if (claim == null) return;
+        lastDenial.put(player, now);
+        send(player, "§c" + messages.text(reason, owner(claim)));
+    }
+
     private boolean execute(EntityPlayerMP player, boolean op, int x, int y, int z, String[] args)
     {
         if (args.length > 0 && "kit".equals(args[0]))
@@ -259,19 +305,37 @@ public final class ForgeProtection extends BlockGuards
                     target -> target.field_71071_by.field_70462_a, target -> {
                         target.field_71071_by.func_70296_d();
                         target.field_71070_bA.func_75142_b();
-                    }, (target, message) -> target.func_145747_a(new ChatComponentText(message)));
-            player.func_145747_a(new ChatComponentText(reply));
+                    }, ForgeProtection::send);
+            send(player, reply);
             return true;
         }
         if (args.length > 0 && "show".equalsIgnoreCase(args[0])) restore(player, markers.remove(player));
-        LegacySurface surface = (bx, by, bz) -> {
+        return store.commandWithMarkers(connected.get(player), op, key(player.field_70170_p), x, y, z, args,
+                message -> send(player, message), (point, marker) -> show(player, point, marker), surface(player));
+    }
+
+    private static LegacySurface surface(EntityPlayerMP player)
+    {
+        return (bx, by, bz) -> {
             if (!visible(player, bx, by, bz)) return false;
             Material material = player.field_70170_p.func_147439_a(bx, by, bz).func_149688_o();
             return material.func_76230_c() || material.func_76224_d(); // Blocks movement or is liquid.
         };
-        return store.commandWithMarkers(connected.get(player), op, key(player.field_70170_p), x, y, z, args,
-                message -> player.func_145747_a(new ChatComponentText(message)),
-                (point, marker) -> show(player, point, marker), surface);
+    }
+
+    private void inspect(EntityPlayerMP player, int x, int y, int z)
+    {
+        restore(player, markers.remove(player));
+        ClaimSnapshot claim = store.at(key(player.field_70170_p), x, y, z);
+        if (claim == null)
+        {
+            send(player, "§b" + messages.text(MessageKey.BLOCK_NOT_CLAIMED));
+            return;
+        }
+        send(player, "§b" + messages.text(MessageKey.BLOCK_CLAIMED, owner(claim)));
+        ClaimBounds bounds = claim.bounds();
+        send(player, "§b  " + bounds.xLength() + "x" + bounds.zLength() + "=" + bounds.area());
+        LegacyOutline.show(claim, y, (point, marker) -> show(player, point, marker), surface(player));
     }
 
     private static boolean visible(EntityPlayerMP player, int bx, int by, int bz)
@@ -306,7 +370,7 @@ public final class ForgeProtection extends BlockGuards
     {
         if (!visible(player, point.x(), point.y(), point.z())) return;
         Preview pending = markers.computeIfAbsent(player, ignored -> new Preview(player));
-        if (pending.points.size() >= 512 || !pending.points.add(point)) return;
+        if (pending.points.size() >= LegacyOutline.MAX_MARKERS || !pending.points.add(point)) return;
         // Construct a client-only marker through the packet codec. No world writes.
         PacketBuffer buffer = new PacketBuffer(Unpooled.buffer());
         try
@@ -349,9 +413,16 @@ public final class ForgeProtection extends BlockGuards
         });
     }
 
-    @Override protected boolean build(EntityPlayer player, World world, int x, int y, int z)
+    private boolean canBuild(EntityPlayer player, World world, int x, int y, int z)
     {
         return store.canBuild(connected.get(player), key(world), x, y, z);
+    }
+
+    @Override protected boolean build(EntityPlayer player, World world, int x, int y, int z)
+    {
+        if (canBuild(player, world, x, y, z)) return true;
+        denied(player, key(world), x, y, z, MessageKey.NO_BUILD_PERMISSION);
+        return false;
     }
 
     @Override protected boolean replace(EntityPlayer player, World world, int x, int y, int z)
@@ -370,25 +441,34 @@ public final class ForgeProtection extends BlockGuards
                 && held.func_77973_b() == Items.field_151055_y)
         {
             e.setCanceled(true);
-            execute((EntityPlayerMP) e.entityPlayer, false, e.x, e.y, e.z, new String[]{"show"});
+            inspect((EntityPlayerMP) e.entityPlayer, e.x, e.y, e.z);
             return;
         }
         Block block = e.world.func_147439_a(e.x, e.y, e.z);
         boolean allow = store.canBuild(id, world, e.x, e.y, e.z);
+        MessageKey reason = MessageKey.NO_BUILD_PERMISSION;
         if (e.action == PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK)
         {
             // Do not classify arbitrary mod tile entities as chests: a use may configure a machine.
             if (block == Blocks.field_150486_ae || block == Blocks.field_150447_bR || block == Blocks.field_150477_bB)
+            {
                 allow = store.canUse(id, world, e.x, e.y, e.z);
+                reason = MessageKey.NO_CONTAINERS_PERMISSION;
+            }
             if (block == Blocks.field_150466_ao || block == Blocks.field_150396_be
                     || block == Blocks.field_150442_at || block == Blocks.field_150430_aB || block == Blocks.field_150471_bO)
+            {
                 allow = store.canAccess(id, world, e.x, e.y, e.z);
+                reason = MessageKey.NO_ACCESS_PERMISSION;
+            }
             ForgeDirection face = ForgeDirection.getOrientation(e.face);
-            if (held != null && (!build(e.entityPlayer, e.world, e.x, e.y, e.z)
-                    || !build(e.entityPlayer, e.world, e.x + face.offsetX, e.y + face.offsetY, e.z + face.offsetZ)))
+            // A trusted chest click can still suppress the held item. This alone is not a denial.
+            if (held != null && (!canBuild(e.entityPlayer, e.world, e.x, e.y, e.z)
+                    || !canBuild(e.entityPlayer, e.world, e.x + face.offsetX, e.y + face.offsetY, e.z + face.offsetZ)))
                 e.useItem = Event.Result.DENY;
         }
         if (!allow || !WorldHooks.safeChest(e.world, e.x, e.y, e.z)) e.setCanceled(true);
+        if (!allow) denied(e.entityPlayer, world, e.x, e.y, e.z, reason);
     }
 
     // A mod can offer a remote GUI without ever firing a block interaction.
@@ -418,7 +498,7 @@ public final class ForgeProtection extends BlockGuards
         if (inventory instanceof Entity)
         {
             Entity entity = (Entity) inventory;
-            return entity.field_70170_p != null && build(player, entity.field_70170_p, x(entity), y(entity), z(entity));
+            return entity.field_70170_p != null && canBuild(player, entity.field_70170_p, x(entity), y(entity), z(entity));
         }
         if (!(inventory instanceof TileEntity)) return true;
         TileEntity tile = (TileEntity) inventory;
@@ -428,7 +508,7 @@ public final class ForgeProtection extends BlockGuards
         Block block = world.func_147439_a(x, y, z);
         boolean chest = block == Blocks.field_150486_ae || block == Blocks.field_150447_bR;
         return chest ? store.canUse(connected.get(player), key(world), x, y, z)
-                && WorldHooks.safeChest(world, x, y, z) : build(player, world, x, y, z);
+                && WorldHooks.safeChest(world, x, y, z) : canBuild(player, world, x, y, z);
     }
 
     @SubscribeEvent public void explosion(ExplosionEvent.Detonate e)
@@ -443,7 +523,7 @@ public final class ForgeProtection extends BlockGuards
     {
         if (active == null || world.field_72995_K) return true;
         EntityPlayer shooter = shot.field_70235_a instanceof EntityPlayer ? (EntityPlayer) shot.field_70235_a : null;
-        return active.build(shooter, world, x, y, z);
+        return active.canBuild(shooter, world, x, y, z);
     }
 
     public static boolean fireballIgnite(World world, int x, int y, int z, Block fire, EntityFireball shot)
@@ -470,18 +550,30 @@ public final class ForgeProtection extends BlockGuards
 
     @SubscribeEvent public void entity(EntityInteractEvent e)
     {
-        Entity t = e.target;
-        if (!build(e.entityPlayer, t.field_70170_p, x(t), y(t), z(t))) e.setCanceled(true);
+        if (!mayAffectEntity(e.entityPlayer, e.target)) e.setCanceled(true);
+    }
+
+    private boolean mayAffectEntity(EntityPlayer player, Entity target)
+    {
+        if (canBuild(player, target.field_70170_p, x(target), y(target), z(target))) return true;
+        denied(player, key(target.field_70170_p), x(target), y(target), z(target), MessageKey.NO_DAMAGE_CLAIMED_ENTITY);
+        return false;
     }
 
     private boolean mayAttack(EntityPlayer attacker, Entity target)
     {
         if (target instanceof EntityPlayer && connected.containsKey(attacker))
         {
-            return store.canPvp(key(target.field_70170_p), x(target), y(target), z(target))
-                    && store.canPvp(key(attacker.field_70170_p), x(attacker), y(attacker), z(attacker));
+            if (!store.canPvp(key(target.field_70170_p), x(target), y(target), z(target)))
+            {
+                denied(attacker, key(target.field_70170_p), x(target), y(target), z(target), MessageKey.PLAYER_IN_PVP_SAFE_ZONE);
+                return false;
+            }
+            if (store.canPvp(key(attacker.field_70170_p), x(attacker), y(attacker), z(attacker))) return true;
+            denied(attacker, key(attacker.field_70170_p), x(attacker), y(attacker), z(attacker), MessageKey.CANT_FIGHT_WHILE_IMMUNE);
+            return false;
         }
-        return build(attacker, target.field_70170_p, x(target), y(target), z(target));
+        return mayAffectEntity(attacker, target);
     }
 
     @SubscribeEvent public void attack(AttackEntityEvent e)

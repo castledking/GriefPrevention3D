@@ -160,7 +160,10 @@ for (beta in listOf(true, false)) {
                 } else {
                     dependsOn(bundled)
                     archiveFileName.set("GriefPrevention3D-$platform-$game.jar")
-                    from({ zipTree(bundled.singleFile) })
+                    from({ zipTree(bundled.singleFile) }) {
+                        // These adapters still use the compact properties renderer.
+                        exclude("Lang/**", "gp3d-locales.txt", "legacy-messages.yml", "**/LegacyMessages.class")
+                    }
                     val station = if (platform == "Babric") ", \"StationChunkMixin\"" else ""
                     if (platform != "Babric") exclude("**/StationChunkMixin.class")
                     val values = mapOf("version" to project.version, "platform" to platform,

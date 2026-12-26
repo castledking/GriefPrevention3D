@@ -138,6 +138,26 @@ final class BetaInspection
         }, (x, h, z) -> solid(world, x, h, z));
     }
 
+    void preview(Player player, ClaimSnapshot claim, int y)
+    {
+        Map<BlockPoint, LegacyMarker> points = new LinkedHashMap<>();
+        outline(player.getWorld(), claim, y, points);
+        show(player, player.getWorld(), points);
+    }
+
+    void corner(Player player, Location at)
+    {
+        Map<BlockPoint, LegacyMarker> points = new LinkedHashMap<>();
+        points.put(new BlockPoint(at.getBlockX(), at.getBlockY(), at.getBlockZ()), LegacyMarker.CORNER);
+        show(player, at.getWorld(), points);
+    }
+
+    void clear(Player player)
+    {
+        Runnable restore = previews.remove(player);
+        if (restore != null) restore.run();
+    }
+
     // Walk each crossed voxel once. Bukkit's old BlockIterator can load the next chunk
     // before the caller can check its state, so test the coordinates first.
     static Location target(Location eye, int distance)
@@ -184,8 +204,7 @@ final class BetaInspection
 
     private void show(Player player, World world, Map<BlockPoint, LegacyMarker> points)
     {
-        Runnable previous = previews.remove(player);
-        if (previous != null) previous.run();
+        clear(player);
         points.keySet().removeIf(point -> point.y() < 0 || point.y() > 127
                 || !world.isChunkLoaded(point.x() >> 4, point.z() >> 4));
         if (points.isEmpty()) return;

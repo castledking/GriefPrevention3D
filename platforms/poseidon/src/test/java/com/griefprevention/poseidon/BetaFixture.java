@@ -416,6 +416,26 @@ public final class BetaFixture extends JavaPlugin implements Listener
                 if (slots[0] == null || slots[0].id != 284 || slots[0].count != 1
                         || slots[1] == null || slots[1].id != 280 || slots[1].count != 1 || slots[2] != null)
                     throw new AssertionError("Expected one golden shovel and one stick");
+                break;
+            case "toolpad":
+                // Leave the real claim kit in slots 0 and 1. Only the client changes the held slot.
+                for (int x = 77; x <= 85; x++)
+                {
+                    for (int z = 96; z <= 104; z++)
+                    {
+                        world.getBlockAt(x, 99, z).setTypeId(2);
+                        for (int y = 100; y <= 103; y++) world.getBlockAt(x, y, z).setTypeId(0);
+                    }
+                }
+                if (!player.teleport(new Location(world, 81.5, 100, 100.5)))
+                    throw new AssertionError("Unable to reach the shovel test area");
+                break;
+            case "held":
+                if (player.getInventory().getHeldItemSlot() != Integer.parseInt(args[1])
+                        || player.getItemInHand() == null || player.getItemInHand().getTypeId() != Integer.parseInt(args[2]))
+                    throw new AssertionError("Unexpected held slot or item");
+                break;
+            case "cleartools":
                 player.getInventory().clear();
                 break;
             case "blockmenus":

@@ -6,7 +6,7 @@ Slow TCP activation and simultaneous FML handshakes can each cause a login failu
 
 | Host | Installation | Claim authority |
 | --- | --- | --- |
-| [Forge 10.13.4.1614](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.7.10.html) | Put `GriefPrevention3D-Forge-1.7.10-<version>.jar` in `mods/` | Shared file store in `config/GriefPrevention3D/`, [legacy commands](../LEGACY-PLATFORMS.md#commands-and-data) |
+| [Forge 10.13.4.1614](https://files.minecraftforge.net/net/minecraftforge/forge/index_1.7.10.html) | Put `GriefPrevention3D-Forge-1.7.10-<version>.jar` in `mods/` | Shared file store in `plugins/GriefPreventionData/`, [legacy commands](../LEGACY-PLATFORMS.md#commands-and-data) |
 | [Crucible 5.4](https://github.com/CrucibleMC/Crucible/releases/tag/v5.4) | Put the normal Bukkit or Universal JAR in `plugins/` and `GriefPrevention3D-Crucible-1.7.10-<version>.jar` in `mods/` | The running Bukkit plugin, including its normal configuration and commands |
 | [Thermos 57 and 58 alpha](../bukkit-1.7.10/README.md#stock-thermos) | Put the Thermos plugin in `plugins/` and the same Crucible companion in `mods/` | The running Bukkit plugin, using the same datastore |
 
@@ -23,6 +23,18 @@ Use JDK 21 to run Gradle, a Java 8 server toolchain and Python 3. Run from the r
 ```
 
 The build pins the server, Forge, MCP SRG, SpecialSource, LaunchWrapper and ASM inputs and checks their SHA-256 values. Gradle maps only the compilation classpath into the SRG names FML loads. This avoids running ForgeGradle 1.2 in the modern Gradle process. The integration runner checks its additional runtime libraries against [libraries.sha256](libraries.sha256) and uses a fresh loopback-only server. After populating the cache the tasks can run with `--offline`.
+
+## Data and messages
+
+The native server reads `plugins/GriefPreventionData/` even when no Bukkit plugins are installed. Before upgrading, stop the server and back up the existing store. On the first startup, GP3D checks the identity mode and moves the old `config/GriefPrevention3D/` directory as a unit. Both paths must be on the same filesystem. Two populated stores, a missing identity marker on existing claims, incompatible identity modes or symbolic links require offline review.
+
+Set `GriefPrevention.Locale` in `config.yml` to a language code such as `es` or `pt_BR`. The server installs the 15 Paper language files in `Lang/` and preserves existing files. After a restart, individual entries in [messages.yml](../legacy-common/src/main/resources/legacy-messages.yml) override the configured language, then English supplies missing keys. The `Messages` section accepts direct text or a nested `Text` key. Use `&` or `$` for legacy formatting. Existing explicit command translations in `messages.properties` keep priority.
+
+```yaml
+Messages:
+  BlockClaimed: '&bThis block belongs to {0}.'
+  ClaimKitReceived: '&aYour claiming tools are ready.'
+```
 
 ## Native Forge commands
 
@@ -43,7 +55,7 @@ The native mod registers the shared [legacy commands](../legacy-common/src/main/
 | Remove a claim | `/claim abandon` or `/abandonclaim` |
 | Create an administrative claim | `/aclaim create [radius]` requires operator permissions. |
 
-The kit gives one golden shovel and one stick per player every 24 hours. Edit `GriefPrevention.Claims.ClaimKit` and `ClaimKitDelay` in `config/GriefPrevention3D/config.yml`. Both commands share one saved cooldown. A full inventory or invalid entry leaves the whole kit unclaimed. The [optional kit alias example](../poseidon/README.md#claim-kit) also works in `config/GriefPrevention3D/alias.yml`.
+The kit gives one golden shovel and one stick per player every 24 hours. Edit `GriefPrevention.Claims.ClaimKit` and `ClaimKitDelay` in `plugins/GriefPreventionData/config.yml`. Both commands share one saved cooldown. A full inventory or invalid entry leaves the whole kit unclaimed. The [optional kit alias example](../poseidon/README.md#claim-kit) also works in `plugins/GriefPreventionData/alias.yml`.
 
 The [staff command reference](../LEGACY-PLATFORMS.md#staff-commands) covers native server operators. Use `/aclaim help` in game. `/ignoreclaims` is temporary. It grants direct block and container access and leaves ownership, trust management, automated actors and PvP rules unchanged.
 

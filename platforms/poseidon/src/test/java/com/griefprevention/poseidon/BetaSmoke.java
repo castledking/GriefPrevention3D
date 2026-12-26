@@ -10,6 +10,7 @@ import net.minecraft.server.Packet7UseEntity;
 import net.minecraft.server.Packet13PlayerLookMove;
 import net.minecraft.server.Packet14BlockDig;
 import net.minecraft.server.Packet15Place;
+import net.minecraft.server.Packet16BlockItemSwitch;
 import net.minecraft.server.Packet19EntityAction;
 import net.minecraft.server.Packet21PickupSpawn;
 import net.minecraft.server.Packet22Collect;
@@ -113,13 +114,14 @@ public final class BetaSmoke implements Closeable
 
     private static void exercise(Path run, Path server, String java, int port, boolean uberBukkit) throws Exception
     {
-        Path identity = run.resolve("plugins/GriefPrevention3D-Beta/identity.properties");
+        Path data = run.resolve("plugins/GriefPreventionData");
+        Path identity = data.resolve("identity.properties");
+        Path previous = run.resolve("plugins/GriefPrevention3D-Beta");
         for (int pass = 0; pass < 3; pass++)
         {
             if (pass == 1)
             {
                 // Change only the disposable server. Real claim and account data must survive.
-                Path data = identity.resolveSibling("data");
                 Path config = data.resolve("config.yml");
                 String updated = read(config).replace("Locale: en", "Locale: smoke")
                         .replace("InvestigationTool: STICK", "InvestigationTool: 352");
@@ -133,6 +135,10 @@ public final class BetaSmoke implements Closeable
                 Files.write(data.resolve("alias.yml"), ("subcommands:\n  claim:\n    kit:\n"
                         + "      commands: [kit, tools]\n      standalone: [gettools]\n")
                         .getBytes(StandardCharsets.UTF_8));
+                // Recreate the old split layout so the restart exercises the real upgrade path.
+                Files.createDirectories(previous);
+                Files.move(identity, previous.resolve("identity.properties"));
+                Files.move(data, previous.resolve("data"));
             }
             // The final startup deliberately requests authenticated profiles on an offline host.
             if (pass == 2)
@@ -164,13 +170,16 @@ public final class BetaSmoke implements Closeable
                     if (!read(log).contains("authenticated-uuid requires online-mode"))
                         throw new AssertionError("Expected identity refusal: " + log);
                     expectRefusal(port);
-                    if (!"name".equals(read(identity.resolveSibling("data/identity.mode")).trim()))
+                    if (!"name".equals(read(data.resolve("identity.mode")).trim()))
                         throw new AssertionError("Mode changed on rejected startup");
                     System.out.println("PASS incompatible identity mode rejects login and preserves marker");
                 }
                 else
                 {
                     if (!read(log).contains("[GP3D] Beta protection active")) throw new AssertionError("Enable failed: " + log);
+                    if (!Files.isRegularFile(identity) || !"name".equals(read(data.resolve("identity.mode")).trim())
+                            || Files.exists(previous.resolve("identity.properties")) || Files.exists(previous.resolve("data")))
+                        throw new AssertionError("Unexpected Beta data location or identity mode: " + log);
                     try (BetaSmoke owner = new BetaSmoke(port, "LandOwner"); BetaSmoke guest = new BetaSmoke(port, "GuestTest"))
                     {
                         owner.command("/gpfixture prepare", "ready=prepare");
@@ -362,6 +371,7 @@ public final class BetaSmoke implements Closeable
         guest.command("/claimkit", "§aYou received your claim kit.");
         guest.command("/claim kit", "§cYou can claim another kit in ");
         guest.command("/gpfixture kit", "ready=kit");
+        guest.claimTools();
         owner.command("/claim help", "/claim create");
         owner.command("/claim blocks", "§eYou may claim up to");
         owner.command("/claim create 4", "§aClaim created!");
@@ -422,6 +432,68 @@ public final class BetaSmoke implements Closeable
         owner.waitFor(packet -> packet instanceof Packet53BlockChange && ((Packet53BlockChange) packet).material == 1
                 && ((Packet53BlockChange) packet).a == 97 && ((Packet53BlockChange) packet).b == 99
                 && ((Packet53BlockChange) packet).c == 97, "marker restored");
+    }
+
+    private void selectSlot(int slot) throws IOException
+    {
+        Packet16BlockItemSwitch select = new Packet16BlockItemSwitch();
+        select.itemInHandIndex = slot;
+        send(select);
+    }
+
+    private void ground(int x, int z, int item, String expected) throws IOException
+    {
+        Packet15Place click = new Packet15Place();
+        click.a = x;
+        click.b = 99;
+        click.c = z;
+        click.face = 1;
+        click.itemstack = new net.minecraft.server.ItemStack(item, 1, 0);
+        send(click);
+        chat(expected);
+    }
+
+    private void chat(String expected) throws IOException
+    {
+        waitFor(p -> p instanceof Packet3Chat && ((Packet3Chat) p).message.contains(expected), expected);
+    }
+
+    private void claimTools() throws IOException
+    {
+        command("/gpfixture toolpad", "ready=toolpad");
+        selectSlot(1);
+        command("/gpfixture held 1 280", "ready=held");
+        ground(81, 100, 280, "§bNo one has claimed this block.");
+
+        selectSlot(0);
+        chat("§bShovel returned to basic claims mode.");
+        chat("§eYou may claim up to 100 more blocks.");
+        command("/gpfixture held 0 284", "ready=held");
+        ground(78, 100, 284, "Claim corner set!");
+        selectSlot(1);
+        command("/gpfixture held 1 280", "ready=held");
+        // No intervening chat or delay. The old corner must be gone and the new one accepted immediately.
+        selectSlot(0);
+        ground(79, 98, 284, "Claim corner set!");
+        ground(83, 102, 284, "Claim created!");
+        command("/claimslist", "(79, 98) 25");
+        selectSlot(1);
+        ground(84, 100, 280, "§bNo one has claimed this block.");
+        ground(81, 100, 280, "§bThat block has been claimed by GuestTest.");
+
+        selectSlot(0);
+        chat("§bShovel returned to basic claims mode.");
+        chat("§eYou may claim up to 75 more blocks.");
+        ground(83, 102, 284, "Resizing claim.");
+        ground(84, 102, 284, "Claim resized.");
+        command("/claimslist", "(79, 98) 30");
+        selectSlot(1);
+        ground(84, 100, 280, "§bThat block has been claimed by GuestTest.");
+        command("/abandonclaim", "§aClaim abandoned.");
+        ground(81, 100, 280, "§bNo one has claimed this block.");
+        command("/gpfixture cleartools", "ready=cleartools");
+        selectSlot(0);
+        command("/gpfixture prepare", "ready=prepare");
     }
 
     private void sneak(boolean enabled) throws IOException
@@ -493,6 +565,9 @@ public final class BetaSmoke implements Closeable
 
     private void terrainPreview(BetaSmoke guest) throws IOException
     {
+        // The preceding staff kit may have equipped the shovel and previewed this claim.
+        // Stow it before changing the terrain so the next twelve markers come only from /claim show.
+        hold(0);
         command("/gpfixture terrain", "ready=terrain");
         previewPackets(false); // Drain the terrain setup on both connections.
         guest.previewPackets(false);

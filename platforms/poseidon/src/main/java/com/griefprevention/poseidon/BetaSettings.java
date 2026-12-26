@@ -4,32 +4,24 @@ import com.griefprevention.internal.lib.snakeyaml.LoaderOptions;
 import com.griefprevention.internal.lib.snakeyaml.Yaml;
 import com.griefprevention.internal.lib.snakeyaml.constructor.SafeConstructor;
 import com.griefprevention.internal.lib.snakeyaml.error.YAMLException;
+import com.griefprevention.legacy.LegacyKit;
+import com.griefprevention.legacy.LegacyMessages;
 import org.bukkit.Material;
 
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
-/** Beta shares data/config.yml with the claim-block accounts and Paper's server-wide message format. */
+/** Beta tool settings share config.yml with claim-block accounts and use Paper's message format. */
 final class BetaSettings
 {
-    private static final Pattern ENTRY = Pattern.compile("^([ \\t]*)([\\w.-]+):(?:[ \\t]+(.*))?$");
-    private static final Pattern HEX = Pattern.compile("&?#[0-9a-fA-F]{6}");
-    private static final Pattern FORMAT = Pattern.compile("[&$]([0-9a-fA-Fk-oK-OrR])");
-
-    final int toolId, distance, nearbyRadius, visualizationTicks;
-    private final Map<String, String> messages = new HashMap<>();
+    final int toolId, modificationToolId, distance, nearbyRadius, visualizationTicks;
+    final LegacyMessages messages;
 
     static BetaSettings load(Path data) throws IOException
     {
@@ -58,43 +50,28 @@ final class BetaSettings
 
     private BetaSettings(Path data, Map<?, ?> settings, Map<?, ?> claims) throws IOException
     {
-        Object item = claims.get("InvestigationTool");
-        if (!(item instanceof String || item instanceof Integer))
-            throw new IOException("Claims.InvestigationTool must name a Beta material or item ID");
-        String tool = item.toString().trim().toUpperCase(Locale.ROOT);
-        Material material = Material.matchMaterial(tool);
-        if (material == null || material == Material.AIR)
-            throw new IOException("Unknown Beta material for Claims.InvestigationTool: " + tool);
-        toolId = material.getId();
+        toolId = material(claims, "InvestigationTool");
+        modificationToolId = material(claims, "ModificationTool");
         distance = positive(claims, "InvestigationDistance", 512);
         nearbyRadius = positive(claims, "NearbyRadius", 512);
         visualizationTicks = positive(settings, "VisualizationTicks", 12000);
 
         Object locale = settings.get("Locale");
         if (!(locale instanceof String)) throw new IOException("GriefPrevention.Locale must be a language code");
-        loadMessages(data, ((String) locale).trim().replace('-', '_'));
+        messages = new LegacyMessages(data, (String) locale);
     }
 
-    private void loadMessages(Path data, String locale) throws IOException
+    private static int material(Map<?, ?> claims, String key) throws IOException
     {
-        Path lang = Files.createDirectories(data.resolve("Lang"));
-        String selected = "messages_" + locale + ".yml";
-        try (BufferedReader index = new BufferedReader(
-                new InputStreamReader(resource("/gp3d-locales.txt"), StandardCharsets.UTF_8)))
-        {
-            for (String name; (name = index.readLine()) != null; )
-            {
-                if (name.isEmpty()) continue;
-                seed(lang.resolve(name), "/Lang/" + name);
-                if (selected.equalsIgnoreCase(name)) selected = name;
-            }
-        }
-        readMessages(lang.resolve("messages_en.yml"));
-        if (!selected.equals("messages_en.yml") && locale.matches("[a-zA-Z0-9_]+"))
-            readMessages(lang.resolve(selected));
-        Path overrides = data.resolve("messages.yml");
-        seed(overrides, "/beta-messages.yml");
-        readMessages(overrides);
+        Object item = claims.get(key);
+        if (!(item instanceof String || item instanceof Integer))
+            throw new IOException("Claims." + key + " must name a Beta material or item ID");
+        String name = item.toString().trim().toUpperCase(Locale.ROOT);
+        int id = LegacyKit.itemId(name);
+        Material material = id > 0 ? Material.getMaterial(id) : Material.matchMaterial(name);
+        if (material == null || material == Material.AIR)
+            throw new IOException("Unknown Beta material for Claims." + key + ": " + name);
+        return material.getId();
     }
 
     private static Map<?, ?> configRoot(Yaml yaml, InputStream file) throws IOException
@@ -141,76 +118,13 @@ final class BetaSettings
         }
     }
 
-    // Paper's MessageFile accepts literal text after the colon, including unquoted & colors, # and ": ".
-    // Those are anchors, comments and mappings to a YAML parser. A later definition wins, just as on Paper.
-    private void readMessages(Path file) throws IOException
-    {
-        if (Files.notExists(file)) return;
-        List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
-        boolean inMessages = false;
-        String parent = null;
-        int parentIndent = 0;
-        for (int i = 0; i < lines.size(); i++)
-        {
-            Matcher entry = ENTRY.matcher(lines.get(i));
-            if (!entry.matches()) continue;
-            int indent = entry.group(1).length();
-            String key = entry.group(2);
-            if (indent == 0)
-            {
-                inMessages = key.equals("Messages");
-                parent = null;
-                continue;
-            }
-            if (!inMessages) continue;
-            String value = entry.group(3);
-            if (value == null || value.trim().isEmpty())
-            {
-                parent = key;
-                parentIndent = indent;
-                continue;
-            }
-            if (parent != null && indent > parentIndent)
-            {
-                if (!key.equals("Text")) continue;
-                key = parent;
-            }
-            else parent = null;
-            while (i + 1 < lines.size())
-            {
-                String next = lines.get(i + 1);
-                String trimmed = next.trim();
-                if (trimmed.isEmpty() || trimmed.startsWith("#") || next.indexOf(trimmed) <= indent) break;
-                value += " " + trimmed;
-                i++;
-            }
-            messages.put(key, color(unquote(value.trim())));
-        }
-    }
-
-    private static String unquote(String value)
-    {
-        if (value.length() > 1 && value.charAt(0) == value.charAt(value.length() - 1))
-        {
-            if (value.charAt(0) == '"')
-                return value.substring(1, value.length() - 1).replace("\\\"", "\"").replace("\\\\", "\\");
-            if (value.charAt(0) == '\'') value = value.substring(1, value.length() - 1);
-        }
-        return value.replace("''", "'");
-    }
-
     String message(String key, String fallback, Object... args)
     {
-        String text = messages.get(key);
-        if (text == null) text = color(fallback);
-        for (int i = 0; i < args.length; i++) text = text.replace("{" + i + "}", String.valueOf(args[i]));
-        return text;
+        return messages.message(key, fallback, args);
     }
 
     static String color(String text)
     {
-        // Like pre-1.16 Paper, suppress RGB codes the client cannot display.
-        text = HEX.matcher(text).replaceAll("");
-        return FORMAT.matcher(text).replaceAll("\u00a7$1").replace("\\n", "\n");
+        return LegacyMessages.color(text);
     }
 }

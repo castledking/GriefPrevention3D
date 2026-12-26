@@ -62,9 +62,18 @@ def verify(path, platform, game, version=None):
                     "wrong Thermos payload")
             return
         bridge = platform == "Crucible"
-        for entry in ("gp3d-legacy.properties", GP + "legacy/LegacyClaims.class",
+        for entry in ("gp3d-legacy.properties", GP + "legacy/LegacyClaims.class", GP + "legacy/LegacyDataFolder.class",
                       GP + "persistence/ClaimFileStore.class", GP + "internal/lib/snakeyaml/Yaml.class"):
             require((entry in names) != bridge, f"wrong shared payload {entry}")
+        if platform in ("Forge", "Poseidon"):
+            for entry in (GP + "legacy/LegacyMessages.class", "gp3d-locales.txt", "legacy-messages.yml"):
+                require(entry in names, f"missing legacy message support {entry}")
+            locales = archive.read("gp3d-locales.txt").decode().splitlines()
+            require(sorted(locales) == sorted(p.name for p in (ROOT / "src/main/resources").glob("messages_*.yml")),
+                    "legacy locale index differs from Paper")
+            for name in locales:
+                require(archive.read("Lang/" + name) == (ROOT / "src/main/resources" / name).read_bytes(),
+                        f"legacy translation differs from Paper: {name}")
         require(("gp3d-crucible.marker" in names) == bridge, "wrong machine guard mode")
         require(("plugin.yml" in names) == (platform == "Poseidon"), "unexpected Bukkit metadata")
         require(("fabric.mod.json" in names) == (platform in MAPPINGS), "unexpected Fabric metadata")

@@ -17,6 +17,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "legacy-tests"))
 from protocol5 import Client, FmlClient, check_status, disconnect_fml, fml_markers, join_fml_pair, verify_fml_markers
 
+# Protocol 5 carries the legacy color codes in the chat component text.
+CREATED = "§aClaim created! Use /trust to share it with friends."
+ABANDONED = "§aClaim abandoned."
+NO_PERMISSION = "§cYou don't have permission to do that."
+REMAINING = "§eYou may claim up to "
+KIT_RECEIVED = "§aYou received your claim kit."
+CONTAINER_GRANT = "§aGranted ForgeVisitor permission to access containers and animals in this claim."
+REVOKED = "§aRevoked ForgeVisitor's access to this claim."
+
 
 def dependencies(root, offline=False):
     for line in Path("libraries.sha256").read_text().splitlines():
@@ -57,6 +66,9 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
                         and abs(viewer.loc[2] - target) < 1, f"{viewer.name} teleport")
 
     position(0)
+    cooldown = "§c§dNext kit in " if restart else "§cYou can claim another kit in "
+    claim_info = "§b§6Owner: ForgeOwner" if restart else "§bThat block has been claimed by ForgeOwner."
+    chest_denial = "§c§eChest protected by ForgeOwner" if restart else "§cYou don't have ForgeOwner's permission to use that."
 
     for prefix, expected in [("/claimk", ["/claimkit"]), ("/claim k", ["kit"]), ("/claimkit ForgeO", [])]:
         actual = visitor.complete(prefix)
@@ -68,19 +80,27 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
         player.chat("/" + line)
         player.wait_chat(reply, since=count)
 
-    def chest(allowed):
+    def chest(allowed, *, check_message=False):
         count = len(visitor.opened)
+        if check_message:
+            # Earlier machine and combat probes may have triggered the half-second denial throttle.
+            time.sleep(.55)
+        messages = len(visitor.chats)
         visitor.click(2, 4, 0)
         if allowed:
             visitor.wait(lambda: len(visitor.opened) > count, "container access")
             visitor.send(0x0d, visitor.opened[-1][:1])
         else:
             # The reply to a later packet is a processing barrier for the interaction.
+            if check_message:
+                visitor.click(2, 4, 0)
             before = len(visitor.chats)
             visitor.chat("/claim blocks")
-            visitor.wait_chat("Remaining", since=before)
+            visitor.wait_chat(REMAINING, since=before)
             if len(visitor.opened) != count:
                 raise AssertionError("Untrusted player opened chest")
+            if check_message and visitor.chats[messages:].count(chest_denial) != 1:
+                raise AssertionError(f"Expected one localized chest denial, got {visitor.chats[messages:]}")
 
     def probe(phase):
         send("gp3dprobe " + phase)
@@ -98,7 +118,7 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
         visitor.send(0x0e, window + body)
         before = len(visitor.chats)
         visitor.chat("/claim blocks")
-        visitor.wait_chat("Remaining", since=before)
+        visitor.wait_chat(REMAINING, since=before)
         probe(phase)
 
     glowstone, gold = b"\x59\x00", b"\x29\x00"
@@ -128,23 +148,24 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
     if vanilla:
         if not restart:
             send("setblock 2 4 0 minecraft:chest")
-            command("claim create 3", "Created claim #0")
-            command("claimkit", "You received your claim kit.")
-        command("claim kit", "You can claim another kit in ")
-        command("claim show", "Claim #0 (49)")
-        command("claim blocks", "Remaining")  # finish the command preview before using the stick
+            command("claim create 3", CREATED)
+            command("claimkit", KIT_RECEIVED)
+        command("claim kit", cooldown)
+        command("claim show", "§bClaim #0 (49)")
+        command("claim blocks", REMAINING)  # finish the command preview before using the stick
         owner.send(0x09, struct.pack(">h", 1))  # second hotbar slot in the default kit
         before, messages = len(owner.blocks), len(owner.chats)
         owner.click(0, 3, 1, 280)
-        owner.wait_chat("Claim #0 (49)", since=messages)
+        owner.wait_chat(claim_info, since=messages)
+        owner.wait_chat("§b  7x7=49", since=messages)
         outline(owner, before, rectangle(-3, 3, -3, 3))
         if restart:
             chest(True)
-            command("untrust ForgeVisitor", "Updated")
-            chest(False)
+            command("untrust ForgeVisitor", REVOKED)
+            chest(False, check_message=True)
         else:
-            chest(False)
-            command("containertrust ForgeVisitor", "Updated")
+            chest(False, check_message=True)
+            command("containertrust ForgeVisitor", CONTAINER_GRANT)
             chest(True)
         if any(block in (glowstone, gold) for _, block in visitor.blocks):
             raise AssertionError("FML visitor received private vanilla markers")
@@ -164,30 +185,34 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
         if visitor.complete("/claim too") != ["tools"] or visitor.complete("/getto") != ["/gettools"]:
             raise AssertionError("Missing kit aliases in Forge tab completion after restart")
         for label in ("claimkit", "claim tools", "gettools"):
-            command(label, "You can claim another kit in ", visitor)
+            command(label, cooldown, visitor)
         print("Verified kit cooldown across restart and both custom aliases", flush=True)
         probe("persisted")
         probe("reloadRails")
-        command("claim show", "Claim #0 (81)")
+        command("claim show", "§bClaim #0 (81)")
+        messages = len(owner.chats)
+        owner.click(0, 3, 1, 280)
+        owner.wait_chat(claim_info, since=messages)
+        owner.wait_chat("§b  9x9=81", since=messages)
         chest(True)
         probe("window")
         window = open_double()
         shift(window, 27, 3, "trusted")
-        command("untrust ForgeVisitor", "Updated")
+        command("untrust ForgeVisitor", REVOKED)
         shift(window, 28, 5, "revoked")
-        chest(False)
-        command("abandonclaim", "Updated")
-        command("claim show", "No claim")
+        chest(False, check_message=True)
+        command("abandonclaim", ABANDONED)
+        command("claim show", "§cThere's no claim here.")
         probe("released")
         window = open_double()
         shift(window, 28, 5, "wilderness")
-        command("claim 3", "Created claim")
+        command("claim 3", CREATED)
         shift(window, 29, 7, "split")
-        command("claim abandon", "Updated")
+        command("claim abandon", ABANDONED)
         for kind, args in (("3d", "3d 2 3"), ("shape", "shape 40,40 46,40 46,42 42,42 42,46 40,46")):
             if kind == "shape":
                 position(40)  # Flat terrain outside the saved machine fixtures.
-            command("claim " + args, "Created claim")
+            command("claim " + args, CREATED)
             before = len(visitor.blocks)
             visitor.chat("/claim show")
             if kind == "3d":
@@ -207,25 +232,25 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
             if kind == "3d":
                 wait("GP3D hopper and minecart pulls passed")
             wait("GP3D probe passed " + kind)
-            command("claim abandon", "Updated")
+            command("claim abandon", ABANDONED)
         return
 
     command("gp3d blocks", "commands.generic.notFound")
-    command("aclaim create 3", "lack permission")
-    command("claimkit extra extra", "Usage: /claim kit", visitor)
-    command("claim kit", "You received your claim kit.", visitor)
-    command("claimkit", "You can claim another kit in ", visitor)
+    command("aclaim create 3", NO_PERMISSION)
+    command("claimkit extra extra", "§eUsage: /claim kit", visitor)
+    command("claim kit", KIT_RECEIVED, visitor)
+    command("claimkit", cooldown, visitor)
     probe("kit")
-    command("claim help", "/claim create [radius]")
-    command("claim create 3", "Created claim #0")
+    command("claim help", "§e/claim create [radius]")
+    command("claim create 3", CREATED)
     command("claimslist", "(-3, -3) 49")
     # Protocol 5 look packet. Yaw -90 faces east, so only the positive X edge moves.
     owner.send(0x05, struct.pack(">ff?", -90.0, 0.0, True))
-    command("extendclaim 1", "Updated")
+    command("extendclaim 1", "§aClaim resized.")
     before = len(owner.blocks)
-    command("claim show", "Claim #0 (56)")
+    command("claim show", "§bClaim #0 (56)")
     outline(owner, before, rectangle(-3, 4, -3, 3))
-    command("claim resize 4", "Updated")
+    command("claim resize 4", "§aClaim resized.")
     print("Verified obsolete command rejection and east-facing extension", flush=True)
     probe("ignition boundary")
     probe("lightning")
@@ -239,14 +264,15 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
     original[4, 3, -4] = b"\x09\x00"
 
     before = len(owner.blocks)
-    command("claim show", "Claim #0 (81)")
+    command("claim show", "§bClaim #0 (81)")
     outline(owner, before, expected)
     probe("outline")
     # A second preview should restore the previous blocks before replacing them.
     before = len(owner.blocks)
     messages = len(owner.chats)
     owner.click(0, 3, 1, 280)
-    owner.wait_chat("Claim #0 (81)", since=messages)
+    owner.wait_chat(claim_info, since=messages)
+    owner.wait_chat("§b  9x9=81", since=messages)
     outline(owner, before, expected)
     probe("outline")
     packets = owner.blocks[before:]
@@ -261,14 +287,14 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
         raise AssertionError(f"Did not restore {missing}, got {owner.blocks[before:]}") from failure
     messages = len(visitor.chats)
     visitor.chat("/claim blocks")
-    visitor.wait_chat("Remaining", since=messages)
+    visitor.wait_chat(REMAINING, since=messages)
     probe("outline")
     if any(block in (glowstone, gold) for _, block in visitor.blocks):
         raise AssertionError("Other player saw a private marker")
     print("Verified four private glowstone corners and eight gold markers, stick replacement and timed restoration", flush=True)
     send("gp3dprobe pvp")
     wait("GP3D probe passed pvp")
-    command("claimpvp", "Updated")
+    command("claimpvp", "§aPvP disabled in this claim.")
     send("gp3dprobe")
     wait("GP3D hopper pushes and mixed pickups passed")
     wait("GP3D event and world probes passed")
@@ -279,31 +305,31 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
     wait("GP3D deferred block and chest checks passed")
     send("gp3dprobe persisted")
     wait("GP3D probe passed persisted")
-    chest(False)
+    chest(False, check_message=True)
     # The second player's 3D claim supplies a persisted floor above the rails.
     probe("platform")
     send("tp ForgeVisitor 23 6 7")
     visitor.wait(lambda: visitor.loc[0] == 23.5, "rail teleport")
-    command("claim 3d 2 5", "Created claim #", visitor)
-    command("claim sub 1 2", "Created claim #", visitor)
-    command("restrictsubclaim", "Updated", visitor)
-    command("claim abandon", "Updated", visitor)
+    command("claim 3d 2 5", CREATED, visitor)
+    command("claim sub 1 2", "§aSubdivision created!", visitor)
+    command("restrictsubclaim", "§aThis subclaim's permissions will no longer inherit", visitor)
+    command("claim abandon", ABANDONED, visitor)
     print("Verified non-operator admin denial and 3D subdivision restriction", flush=True)
     send("tp ForgeVisitor 1 4 1")
     visitor.wait(lambda: visitor.loc[0] == 1.5, "return from rail test")
     probe("rails")
     wait("GP3D moving hopper rail pickups passed")
-    command("accesstrust ForgeVisitor", "Updated")
+    command("accesstrust ForgeVisitor", "§aGranted ForgeVisitor permission to use buttons and levers in this claim.")
     chest(False)
-    command("claim untrust ForgeVisitor", "Updated")
-    command("trust ForgeVisitor", "Updated")
+    command("claim untrust ForgeVisitor", REVOKED)
+    command("trust ForgeVisitor", "§aGranted ForgeVisitor permission to build in this claim.")
     probe("ignition trusted")
     chest(True)
-    command("untrust ForgeVisitor", "Updated")
+    command("untrust ForgeVisitor", REVOKED)
     chest(False)
-    command("containertrust ForgeVisitor", "Updated")
+    command("containertrust ForgeVisitor", CONTAINER_GRANT)
     probe("ignition container")
-    command("trustlist", "container - ForgeVisitor")
+    command("trustlist", "§acontainer - ForgeVisitor")
     chest(True)
     print("Verified access, build and container trust shortcuts against the chest", flush=True)
 
@@ -340,27 +366,29 @@ def staff_checks(clients, port, send, wait, restart):
     def shift(slot, count):
         body = struct.pack(">hbhbhbhh", slot, 0, slot + 1, 1, 264, count, 0, -1)
         staff.send(0x0e, window + body)
-        command(staff, "claim blocks", "Remaining")
+        command(staff, "claim blocks", REMAINING)
 
     member = connect("ForgeMember")
     if restart:
         command(member, "claimslist", "(28, 28) 81")
-        command(member, "claim blocks", "Remaining claim blocks: 56")
+        command(member, "claim blocks", REMAINING + "56 more blocks.")
         send("tp ForgeMember 32 4 32")
         member.wait(lambda: member.loc[0] == 32.5, "transferred claim")
-        command(member, "abandonclaim", "Updated")
-        command(member, "claim blocks", "Remaining claim blocks: 137")
+        command(member, "abandonclaim", ABANDONED)
+        command(member, "claim blocks", REMAINING + "137 more blocks.")
         print("Verified transferred claim ownership, staff balance and full refund after restart", flush=True)
         return
     staff = connect("ForgeStaff")
-    command(member, "claim 3", "Created claim")
-    command(member, "claim pvp", "Updated")
+    command(member, "claim 3", CREATED)
+    command(member, "claim pvp", "§aPvP disabled in this claim.")
     probe("seed")
+    messages = len(staff.chats)
     staff.dig(65, 4, 65)
+    staff.wait_chat("§cYou don't have ForgeMember's permission to build here.", since=messages)
     for line in ("claimslist ForgeMember", "adminclaimslist", "adjustbonusclaimblocks ForgeMember 9",
                  "setaccruedclaimblocks ForgeMember 130", "deleteclaim", "ignoreclaims", "aclaim ignore"):
-        command(staff, line, "lack permission")
-    command(member, "claim blocks", "Remaining claim blocks: 51")
+        command(staff, line, NO_PERMISSION)
+    command(member, "claim blocks", REMAINING + "51 more blocks.")
     probe("member")
 
     staff = reconnect(staff)
@@ -368,18 +396,20 @@ def staff_checks(clients, port, send, wait, restart):
     probe("op")
     if staff.complete("/claim kit ForgeM") != ["ForgeMember"]:
         raise AssertionError("Operator did not receive a matching kit recipient")
-    command(member, "claimkit ForgeStaff", "lack permission")
-    command(staff, "claim kit NobodyOnline", "Use the exact name")
-    command(staff, "claimkit ForgeMember", "Gave a claim kit to ForgeMember.")
-    command(staff, "claim kit ForgeMember", "Gave a claim kit to ForgeMember.")
+    command(member, "claimkit ForgeStaff", NO_PERMISSION)
+    command(staff, "claim kit NobodyOnline", "§cUse the exact name")
+    for label in ("claimkit", "claim kit"):
+        messages = len(member.chats)
+        command(staff, label + " ForgeMember", "§aGave a claim kit to ForgeMember.")
+        member.wait_chat(KIT_RECEIVED, since=messages)
     command(staff, "claimslist ForgeMember", "(61, 61) 49")
-    command(staff, "adjustbonusclaimblocks ForgeMember 9", "Bonus claim blocks for ForgeMember: 9")
-    command(staff, "aclaim blocks bonus ForgeMember -2", "Bonus claim blocks for ForgeMember: 7")
-    command(staff, "setaccruedclaimblocks ForgeMember 130", "Accrued claim blocks for ForgeMember: 130")
-    command(member, "claim blocks", "Remaining claim blocks: 88")
-    command(staff, "ignoreclaims", "Ignoring claims enabled")
+    command(staff, "adjustbonusclaimblocks ForgeMember 9", "§aAdjusted ForgeMember's bonus claim blocks by 9. New total bonus blocks: 9.")
+    command(staff, "aclaim blocks bonus ForgeMember -2", "§aAdjusted ForgeMember's bonus claim blocks by -2. New total bonus blocks: 7.")
+    command(staff, "setaccruedclaimblocks ForgeMember 130", "§aUpdated accrued claim blocks.")
+    command(member, "claim blocks", REMAINING + "88 more blocks.")
+    command(staff, "ignoreclaims", "§aNow ignoring claims.")
     staff.dig(65, 4, 65)
-    command(staff, "claim resize 2", "lack permission")
+    command(staff, "claim resize 2", NO_PERMISSION)
     probe("dig")
     probe("enabled")
     staff.click(66, 4, 64)
@@ -396,30 +426,30 @@ def staff_checks(clients, port, send, wait, restart):
     probe("revoked")
     send("op ForgeStaff")
     probe("op")
-    command(staff, "aclaim ignore", "Ignoring claims enabled")
+    command(staff, "aclaim ignore", "§aNow ignoring claims.")
     probe("enabled")
     staff = reconnect(staff)
     probe("op")
-    command(staff, "ignoreclaims", "Ignoring claims enabled")
+    command(staff, "ignoreclaims", "§aNow ignoring claims.")
     probe("enabled")
     staff.click(66, 4, 64)
     staff.wait(lambda: staff.opened, "staff container after reconnect")
     probe("instant")
     send("op ForgeStaff")
     probe("op")
-    command(staff, "ignoreclaims", "Ignoring claims enabled")
+    command(staff, "ignoreclaims", "§aNow ignoring claims.")
     command(staff, "kill", "commands.kill.success")
     spawn = staff.loc
     staff.send(0x16, b"\x00")  # Protocol 5 client status, perform respawn.
     staff.wait(lambda: staff.loc is not spawn, "operator respawn")
     move(staff)
     probe("op")
-    command(staff, "deleteclaim", "Deleted claim #")
-    command(member, "claim blocks", "Remaining claim blocks: 137")
-    command(staff, "aclaim create 2", "Created claim")
+    command(staff, "deleteclaim", "§aClaim deleted.")
+    command(member, "claim blocks", REMAINING + "137 more blocks.")
+    command(staff, "aclaim create 2", CREATED)
     command(staff, "adminclaimslist", "(62, 62) 25")
     command(staff, "aclaim adminlist", "(62, 62) 25")
-    command(staff, "aclaim delete", "Deleted claim #")
+    command(staff, "aclaim delete", "§aClaim deleted.")
     print("Verified staff permissions, de-op with stale inventory, re-op, reconnect and respawn", flush=True)
     queued_updates(staff, member, command, send, wait)
 
@@ -429,21 +459,21 @@ def queued_updates(staff, member, command, send, wait):
     # remain blocked until the original claim at (0, 0) is abandoned.
     send("tp ForgeStaff 32 4 32")
     staff.wait(lambda: staff.loc[0] == 32.5, "machine test area")
-    command(staff, "claim 4", "Created claim")
+    command(staff, "claim 4", CREATED)
     for queue, radius in (("live", 3), ("saved", 4)):
         send("gp3dprobe queue " + queue)
         wait("GP3D probe passed queue")
         wait("GP3D machine queued")
         wait("GP3D machine queued")
-        command(staff, f"claim resize {radius}", "Updated")
+        command(staff, f"claim resize {radius}", "§aClaim resized.")
         if queue == "saved":
-            command(staff, "transferclaim ForgeMember", "Repeat /transferclaim")
-            command(staff, "transferclaim ForgeMember confirm", "Updated")
+            command(staff, "transferclaim ForgeMember", "§eRepeat /transferclaim")
+            command(staff, "transferclaim ForgeMember confirm", "§aClaim transferred.")
             send("deop ForgeStaff")
             wait("De-opped ForgeStaff")
-            command(staff, "claim resize 3", "lack permission")
+            command(staff, "claim resize 3", NO_PERMISSION)
             command(member, "claimslist", "(28, 28) 81")
-            command(member, "claim blocks", "Remaining claim blocks: 56")
+            command(member, "claim blocks", REMAINING + "56 more blocks.")
         send("gp3dprobe pending " + queue)
         wait("GP3D probe passed pending")
         if queue == "live":
@@ -639,6 +669,22 @@ def run(root, java, port, restart, login_compat=None, *, vanilla=False, extra_mo
         raise AssertionError(f"Unexpected connection types: {connections}")
 
 
+def check_data(root, *, first_boot=False):
+    data = root / "plugins/GriefPreventionData"
+    if (root / "config/GriefPrevention3D").exists():
+        raise AssertionError("Obsolete Forge datastore still exists")
+    if (data / "identity.mode").read_text().strip() != "name":
+        raise AssertionError("Unexpected Forge identity mode")
+    for name in ("config.yml", "messages.yml", "Lang/messages_en.yml"):
+        if not (data / name).is_file():
+            raise AssertionError("Missing " + str(data / name))
+    if first_boot and not (data / "ClaimData/0.yml").is_file():
+        raise AssertionError("Missing original claim")
+    if not any((data / "ClaimKitData").iterdir()):
+        raise AssertionError("Missing kit receipts")
+    return data
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ("java", "plugin", "fixture", "eula"):
@@ -677,16 +723,30 @@ def main():
             marker = root / "config/gp3d-allow-vanilla-1.7.10"
             marker.parent.mkdir(parents=True)
             marker.touch()
-            for restart in (False, True):
-                run(root, java, port, restart, args.login_compat, vanilla=True)
+        run(root, java, port, False, args.login_compat, vanilla=args.vanilla_login)
+        data = check_data(root, first_boot=True)
+        if args.vanilla_login and (marker.exists() or not (data / marker.name).is_file()):
+            raise AssertionError("Forge did not migrate the opt-in vanilla login marker")
+        overrides = ("Messages:\n"
+                     "  ClaimKitCooldown:\n"
+                     "    Text: '&dNext kit in {0}.'\n"
+                     "  BlockClaimed: '&6Owner: {0}'\n"
+                     "  NoContainersPermission: '&eChest protected by {0}'\n")
+        (data / "messages.yml").write_text(overrides, encoding="utf-8")
+        if not args.vanilla_login:
+            with (data / "alias.yml").open("x") as aliases:
+                aliases.write("subcommands:\n  claim:\n    kit:\n      commands: [kit, tools]\n      standalone: [gettools]\n")
+            # Simulate an upgrade from the old Forge path, including real saved claims and accounts.
+            data.rename(root / "config/GriefPrevention3D")
+        run(root, java, port, True, args.login_compat, vanilla=args.vanilla_login)
+        if (check_data(root) / "messages.yml").read_text(encoding="utf-8") != overrides:
+            raise AssertionError("Restart overwrote custom messages")
+        print("Verified Paper chat colors, custom messages and shared data location across restart", flush=True)
+        if args.vanilla_login:
             shutil.copy(fixture, root / "mods")
             run(root, java, port, True, args.login_compat, vanilla=True, extra_mod=True)
             print("PASS Forge 1614 opt-in vanilla and FML logins, protection, restart and modded refusal.")
             return
-        run(root, java, port, False, args.login_compat)
-        with (root / "config/GriefPrevention3D/alias.yml").open("x") as aliases:
-            aliases.write("subcommands:\n  claim:\n    kit:\n      commands: [kit, tools]\n      standalone: [gettools]\n")
-        run(root, java, port, True, args.login_compat)
         print("Forge 1614 two-player, modded automation and restart checks passed.")
 
 

@@ -199,6 +199,59 @@ public final class LegacyClaims
         return ClaimOwnership.effectiveOwnerId(claim, index::get);
     }
 
+    public synchronized boolean adminMode(UUID player)
+    {
+        return staff.adminMode(player);
+    }
+
+    public synchronized boolean canEdit(UUID player, ClaimSnapshot claim, boolean admin)
+    {
+        return online.containsKey(player) && owns(claim, player, admin);
+    }
+
+    /** Two inclusive shovel corners. A resize keeps the original document, height and trust. */
+    public synchronized ClaimSnapshot drawRectangle(UUID id, boolean admin, String world, int x, int z,
+            int otherX, int otherZ, ClaimSnapshot selected, Consumer<String> reply)
+    {
+        try
+        {
+            require(online.containsKey(id) && world != null && !world.trim().isEmpty() && world.indexOf(';') < 0,
+                    "identity");
+            int left = Math.min(x, otherX), right = Math.max(x, otherX);
+            int front = Math.min(z, otherZ), back = Math.max(z, otherZ);
+            LegacyGeometry.checkSize(left, front, right, back);
+            if (selected == null)
+            {
+                boolean administrative = staff.adminMode(id);
+                require(!administrative || admin, "owner");
+                ClaimBounds bounds = ClaimBounds.rectangle(left, minY, front, right, maxY, back);
+                ClaimSnapshot created = new ClaimSnapshot(nextId, world, administrative ? null : id, null, bounds, false, false);
+                replace(ClaimDocument.create(created, System.currentTimeMillis()), null);
+                reply.accept(format("created", created.id().toString(), created.id(), available(id), "claim"));
+                return created;
+            }
+            require(world.equals(selected.worldKey()) && selected.equals(index.get(selected.id()))
+                    && owns(selected, id, admin), "owner");
+            ClaimBounds old = selected.bounds();
+            require(!old.isShaped() && !selected.threeDimensional() && !selected.subdivision(), "shape");
+            ClaimBounds bounds = ClaimBounds.rectangle(left, old.minY(), front, right, old.maxY(), back);
+            ClaimSnapshot resized = new ClaimSnapshot(selected.id(), world, selected.ownerId(), null, bounds, false, false);
+            replace(documents.get(selected.id()).withSnapshot(resized, System.currentTimeMillis()), null);
+            reply.accept(saved(id, new String[]{"resize"}, resized));
+            return resized;
+        }
+        catch (IllegalArgumentException | ArithmeticException ex)
+        {
+            reply.accept(message(ex.getMessage() == null ? "usage" : ex.getMessage()));
+        }
+        catch (IOException ex)
+        {
+            LOG.log(Level.SEVERE, "Could not save shovel edit", ex);
+            reply.accept(message("io"));
+        }
+        return null;
+    }
+
     /** Paper's area inspection is centered on the player, not the clicked block. */
     public synchronized List<ClaimSnapshot> nearby(String world, int x, int y, int z, int radius)
     {

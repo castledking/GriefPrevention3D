@@ -17,6 +17,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerLoginEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -26,6 +27,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -63,6 +65,7 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
 
     private final Map<Player, UUID> players = new IdentityHashMap<>();
     private BetaInspection inspection;
+    private BetaShovel shovel;
     private BetaSettings settings;
     private BetaIdentity identity;
     private LegacyClaims claims;
@@ -79,17 +82,22 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
         }, Event.Priority.Highest, this);
         try
         {
-            Path folder = getDataFolder().toPath();
-            identity = BetaIdentity.load(folder, getServer().getOnlineMode());
-            Path data = folder.resolve("data");
+            BetaIdentity.Store store = BetaIdentity.open(Paths.get(""), getDataFolder().toPath(), getServer().getOnlineMode());
+            identity = store.identity;
+            Path data = store.folder;
             settings = BetaSettings.load(data);
-            claims = new LegacyClaims(data, 0, 127, new BetaMessages(settings));
+            claims = new LegacyClaims(data, 0, 127, settings.messages);
             if (claims.commands.registeredNames().size() > LegacyCommands.names().size())
             {
                 getServer().getPluginManager().registerEvent(Event.Type.PLAYER_COMMAND_PREPROCESS, this,
                         (listener, event) -> kitAlias((PlayerCommandPreprocessEvent) event), Event.Priority.Highest, this);
             }
             inspection = new BetaInspection(this, claims, settings);
+            shovel = new BetaShovel(this, claims, settings, inspection);
+            getServer().getPluginManager().registerEvent(Event.Type.PLAYER_ITEM_HELD, this, (listener, raw) -> {
+                PlayerItemHeldEvent change = (PlayerItemHeldEvent) raw;
+                if (change.getPreviousSlot() != change.getNewSlot()) shovel.cancel(change.getPlayer());
+            }, Event.Priority.Monitor, this);
             windows = new BetaWindows(claims);
             new BetaProtection(this, claims, windows).register();
 
@@ -108,6 +116,7 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
             }, 1200L, 1200L);
             getServer().getScheduler().scheduleSyncRepeatingTask(this, () -> {
                 if (claims.recheckIgnoring()) players.forEach(windows::recheck);
+                players.forEach(shovel::tick);
             }, 1L, 1L);
             ready = true;
             getServer().getLogger().info("[GP3D] Beta protection active (identity " + identity + ")");
@@ -155,6 +164,7 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
     private void quit(Player player)
     {
         inspection.quit(player);
+        shovel.cancel(player);
         UUID id = players.remove(player);
         if (id != null) claims.quit(id);
     }
@@ -237,12 +247,14 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
         if (settings != null) send(player, "§c" + settings.message("NoPermissionForCommand", "You don't have permission to do that."));
     }
 
-    boolean investigate(Player player, Location target, int type)
+    boolean useTool(Player player, Location target, int type)
     {
-        if (settings.toolId != type) return false;
-        if (actor(player) != null && player.hasPermission("griefprevention.claims"))
+        if (settings.toolId != type && settings.modificationToolId != type) return false;
+        UUID id = actor(player);
+        if (id == null || !player.hasPermission("griefprevention.claims")) denyCommand(player);
+        else if (settings.toolId == type)
             inspection.inspect(player, target, player.isSneaking() && player.hasPermission("griefprevention.visualizenearbyclaims"));
-        else denyCommand(player);
+        else if (shovel.click(player, id, target)) players.forEach(windows::recheck);
         return true;
     }
 
@@ -281,7 +293,11 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
                 message -> send(player, message), ignored -> {});
         // A previously accessible inventory can become protected on creation,
         // subdivision, resize or a change in trust. Close it before the next client click.
-        if (success && LegacyCommands.changesAccess(args)) players.forEach(windows::recheck);
+        if (success && (LegacyCommands.changesAccess(args) || "adminmode".equals(args[0]) || "basicmode".equals(args[0])))
+        {
+            shovel.resetSelection(player);
+            if (LegacyCommands.changesAccess(args)) players.forEach(windows::recheck);
+        }
     }
 
     static void send(Player player, String message)

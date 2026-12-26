@@ -14,6 +14,7 @@ java {
 
 dependencies {
     api(project(":gp3d-core"))
+    compileOnly("org.yaml:snakeyaml:2.6") // runtime comes from the shaded core
     testImplementation("org.junit.jupiter:junit-jupiter:5.12.1")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.12.1")
 }
@@ -21,6 +22,13 @@ dependencies {
 tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
     options.release.set(8)
+}
+tasks.processResources {
+    val languages = rootProject.fileTree("src/main/resources") { include("messages_*.yml") }
+    from(languages) { into("Lang") }
+    filesMatching("gp3d-locales.txt") {
+        expand("locales" to languages.files.map { it.name }.sorted().joinToString("\n"))
+    }
 }
 tasks.test { useJUnitPlatform() }
 tasks.shadowJar {

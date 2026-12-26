@@ -1,5 +1,9 @@
 package com.griefprevention.login.bootstrap;
 
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import net.minecraft.launchwrapper.IClassTransformer;
@@ -66,12 +70,33 @@ public final class LoginTransformer implements IClassTransformer
             }
         }
         if (changed != 1) throw new IllegalStateException("Unexpected FML completion call count " + changed);
-        if (FORGE_1614.equals(hash) && new java.io.File("config/gp3d-allow-vanilla-1.7.10").isFile())
+        if (FORGE_1614.equals(hash) && vanillaOptIn())
             installVanillaLogin(node);
         ClassWriter writer = new ClassWriter(0);
         node.accept(writer);
         System.out.println("[GP3D] FML login compatibility active for " + hash);
         return writer.toByteArray();
+    }
+
+    private static boolean vanillaOptIn()
+    {
+        // This coremod can initialize before the protection mod moves the previous marker.
+        // Read both locations without creating files or loading any GP3D classes here.
+        Path config = Paths.get("config");
+        Path plugins = Paths.get("plugins");
+        Path data = plugins.resolve("GriefPreventionData");
+        for (Path folder : new Path[]{config, plugins, data})
+            if (!Files.notExists(folder, LinkOption.NOFOLLOW_LINKS)
+                    && !Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) return false;
+
+        String name = "gp3d-allow-vanilla-1.7.10";
+        Path previous = config.resolve(name);
+        Path current = data.resolve(name);
+        // Exactly one ordinary marker. A dangling link, directory or duplicate is not an opt-in.
+        if (Files.notExists(current, LinkOption.NOFOLLOW_LINKS)
+                && Files.isRegularFile(previous, LinkOption.NOFOLLOW_LINKS)) return true;
+        return Files.notExists(previous, LinkOption.NOFOLLOW_LINKS)
+                && Files.isRegularFile(current, LinkOption.NOFOLLOW_LINKS);
     }
 
     // Only on native 1614, after the normal login checks and before a client can reply to ServerHello.

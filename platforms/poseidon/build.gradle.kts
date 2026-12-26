@@ -43,11 +43,6 @@ tasks.withType<JavaCompile>().configureEach {
 tasks.processResources {
     inputs.property("version", project.version.toString())
     filesMatching("plugin.yml") { expand("version" to project.version.toString()) }
-    val languages = rootProject.fileTree("src/main/resources") { include("messages_*.yml") }
-    from(languages) { into("Lang") }
-    filesMatching("gp3d-locales.txt") {
-        expand("locales" to languages.files.map { it.name }.sorted().joinToString("\n"))
-    }
 }
 tasks.jar {
     archiveFileName.set("GriefPrevention3D-Poseidon-b1.7.3.jar")

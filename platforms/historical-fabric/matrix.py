@@ -409,9 +409,14 @@ def check(args, loader, platform, game):
         profile = uuid.UUID(bytes=hashlib.md5(b"OfflinePlayer:StaffTester").digest(), version=3)
         (folder / "ops.json").write_text(json.dumps([{"uuid": str(profile), "name": "StaffTester", "level": 4}]))
         shutil.copyfile(args.eula, folder / "eula.txt")
+    data = folder / "plugins/GriefPreventionData"
+    previous = folder / "config/GriefPrevention3D"
     for attempt in (0, 1):
         if attempt:
-            with (folder / "config/GriefPrevention3D/alias.yml").open("x") as aliases:
+            # Recreate a pre-upgrade server from the first run's real claims, accounts and cooldowns.
+            previous.parent.mkdir(exist_ok=True)
+            data.rename(previous)
+            with (previous / "alias.yml").open("x") as aliases:
                 aliases.write("subcommands:\n  claim:\n    kit:\n      commands: [kit, tools]\n      standalone: [gettools]\n")
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
@@ -441,6 +446,10 @@ def check(args, loader, platform, game):
             contents = log.read_text(errors="replace")
             if "[GP3D] Historical server ready" not in contents:
                 raise AssertionError(f"GP3D did not initialize, see {log}")
+            if (data / "identity.mode").read_text().strip() != "name" or (previous / "identity.mode").exists():
+                raise AssertionError(f"Unexpected GP3D data location or identity mode, see {log}")
+            if attempt and not (data / "alias.yml").is_file():
+                raise AssertionError(f"Existing aliases did not migrate, see {log}")
             if quilt_beta:
                 check_mod_list(contents, {"quilt_loader": quilt_version}, log)
                 if args.quilt_beta_overlay and "Loaded mapping namespaces: [intermediary, official]" not in contents:

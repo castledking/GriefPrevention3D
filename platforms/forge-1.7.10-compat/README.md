@@ -6,7 +6,9 @@
 
 On stock Forge 10.13.4.1614 a vanilla 1.7.10 client stayed on the login screen with zero players online, both with GP3D and with an empty mods folder. The server logged repeated `C00PacketKeepAlive` messages during negotiation. The built-in vanilla detector schedules a disconnect after ten hours. GP3D receives its player login event only after negotiation finishes.
 
-To try this on a **test server with GP3D as the only gameplay mod**, install the login companion from `build/experimental/` alongside the native GP3D JAR in `mods/`. Create the empty file `config/gp3d-allow-vanilla-1.7.10` relative to the server directory and restart. The first allowed login should log `Experimental Forge 1614 vanilla login enabled`. Remove the file and restart to disable the vanilla path. The companion's two timing fixes remain active until you remove its JAR and restart.
+To try this on a **test server with GP3D as the only gameplay mod**, install the login companion from `build/experimental/` alongside the native GP3D JAR in `mods/`. Create the empty file `plugins/GriefPreventionData/gp3d-allow-vanilla-1.7.10` relative to the server directory and restart. A fresh server can start with just that file in its GP3D folder. Look for `Experimental Forge 1614 vanilla login enabled` when the login handler loads. Remove the file and restart to disable the vanilla path. The companion's two timing fixes remain active until you remove its JAR and restart.
+
+If you already have `config/gp3d-allow-vanilla-1.7.10`, leave it in place for the upgrade. Native GP3D moves it into the shared folder after checking the store's identity mode. The companion recognizes the old file if it loads first. If you have an older datastore in `config/GriefPrevention3D/`, let GP3D move that store before adding a new marker. Duplicate markers, symbolic links and conflicting stores require offline review.
 
 [VanillaLogin](src/main/java/com/griefprevention/login/VanillaLogin.java) runs after the normal server login and whitelist checks. It gives a client five seconds to start FML negotiation. The first custom payload reserves that connection for Forge, even if the rest of the handshake takes longer. On both paths the server rechecks its admission rules and looks for an already connected player with the same UUID immediately before completing login.
 
@@ -21,7 +23,7 @@ After populating the [Forge runtime cache](../forge-1.7.10/README.md#build-and-r
   -PlegacyEula=/path/to/accepted/eula.txt
 ```
 
-The three-boot loopback test checks whitelist denial, a vanilla login alongside a Forge client paused at registry acknowledgement, kit cooldown, twelve private stick markers, chest trust, restart and revocation. When the Forge client takes the last slot, a second waiting vanilla client must receive the server's full message. Adding the test machine mod on the last boot must refuse vanilla with a Forge requirement message and still allow the Forge client.
+The three-boot loopback test checks marker migration, whitelist denial, a vanilla login alongside a Forge client paused at registry acknowledgement, kit cooldown, twelve private stick markers, chest trust, restart and revocation. When the Forge client takes the last slot, a second waiting vanilla client must receive the server's full message. Adding the test machine mod on the last boot must refuse vanilla with a Forge requirement message and still allow the Forge client.
 
 ## TCP activation
 

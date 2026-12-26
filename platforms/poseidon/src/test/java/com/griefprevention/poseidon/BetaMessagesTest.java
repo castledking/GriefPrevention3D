@@ -20,7 +20,7 @@ class BetaMessagesTest
     @Test
     void reportsCommittedStateWithPaperColors() throws Exception
     {
-        LegacyClaims claims = new LegacyClaims(data, 0, 127, new BetaMessages(BetaSettings.load(data)));
+        LegacyClaims claims = new LegacyClaims(data, 0, 127, BetaSettings.load(data).messages);
         UUID owner = LegacyClaims.nameId("Owner");
         claims.join(owner, "Owner");
         claims.join(LegacyClaims.nameId("Guest"), "Guest");
@@ -51,7 +51,7 @@ class BetaMessagesTest
                 + "  LocationCurrentClaim: here\n"
                 + "  UntrustIndividualSingleClaim: '$bRemoved {0}. Done.'\n"
                 + "  AdjustBlocksSuccess: '{0} {1} {2}'\n").getBytes(StandardCharsets.UTF_8));
-        BetaMessages messages = new BetaMessages(BetaSettings.load(data));
+        LegacyClaims.MessageRenderer messages = BetaSettings.load(data).messages;
         assertEquals("\u00a7a\u00a76here / store / Guest", messages.render("saved", "updated",
                 new String[]{"trust", "Guest", "container"}, 1L, null, false, false, false));
         assertEquals("\u00a7a\u00a7bRemoved Guest. Done.", messages.render("saved", "updated",
@@ -70,7 +70,7 @@ class BetaMessagesTest
                 + "  ClaimKitNoSpace: Inventory full.\n"
                 + "  ClaimKitDisabled: Disabled.\n"
                 + "  ClaimKitInvalid: Unknown tool.\n").getBytes(StandardCharsets.UTF_8));
-        BetaMessages messages = new BetaMessages(BetaSettings.load(data));
+        LegacyClaims.MessageRenderer messages = BetaSettings.load(data).messages;
         assertEquals("§aTools delivered.", messages.render("kitreceived", ""));
         assertEquals("§cWait 3m 20s.", messages.render("kitcooldown", "", "3m 20s"));
         assertEquals("§cInventory full.", messages.render("kitspace", ""));

@@ -19,7 +19,7 @@ Experimental dedicated-server adapters. Pick exactly one JAR matching both the M
 
 Operators can use `/claim kit GuestTester` or `/claimkit GuestTester` with an exact online name. Operator grants leave the recipient’s cooldown unchanged. Release 1.7.10 offers native command and kit alias completion with recipient names limited to operators. Beta has no native Tab transport.
 
-Connected players can use `/claimkit` or `/claim kit` to get a golden shovel and a stick. Both share a per-player cooldown that survives restart. Edit the existing `GriefPrevention.Claims` section of `config/GriefPrevention3D/config.yml` and restart the server to change the defaults.
+Connected players can use `/claimkit` or `/claim kit` to get a golden shovel and a stick. Both share a per-player cooldown that survives restart. Edit the existing `GriefPrevention.Claims` section of `plugins/GriefPreventionData/config.yml` and restart the server to change the defaults.
 
 ```yaml
 GriefPrevention:
@@ -30,7 +30,7 @@ GriefPrevention:
     ClaimKitDelay: 86400
 ```
 
-The delay is in seconds. Use `0` for unlimited requests or `ClaimKit: []` to disable kits. Beta accepts [common tool names](../legacy-common/src/main/java/com/griefprevention/legacy/LegacyKit.java) and numeric IDs such as `"284 1"`. Minecraft 1.7.10 can also look up item registry names. An unknown item or too little inventory space cancels the whole grant. To configure extra spellings, use the [kit alias example](../poseidon/README.md#claim-kit) in `config/GriefPrevention3D/alias.yml`.
+The delay is in seconds. Use `0` for unlimited requests or `ClaimKit: []` to disable kits. Beta accepts [common tool names](../legacy-common/src/main/java/com/griefprevention/legacy/LegacyKit.java) and numeric IDs such as `"284 1"`. Minecraft 1.7.10 can also look up item registry names. An unknown item or too little inventory space cancels the whole grant. To configure extra spellings, use the [kit alias example](../poseidon/README.md#claim-kit) in `plugins/GriefPreventionData/alias.yml`.
 
 ## Ornithe Gen2 Beta on Quilt
 
@@ -245,7 +245,9 @@ StationAPI assigns packet types at runtime. For this probe only, three protocol 
 
 ## Operational limits
 
-Data lives in `config/GriefPrevention3D`. Beta uses Y 0–127 and validated case-sensitive names. Release uses Y 0–255 and online-mode profile UUIDs, rejecting absent or non-v4 profiles. Offline-mode release uses names. The identity marker prevents silent changes between these schemes. A name alone provides no authentication. The loopback setup is unsuitable for public servers. A separate 1.7.10 Ornithe Fabric startup check, without the fixture, refused an existing name-mode marker after switching to online mode and left the marker unchanged. The three-client tests exclude online authentication and identity migrations.
+Data lives in `plugins/GriefPreventionData/`, including on mod-only servers. Stop the server and back up the data before upgrading. GP3D checks the old `config/GriefPrevention3D/` store and moves it to the new location on startup. If both stores contain data or the identity marker conflicts with the server mode, startup stops for offline review. The restart matrix puts the first run’s files in the old location before testing persisted claims, kit cooldowns and aliases.
+
+Beta uses Y 0–127 and validated case-sensitive names. Release uses Y 0–255 and online-mode profile UUIDs, rejecting absent or non-v4 profiles. Offline-mode release uses names. The identity marker prevents silent changes between these schemes. A name alone provides no authentication. The loopback setup is unsuitable for public servers. A separate 1.7.10 Ornithe Fabric startup check, without the fixture, refused an existing name-mode marker after switching to online mode and left the marker unchanged. The three-client tests exclude online authentication and identity migrations.
 
 ### Player commands
 

@@ -37,7 +37,7 @@ final class LegacyAccounts
         Path config = data.resolve("config.yml");
         if (Files.notExists(config))
         {
-            ClaimFileStore.writeAtomically(config, "GriefPrevention:\n  Claims:\n    InitialBlocks: 100\n"
+            ClaimFileStore.writeAtomically(config, "GriefPrevention:\n  Locale: en\n  Claims:\n    InitialBlocks: 100\n"
                     + "    BlocksAccruedPerHour: 100\n    MaxAccruedBlocks: 80000\n    MaximumNumberOfClaimsPerPlayer: 0\n"
                     + "    ClaimKitDelay: " + ClaimKitCooldown.DEFAULT_SECONDS + "\n    ClaimKit:\n      - "
                     + String.join("\n      - ", ClaimKit.DEFAULT_ITEMS) + "\n");
