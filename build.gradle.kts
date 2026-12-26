@@ -346,6 +346,11 @@ tasks {
         include("**/*.java")
         destinationDirectory.set(layout.buildDirectory.dir("compat-check/gpexpansion/classes"))
         classpath = files(jar.flatMap { it.archiveFile }) + gpExpansionCompatCompileClasspath
+        // Paper 26.1.2 ships Java 25 classes. Keep the addon's Java 21 target
+        // even when the Gradle daemon itself runs on JDK 21.
+        javaCompiler.set(project.extensions.getByType<JavaToolchainService>().compilerFor {
+            languageVersion.set(JavaLanguageVersion.of(25))
+        })
         options.encoding = "UTF-8"
         options.release.set(21)
     }
