@@ -197,6 +197,33 @@ A separate test posts break, placement, right-click and multi-placement events f
 
 For Thermos use the stock Thermos server and its matching libraries in that command, and add `-Pbukkit1710Thermos=true`. This selects the adapted plugin. `-Pbukkit1710Plugin` takes precedence when supplied explicitly.
 
-During initial test development a hybrid sometimes printed the startup message before the login handshake completed. An intermittent first-login timeout was also seen after restart. The probe now waits for a scheduled server response, verifies a protocol 5 server-list reply and gives the old Netty pipeline time to switch handlers before login. Two subsequent two-boot runs on each Thermos version passed. The cause of the earlier timeouts is unconfirmed. No failed connections are retried by the test.
+### Hybrid login timing
+
+The runner waits for a scheduled server response, checks the protocol 5 server list and allows time for Netty to switch handlers. It never retries a player login. All three hybrids passed ordinary client tests and restart. A server-list reply cannot guarantee the next connection will complete.
+
+A separate loopback test held the first login in `NetworkManager.channelActive` for 150 ms. On Crucible 5.4 and both Thermos builds the network tick checked the connection before it had an open channel. The player timed out waiting for the first position. Each host also reproduced this without GP3D, and each zero-delay control connected. This reproduces one cause of the timeout. Earlier intermittent failures had no timing instrumentation.
+
+A local prototype deferred registration until the channel was active. With the delay applied to every channel, all three hosts completed the earlier machine and client suite across six boots, with twelve player logins and six status requests. The hosts used both the normal list and the pending set. The hosts copy the pending connections into the main list with `addAll` and then call `clear` on the set. A test JVM paused each step to check the order of operations.
+
+| Test with the local prototype | Crucible 5.4, Thermos 57 and Thermos 58 alpha |
+| --- | --- |
+| Register before the copy | All three clients received their initial position. The connection was in the main list at the next network tick. |
+| Register after the copy, before the clear | All three connections were present in the pending set just before the clear, then absent from both collections at ticks 1, 50 and 200. All three clients timed out after 15 seconds. |
+| Remove only the copied entries, exercising both timings | All six clients received their initial position. Late registrations stayed pending for one tick and reached the main list by tick 2. |
+
+These 12 loopback launches checked a status query and one player login each. They establish the failure under forced timing. Its frequency on live servers is unknown. The prototype and the test JVM's change to the queue stay outside the companion.
+
+### Simultaneous hybrid logins
+
+Two protocol 5 test clients starting together failed to complete both FML handshakes in all six prototype runs. The same test on clean Crucible 5.4 and Thermos 57 and 58 alpha also failed. All three clean hosts logged an FML decoder exception in `FMLMessage$OpenGui.fromBytes`. Joining one at a time worked on every host. Both clients received initial positions and appeared together in the server console list. A successful status query preceded both outcomes.
+
+To reproduce with Java 8, run these commands from this directory, supplying the same server JAR, libraries directory and accepted EULA for both trials. Each run uses a temporary world without GP3D, the observer or the companion. The parallel command returns a failure when a client fails to join.
+
+```sh
+python3 -B hybrid_logins.py /path/to/java /path/to/server.jar /path/to/libraries /path/to/eula.txt
+python3 -B hybrid_logins.py /path/to/java /path/to/server.jar /path/to/libraries /path/to/eula.txt --parallel
+```
+
+The clients implement a minimal FML handshake with an empty mod list. These results do not establish how full Forge clients or real modpacks behave. Interrupted logins, proxies, online authentication and other coremods still need testing.
 
 The [companion](../forge-1.7.10/README.md) shares the native Forge tile hooks and uses Bukkit for the actual claim lookup. Never install the native Forge protection mod at the same time. The companion remains experimental. More machines, inventory wrappers and modpacks need individual tests.

@@ -1,5 +1,6 @@
 """Disposable 1.7.10 CraftBukkit/Spigot server test. See README.md for inputs and scope."""
 
+from contextlib import contextmanager
 from pathlib import Path
 import queue
 import shutil
@@ -206,7 +207,8 @@ def exercise(owner, guest, console, restart, machine):
                 console(None, "GP3D retained references exercised x=38")
 
 
-def run(java, root, port, restart):
+@contextmanager
+def server_process(java, root):
     lines = queue.Queue()
     errors = []
 
@@ -244,6 +246,25 @@ def run(java, root, port, restart):
     clients = []
     try:
         console(None, "Done (")
+        yield console, clients
+    finally:
+        for client in clients:
+            client.close()
+        if process.poll() is None:
+            console("stop")
+        try:
+            process.wait(timeout=25)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+            raise
+        reader.join(timeout=2)
+    if process.returncode or errors:
+        raise AssertionError(f"Server exited {process.returncode} with errors: {errors}")
+
+
+def run(java, root, port, restart):
+    with server_process(java, root) as (console, clients):
         client = HybridClient if (root / "libraries").exists() else Client
         if client is HybridClient:
             console("gp3dprobe ready", "GP3D_PROBE_OK ready")
@@ -264,23 +285,10 @@ def run(java, root, port, restart):
             console("gpreload", "Configuration updated")
             state = "off" if client is HybridClient else "on"
             console("gp3dprobe hoppers-" + state, "GP3D_PROBE_OK hoppers-" + state)
-    finally:
-        for client in clients:
-            client.close()
-        if process.poll() is None:
-            console("stop")
-        try:
-            process.wait(timeout=25)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
-            raise
-        reader.join(timeout=2)
-    if process.returncode or errors:
-        raise AssertionError(f"Server exited {process.returncode} with errors: {errors}")
 
 
-def main(java, server, plugin, probe, eula, libraries=None, machine=None, bridge=None):
+@contextmanager
+def loopback(java_server, eula, libraries):
     if "eula=true" not in Path(eula).read_text().splitlines():
         raise ValueError("Pass an existing, accepted Minecraft server eula.txt")
     with tempfile.TemporaryDirectory(prefix="gp3d-bukkit-1710-") as work:
@@ -295,6 +303,15 @@ def main(java, server, plugin, probe, eula, libraries=None, machine=None, bridge
         for name in ("ops.json", "banned-ips.json", "banned-players.json", "whitelist.json"):
             (root / name).write_text("[]")
         (root / "bukkit.yml").write_text("settings:\n  allow-end: false\n  connection-throttle: 0\n")
+        if libraries:
+            shutil.copytree(libraries, root / "libraries")
+        shutil.copyfile(java_server, root / "server.jar")
+        shutil.copyfile(eula, root / "eula.txt")
+        yield root, port
+
+
+def main(java, server, plugin, probe, eula, libraries=None, machine=None, bridge=None):
+    with loopback(server, eula, libraries) as (root, port):
         data = root / "plugins/GriefPreventionData"
         data.mkdir(parents=True)
         (data / "config.yml").write_text("GriefPrevention:\n  Claims:\n    InitialBlocks: 5000\n"
@@ -306,15 +323,11 @@ def main(java, server, plugin, probe, eula, libraries=None, machine=None, bridge
                                          "    ProtectPlayersInLandClaims:\n      PlayerOwnedClaims: true\n")
         (root / "plugins/bStats").mkdir()
         (root / "plugins/bStats/config.yml").write_text("enabled: false\n")
-        if libraries:
-            shutil.copytree(libraries, root / "libraries")
         if machine:
             (root / "mods").mkdir()
             shutil.copyfile(machine, root / "mods/machine.jar")
         if bridge:
             shutil.copyfile(bridge, root / "mods/bridge.jar")
-        shutil.copyfile(server, root / "server.jar")
-        shutil.copyfile(eula, root / "eula.txt")
         shutil.copyfile(plugin, root / "plugins/GriefPrevention3D.jar")
         shutil.copyfile(probe, root / "plugins/LegacyProtectionProbe.jar")
         run(java, root, port, False)
