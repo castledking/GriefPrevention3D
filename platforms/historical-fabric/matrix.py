@@ -228,9 +228,14 @@ def release_clients(port, restart, log):
         if not restart:
             command(guest, "/claim help", "/claim create [radius]")
             command(guest, "/aclaim create 2", "You lack permission")
+            fixture(guest, "cacheOutside")
             command(owner, "/claim 4", "Created claim #")
+            fixture(guest, "useCached")
             command(owner, "/extendclaim 1", "Updated claim #")
+            fixture(guest, "cacheInside")
             command(owner, "/claim resize 3", "Updated claim #")
+            fixture(guest, "useCached")
+            fixture(guest, "checkCached")
             command(owner, "/claimslist", "(5, 105) 49")
             before = len(owner.blocks)
             for ignored in ("/gp3d show", "/claimant show"):
@@ -459,6 +464,8 @@ def check(args, loader, platform, game):
                 raise AssertionError(f"Only {delayed} connections crossed a network tick, see {log}")
             print(f"Verified {delayed} connections with delayed activation", flush=True)
         check_server_log(contents, log)
+        if contents.count("[GP3D test] Retained chest reads and insertions verified after creation and shrink") != 1:
+            raise AssertionError(f"Missing or repeated retained chest check, see {log}")
         if process.returncode:
             raise AssertionError(f"Server exited with {process.returncode}, see {log}")
     print(f"PASS {loader} {target} including restart", flush=True)

@@ -337,9 +337,14 @@ public final class BetaClient implements Closeable
             {
                 guest.command("/claim help", "/claim create [radius]");
                 guest.command("/aclaim create 2", "You lack permission");
+                guest.fixture("cacheOutside");
                 owner.command("/claim create 4", "Created claim #");
+                guest.fixture("useCached");
                 owner.command("/extendclaim 1", "Updated claim #");
+                guest.fixture("cacheInside");
                 owner.command("/claim resize 3", "Updated claim #");
+                guest.fixture("useCached");
+                guest.fixture("checkCached");
                 owner.command("/claimslist", "(5, 105) 49");
                 owner.updates.clear();
                 owner.send(new ChatMessagePacket("/gp3d show"));

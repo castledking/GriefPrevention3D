@@ -91,7 +91,18 @@ public final class TestWorld
                 TestMachine.verify(world);
                 ScheduledMachine.verify(world);
                 break;
+            case "cacheOutside":
+            case "cacheInside":
+                RetainedMachine.install(world, action.equals("cacheOutside"), action);
+                return;
+            case "useCached":
+                RetainedMachine.mutate(action);
+                return;
+            case "checkCached":
+                RetainedMachine.verify(world);
+                break;
             case "deferred":
+                RetainedMachine.verify(world);
                 ScheduledMachine.verify(world);
                 break;
             case "cart":

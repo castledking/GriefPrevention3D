@@ -74,7 +74,8 @@ def verify(path, platform, game, version=None):
             require(meta["environment"] == "server" and meta["depends"]["minecraft"] == expected, "wrong game")
             require(version is None or meta["version"] == version, "wrong mod version")
             mixin = json.loads(archive.read("gp3d.historical.mixins.json"))
-            required = {"MiningMixin", "LightningMixin", "ProjectileMixin", "EggMixin", "LavaMixin"}
+            required = {"MiningMixin", "LightningMixin", "ProjectileMixin", "EggMixin", "LavaMixin",
+                        "MachineReferencesMixin", "ChestReferencesMixin"}
             release = {"FireballMixin", "FireballIgnitionMixin", "RemoteChannelMixin", "ConnectionMixin"}
             enabled = set(mixin["server"])
             require(mixin["required"] and required <= enabled, "missing required mixins")

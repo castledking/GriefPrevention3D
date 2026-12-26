@@ -3,6 +3,7 @@ package com.griefprevention.historical;
 import net.minecraft.block.Block;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.entity.ChestBlockEntity;
+import net.minecraft.item.ItemStack;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.WorldChunk;
 
@@ -13,6 +14,7 @@ public final class MachineAccess
 {
     private static final ThreadLocal<MachineAccess> CURRENT = ThreadLocal.withInitial(MachineAccess::new);
     private World origin;
+    private ChestReferences.Holder machine;
     private int x, y, z;
 
     private MachineAccess() {}
@@ -34,17 +36,34 @@ public final class MachineAccess
         boolean entered = scope.enter(world, tile.x, tile.y, tile.z);
         try
         {
+            if (entered && !vanilla(tile))
+            {
+                scope.machine = (ChestReferences.Holder) tile;
+                ChestReferences references = scope.machine.gp3d$references(false);
+                if (references != null) references.revalidate();
+            }
             tile.tick();
         }
         finally
         {
-            if (entered) scope.origin = null;
+            if (entered)
+            {
+                scope.machine = null;
+                scope.origin = null;
+            }
         }
     }
 
-    private static boolean vanilla(Block block)
+    public static void shared(ChestBlockEntity chest, ItemStack stack)
     {
-        // All supported intermediary mappings keep vanilla blocks in net.minecraft.
+        if (stack == null || chest.getClass() != ChestBlockEntity.class) return;
+        ChestReferences.Holder machine = CURRENT.get().machine;
+        if (machine != null) machine.gp3d$references(true).remember(chest, stack);
+    }
+
+    private static boolean vanilla(Object block)
+    {
+        // All supported intermediary mappings keep vanilla blocks and tiles in net.minecraft.
         return block != null && block.getClass().getName().startsWith("net.minecraft.");
     }
 
