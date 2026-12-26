@@ -47,10 +47,27 @@ class LegacyClaimsTest
 
     private boolean command(UUID actor, String line)
     {
+        return command(actor, false, line);
+    }
+
+    private boolean command(UUID actor, boolean staff, String line)
+    {
         String[] parts = line.split(" ");
         String[] args = LegacyCommands.parse(parts[0], java.util.Arrays.copyOfRange(parts, 1, parts.length), 0, 0);
         assertNotNull(args, line);
-        return claims.command(actor, false, "world", 0, 64, 0, args, replies::add, markers::add);
+        return claims.command(actor, staff, "world", 0, 64, 0, args, replies::add, markers::add);
+    }
+
+    @Test void administrativeCreationDoesNotLeaveTrustAfterStaffPermissionsAreRemoved() throws Exception
+    {
+        assertTrue(command(alice, true, "aclaim create 3"));
+        assertTrue(command(alice, true, "containertrust Bob"));
+        claims.quit(alice);
+        open();
+        assertFalse(claims.canBuild(alice, "world", 0, 64, 0));
+        assertFalse(claims.canUse(alice, "world", 0, 64, 0));
+        assertTrue(claims.canUse(bob, "world", 0, 64, 0));
+        assertFalse(claims.canBuild(bob, "world", 0, 64, 0));
     }
 
     @Test void paperCommandsReachTheSameClaimAndPermissionChecks()
@@ -79,6 +96,127 @@ class LegacyClaimsTest
         assertTrue(command(alice, "claim create 4"));
         assertTrue(command(bob, "CLAIM SHOW"));
         assertEquals(12, markers.size());
+    }
+
+    @Test void ignoreIsARevocableSessionPermissionAndNeverGivesManagementRights()
+    {
+        ok("claim");
+        boolean[] allowed = {false};
+        claims.join(bob, "Bob", () -> allowed[0]);
+        assertFalse(command(bob, "ic"));
+        assertFalse(command(bob, true, "ignoreclaims"));
+        allowed[0] = true;
+        assertFalse(command(bob, "aclaim ignore"));
+        assertTrue(command(bob, true, "aclaim ignore"));
+        assertTrue(claims.canBuild(bob, "world", 0, 64, 0));
+        assertTrue(claims.canUse(bob, "world", 0, 64, 0));
+        assertFalse(claims.canBuild(null, "world", 0, 64, 0));
+        assertFalse(command(bob, true, "trust Bob"));
+        assertFalse(command(bob, true, "claim resize 2"));
+        assertFalse(command(bob, true, "abandonclaim"));
+        allowed[0] = false;
+        assertFalse(claims.canUse(bob, "world", 0, 64, 0));
+        assertTrue(claims.recheckIgnoring());
+        assertFalse(claims.recheckIgnoring());
+        allowed[0] = true;
+        assertFalse(claims.canBuild(bob, "world", 0, 64, 0));
+        assertTrue(command(bob, true, "ignoreclaims"));
+        claims.join(bob, "Bob", () -> true);
+        assertFalse(claims.canUse(bob, "world", 0, 64, 0));
+        assertTrue(command(bob, true, "ic"));
+        claims.quit(bob);
+        assertFalse(claims.canUse(bob, "world", 0, 64, 0));
+    }
+
+    @Test void staffBalancesPreserveAddonDataAndRejectAmbiguousOrOverflowingAdjustments() throws Exception
+    {
+        ok("claim 1");
+        Path file = folder.resolve("PlayerData").resolve(alice.toString());
+        Files.createDirectories(file.getParent());
+        Files.write(file, "old\r\n100\r\n5\r\nfalse\r\nextra\r\n".getBytes("UTF-8"));
+        assertFalse(command(bob, "claimslist Alice"));
+        assertFalse(command(bob, "adjustbonusclaimblocks Alice 2"));
+        assertFalse(command(bob, "aclaim blocks accrued Alice 3"));
+        assertTrue(command(bob, true, "acb Alice -2"));
+        assertTrue(command(bob, true, "aclaim blocks accrued Alice 21"));
+        assertFalse(command(bob, true, "scb Alice -1"));
+        assertFalse(command(bob, true, "aclaim blocks bonus Alice 2147483647"));
+        assertFalse(command(bob, true, "adjustbonusclaimblocks Alice 2147483640"));
+        assertFalse(command(bob, true, "adjustbonusclaimblocks alice 5"));
+        assertFalse(command(bob, true, "setaccruedclaimblocks Alice 30 extra"));
+        assertFalse(command(bob, true, "claim blocks bonus Alice 123"));
+        assertEquals("old\r\n21\r\n3\r\nfalse\r\nextra\r\n", new String(Files.readAllBytes(file), "UTF-8"));
+        open();
+        replies.clear();
+        assertTrue(command(bob, true, "claim list Alice"));
+        assertTrue(replies.get(0).contains("Claim #0"));
+        assertEquals("Remaining claim blocks: 15", replies.get(1));
+        claims.join(UUID.randomUUID(), "Alice");
+        assertFalse(command(bob, true, "scb Alice 1"));
+    }
+
+    @Test void staffModeIsTemporaryAndDeleteOnlyRemovesTheSelectedLeaf() throws Exception
+    {
+        boolean[] admin = {true};
+        claims.join(alice, "Alice", () -> false, () -> admin[0]);
+        assertFalse(command(bob, "adminclaims"));
+        assertTrue(command(alice, true, "ac"));
+        assertTrue(command(alice, true, "claim 3d 3 5"));
+        assertTrue(command(alice, true, "bc"));
+        assertFalse(command(bob, "adminclaimslist"));
+        replies.clear();
+        assertTrue(command(alice, true, "aclaim list"));
+        assertTrue(replies.get(1).contains("Claim #0"));
+        assertTrue(claims.canUse(alice, "world", 0, 64, 0));
+        assertFalse(claims.canBuild(bob, "world", 0, 64, 0));
+        admin[0] = false;
+        assertTrue(claims.recheckIgnoring());
+        assertFalse(claims.canUse(alice, "world", 0, 64, 0));
+        assertFalse(command(alice, "deleteclaim"));
+        assertFalse(command(bob, true, "aclaim delete all"));
+        assertTrue(command(bob, true, "deleteclaim"));
+        ok("claim 4");
+        ok("sub 2");
+        assertFalse(claims.command(bob, true, "world", 4, 64, 0,
+                new String[]{"staffdelete"}, replies::add, markers::add));
+        assertTrue(command(bob, true, "aclaim delete"));
+        open();
+        assertTrue(claims.canBuild(alice, "world", 0, 64, 0));
+        assertFalse(claims.canBuild(bob, "world", 0, 64, 0));
+    }
+
+    @Test void conversionsAndConfirmedTransfersRecheckOwnershipTrustAndTheNewOwnersBudget() throws Exception
+    {
+        ok("claim 4");
+        ok("sub 1");
+        assertFalse(command(bob, true, "makeadmin"));
+        ok("delete");
+        UUID guest = LegacyClaims.nameId("Guest");
+        claims.join(guest, "Guest");
+        ok("trust Guest container");
+        assertFalse(command(alice, "makeadmin"));
+        assertTrue(command(bob, true, "aclaim makeadmin"));
+        assertFalse(claims.canUse(alice, "world", 0, 64, 0));
+        assertTrue(claims.canUse(guest, "world", 0, 64, 0));
+        assertTrue(command(bob, true, "makebasic"));
+        assertTrue(claims.canBuild(bob, "world", 0, 64, 0));
+        assertFalse(command(bob, "giveclaim Alice confirm"));
+        assertFalse(command(bob, true, "transferclaim Alice confirm"));
+        assertFalse(command(bob, true, "transferclaim Alice"));
+        assertFalse(command(bob, true, "transferclaim Guest confirm"));
+        assertTrue(command(bob, true, "scb Alice 5"));
+        assertFalse(command(bob, true, "transferclaim Alice"));
+        assertFalse(command(bob, true, "transferclaim Alice confirm"));
+        assertTrue(claims.canBuild(bob, "world", 0, 64, 0));
+        assertTrue(command(bob, true, "scb Alice 100"));
+        assertFalse(command(bob, true, "transferclaim Alice"));
+        assertTrue(command(bob, true, "aclaim transfer Alice confirm"));
+        open();
+        assertTrue(claims.canBuild(alice, "world", 0, 64, 0));
+        assertFalse(claims.canBuild(bob, "world", 0, 64, 0));
+        assertTrue(claims.canUse(guest, "world", 0, 64, 0));
+        assertTrue(command(alice, "claim blocks"));
+        assertEquals("Remaining claim blocks: 19", replies.get(replies.size() - 1));
     }
 
     @Test void showMarksFourCornersAndOnlyTheirTwoAdjacentNibs()
@@ -316,6 +454,7 @@ class LegacyClaimsTest
     @Test void boundaryChecksAndAdministrativeTrust() throws Exception
     {
         assertFalse(run(bob, 0, 64, 0, "admin"));
+        claims.join(alice, "Alice", () -> true);
         assertTrue(claims.command(alice, true, "world", 0, 64, 0, new String[]{"admin"}, replies::add, markers::add));
         assertTrue(claims.canBuild(alice, "world", 0, 64, 0));
         assertFalse(claims.canBuild(null, "world", 0, 64, 0));

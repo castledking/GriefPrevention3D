@@ -27,6 +27,7 @@ import java.util.Objects;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -43,6 +44,7 @@ public final class LegacyClaims
     private final Path folder;
     private final int minY, maxY;
     private final LegacyAccounts accounts;
+    private final LegacyStaff staff = new LegacyStaff();
     private final Map<UUID, String> online = new HashMap<>();
     private final Properties messages = new Properties();
     private final ClaimSnapshotIndex index = new ClaimSnapshotIndex();
@@ -120,12 +122,30 @@ public final class LegacyClaims
 
     public synchronized void join(UUID id, String name)
     {
+        join(id, name, () -> false);
+    }
+
+    public synchronized void join(UUID id, String name, BooleanSupplier operator)
+    {
+        join(id, name, operator, operator);
+    }
+
+    public synchronized void join(UUID id, String name, BooleanSupplier canIgnore, BooleanSupplier canAdmin)
+    {
         online.put(Objects.requireNonNull(id), Objects.requireNonNull(name));
+        staff.join(id, canIgnore, canAdmin);
+    }
+
+    /** Run once per tick. A lost session privilege also invalidates previously opened inventories. */
+    public synchronized boolean recheckIgnoring()
+    {
+        return staff.recheck();
     }
 
     public synchronized void quit(UUID id)
     {
         online.remove(id);
+        staff.quit(id);
         accounts.quit(id);
     }
 
@@ -164,17 +184,28 @@ public final class LegacyClaims
 
     public synchronized boolean canBuild(UUID id, String world, int x, int y, int z)
     {
-        return allows(at(world, x, y, z), id, ClaimTrustLevel.BUILD);
+        return canInteract(at(world, x, y, z), id, ClaimTrustLevel.BUILD);
     }
 
     public synchronized boolean canUse(UUID id, String world, int x, int y, int z)
     {
-        return allows(at(world, x, y, z), id, ClaimTrustLevel.CONTAINER);
+        return canInteract(at(world, x, y, z), id, ClaimTrustLevel.CONTAINER);
     }
 
     public synchronized boolean canAccess(UUID id, String world, int x, int y, int z)
     {
-        return allows(at(world, x, y, z), id, ClaimTrustLevel.ACCESS);
+        return canInteract(at(world, x, y, z), id, ClaimTrustLevel.ACCESS);
+    }
+
+    // Ignore mode is only for direct player actions. Never use it when checking
+    // management authority, inherited grants, revocations or autonomous machines.
+    private boolean canInteract(ClaimSnapshot claim, UUID player, ClaimTrustLevel level)
+    {
+        if (claim == null) return true;
+        if (player == null) return false;
+        boolean administrative = claim.ownerId() == null && (staffSubdivision(claim)
+                || ClaimOwnership.effectiveOwnerId(claim, index::get) == null);
+        return staff.allows(player, administrative) || allows(claim, player, level);
     }
 
     private boolean allows(ClaimSnapshot claim, UUID player, ClaimTrustLevel level)
@@ -288,6 +319,24 @@ public final class LegacyClaims
             require(id != null && world != null && !world.trim().isEmpty() && world.indexOf(';') == -1, "identity");
             require(args.length > 0, "usage");
             String op = args[0].toLowerCase(Locale.ROOT);
+            require(admin || LegacyCommands.staffPermission(args) == null, "owner");
+            if ("staffhelp".equals(op))
+            {
+                reply.accept(message("staffhelp"));
+                reply.accept(message("staffedit"));
+                return true;
+            }
+            if ("ignore".equals(op))
+            {
+                reply.accept(message(staff.toggleIgnore(id) ? "ignoreon" : "ignoreoff"));
+                return true;
+            }
+            if ("adminmode".equals(op) || "basicmode".equals(op))
+            {
+                staff.setAdminMode(id, "adminmode".equals(op));
+                reply.accept(message(op));
+                return true;
+            }
             if ("help".equals(op))
             {
                 reply.accept(message("usage"));
@@ -295,20 +344,26 @@ public final class LegacyClaims
                 reply.accept(message("trusthelp"));
                 return true;
             }
-            if ("blocks".equals(op) || "list".equals(op))
+            if ("bonus".equals(op) || "accrued".equals(op))
             {
-                if ("list".equals(op))
+                require(args.length == 3, "staffedit");
+                UUID target = UUID.fromString(resolve(args[1], false));
+                int updated = accounts.adjust(target, "bonus".equals(op), Integer.parseInt(args[2]));
+                reply.accept(message(op) + args[1] + ": " + updated);
+                return true;
+            }
+            if ("blocks".equals(op) || "list".equals(op) || "adminlist".equals(op))
+            {
+                require(args.length == 1 || (args.length == 2 && "list".equals(op)), "usage");
+                UUID target = args.length == 2 ? UUID.fromString(resolve(args[1], false)) : id;
+                if ("adminlist".equals(op))
                 {
-                    for (ClaimDocument document : documents.values())
-                    {
-                        ClaimSnapshot claim = document.snapshot();
-                        if (claim.subdivision() || !id.equals(claim.ownerId())) continue;
-                        ClaimBounds bounds = claim.bounds();
-                        reply.accept(message("listed") + claim.id() + " " + claim.worldKey() + " ("
-                                + bounds.minX() + ", " + bounds.minZ() + ") " + bounds.area());
-                    }
+                    reply.accept(message("adminlist"));
+                    listClaims(null, reply);
+                    return true;
                 }
-                reply.accept(message("blocks") + accounts.remaining(id, index.snapshots()));
+                if ("list".equals(op)) listClaims(target, reply);
+                reply.accept(message("blocks") + accounts.remaining(target, index.snapshots()));
                 return true;
             }
             ClaimSnapshot current = at(world, x, y, z);
@@ -328,6 +383,19 @@ public final class LegacyClaims
             }
             require(current != null, "none");
             ClaimDocument doc = documents.get(current.id());
+            if ("staffdelete".equals(op))
+            {
+                require(args.length == 1, "staffhelp");
+                edit(doc, x, y, z, "delete", args);
+                reply.accept(message("deleted") + current.id());
+                return true;
+            }
+            if ("transfer".equals(op) || "makeadmin".equals(op) || "makebasic".equals(op))
+            {
+                changeOwner(id, doc, op, args);
+                reply.accept(message("saved") + current.id());
+                return true;
+            }
             boolean owner = owns(current, id, admin);
             if ("trustlist".equals(op))
             {
@@ -363,6 +431,18 @@ public final class LegacyClaims
         return false;
     }
 
+    private void listClaims(UUID owner, Consumer<String> reply)
+    {
+        for (ClaimDocument document : documents.values())
+        {
+            ClaimSnapshot claim = document.snapshot();
+            if (claim.subdivision() || !Objects.equals(owner, claim.ownerId())) continue;
+            ClaimBounds bounds = claim.bounds();
+            reply.accept(message("listed") + claim.id() + " " + claim.worldKey() + " ("
+                    + bounds.minX() + ", " + bounds.minZ() + ") " + bounds.area());
+        }
+    }
+
     private boolean owns(ClaimSnapshot claim, UUID id, boolean admin)
     {
         if (staffSubdivision(claim)) return admin;
@@ -387,7 +467,7 @@ public final class LegacyClaims
     {
         boolean sub = op.startsWith("sub"), shaped = op.endsWith("shape");
         boolean volume = "3d".equals(op) || ("sub".equals(op) && args.length == 3);
-        boolean administrative = "admin".equals(op);
+        boolean administrative = "admin".equals(op) || (!sub && staff.adminMode(id));
         require(!administrative || admin, "owner");
         if (sub)
         {
@@ -414,11 +494,28 @@ public final class LegacyClaims
         {
             doc = doc.withInheritNothing(true);
         }
-        if (administrative)
-        {
-            doc = doc.withTrust(doc.trust().grant(id.toString(), ClaimTrustLevel.BUILD));
-        }
         replace(doc, null);
+    }
+
+    private void changeOwner(UUID actor, ClaimDocument doc, String op, String[] args) throws IOException
+    {
+        ClaimSnapshot claim = doc.snapshot();
+        require(!claim.subdivision(), "root");
+        UUID next;
+        if ("transfer".equals(op))
+        {
+            require(args.length == 2 || (args.length == 3 && "confirm".equalsIgnoreCase(args[2])), "staffhelp");
+            next = UUID.fromString(resolve(args[1], false));
+            require(!next.equals(claim.ownerId()), "root");
+            staff.confirmTransfer(actor, doc, next, args.length == 3);
+        }
+        else
+        {
+            boolean makeAdmin = "makeadmin".equals(op);
+            require(args.length == 1 && makeAdmin == (claim.ownerId() != null), "root");
+            next = makeAdmin ? null : actor;
+        }
+        replace(doc.withOwner(next, System.currentTimeMillis()), null);
     }
 
     private void edit(ClaimDocument doc, int x, int y, int z, String op, String[] args) throws IOException
@@ -529,10 +626,11 @@ public final class LegacyClaims
         {
             List<ClaimSnapshot> all = index.snapshots();
             UUID owner = claim.ownerId();
-            int prior = creating ? 0 : index.get(claim.id()).bounds().area();
+            boolean acquiring = creating || !owner.equals(index.get(claim.id()).ownerId());
+            int prior = acquiring ? 0 : index.get(claim.id()).bounds().area();
             if (removed != null) prior += index.get(removed).bounds().area();
             if (bounds.area() > prior) require(accounts.remaining(owner, all) >= bounds.area() - prior, "budget");
-            if (creating && accounts.claimLimit() > 0)
+            if (acquiring && accounts.claimLimit() > 0)
             {
                 long count = all.stream().filter(c -> !c.subdivision() && owner.equals(c.ownerId())).count();
                 require(count < accounts.claimLimit(), "limit");

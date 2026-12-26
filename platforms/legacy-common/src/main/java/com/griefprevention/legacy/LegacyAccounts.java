@@ -67,6 +67,32 @@ final class LegacyAccounts
         }
     }
 
+    /** Preserve the original record, including unknown trailing fields from other plugins. */
+    int adjust(UUID id, boolean bonus, int amount) throws IOException
+    {
+        try
+        {
+            String input = read(id);
+            PlayerDataDocument previous = codec.decode(input);
+            int updated = bonus ? Math.addExact(previous.bonusClaimBlocks(), amount) : amount;
+            LegacyGeometry.require(bonus || updated >= 0, "amount");
+            // Do not let a wrapped bonus or total turn a debit into a maximum balance.
+            Math.addExact(updated, bonus ? previous.accruedClaimBlocks() : previous.bonusClaimBlocks());
+            String output = bonus ? codec.replaceBonusClaimBlocks(input, updated)
+                    : codec.replaceAccruedClaimBlocks(input, updated);
+            ClaimFileStore.writeAtomically(folder.resolve(id.toString()), output);
+            return updated;
+        }
+        catch (ArithmeticException ex)
+        {
+            throw new IllegalArgumentException("amount", ex);
+        }
+        catch (PlayerDataFormatException ex)
+        {
+            throw new IOException("Invalid account " + id, ex);
+        }
+    }
+
     int claimLimit()
     {
         return settings.maximumClaimsPerPlayer();
