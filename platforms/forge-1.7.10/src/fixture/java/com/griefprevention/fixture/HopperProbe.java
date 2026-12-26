@@ -5,6 +5,7 @@ import net.minecraft.entity.item.EntityMinecartChest;
 import net.minecraft.entity.item.EntityMinecartHopper;
 import net.minecraft.init.Blocks;
 import net.minecraft.inventory.IInventory;
+import net.minecraft.inventory.InventoryLargeChest;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntityHopper;
 import net.minecraft.world.World;
@@ -44,8 +45,49 @@ final class HopperProbe
         System.out.println("GP3D hopper and minecart pulls passed");
     }
 
+    /** References obtained before the machine update, including vanilla's actual double chest. */
+    static final class Retained
+    {
+        private final IInventory split, local;
+        private final EntityMinecartChest cart;
+
+        Retained(World world)
+        {
+            split = TileEntityHopper.func_145893_b(world, 5, 70, 0);
+            local = TileEntityHopper.func_145893_b(world, 10, 70, 0);
+            check(split instanceof InventoryLargeChest && local instanceof InventoryLargeChest, "cached double chests");
+            cart = new EntityMinecartChest(world, -4.5, 80, 0.5);
+            cart.func_70299_a(0, new ItemStack(Blocks.field_150348_b));
+        }
+
+        void tick()
+        {
+            insert(split, false);
+            insert(local, true);
+            // Floor the negative X coordinate. This same handle must lose access and
+            // regain it when the cart crosses into the protected block and back.
+            ItemStack original = cart.func_70301_a(0);
+            check(original != null, "cart outside negative edge");
+            cart.func_70107_b(-3.5, 80, 0.5);
+            check(cart.func_70301_a(0) == null && cart.func_70298_a(0, 1) == null, "cart inside negative edge");
+            insert(cart, false);
+            cart.func_70107_b(-4.5, 80, 0.5);
+            check(cart.func_70301_a(0) == original && original.field_77994_a == 1, "cart contents after return");
+            insert(cart, true);
+            check(original.field_77994_a == 2, "permitted cart stack merge");
+            System.out.println("GP3D retained double chest and moving cart passed");
+        }
+    }
+
     static void persisted(World w)
     {
+        for (int x : new int[]{4, 5, 9, 10})
+        {
+            // The allowed hopper and retained wrapper each deposited one stone in the same slot.
+            IInventory half = (IInventory) w.func_147438_o(x, 70, 0);
+            ItemStack stack = half.func_70301_a(0);
+            check(x == 9 ? stack != null && stack.field_77994_a == 2 : stack == null, "retained chest half " + x);
+        }
         for (int x : new int[]{2, 7})
         {
             IInventory chest = (IInventory) w.func_147438_o(x, 4, 0);

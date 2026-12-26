@@ -52,6 +52,7 @@ public final class ForgeFixture
     public static final class Machine extends TileEntity
     {
         private MachineProbe foreign, localProbe;
+        private HopperProbe.Retained retained;
         private IInventory foreignChest, localChest;
 
         @Override public void func_145845_h()
@@ -59,6 +60,7 @@ public final class ForgeFixture
             if (foreign == null) return;
             foreign.tick(false);
             localProbe.tick(true);
+            retained.tick();
             HopperProbe.insert(localChest, true);
             HopperProbe.insert(foreignChest, false);
             foreign = null;
@@ -197,6 +199,7 @@ public final class ForgeFixture
         Machine source = (Machine) w.func_147438_o(6, 4, 2);
         source.foreignChest = (IInventory) w.func_147438_o(2, 4, 0);
         source.localChest = (IInventory) w.func_147438_o(7, 4, 0);
+        source.retained = new HopperProbe.Retained(w);
         source.foreign = new MachineProbe(w, -4, 6, -3);
         source.localProbe = new MachineProbe(w, -6, 6, -3);
         System.out.println("GP3D event and world probes passed");

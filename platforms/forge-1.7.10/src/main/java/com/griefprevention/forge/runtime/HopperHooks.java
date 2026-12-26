@@ -5,7 +5,6 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.tileentity.IHopper;
-import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntityHopper;
 import net.minecraft.world.World;
 
@@ -19,7 +18,7 @@ public final class HopperHooks
 
     public static IInventory lookup(World world, double x, double y, double z, IHopper hopper)
     {
-        if (!accessible(hopper) || !allowed(hopper, world, x, y, z) || !WorldHooks.safeChest(world, floor(x), floor(y), floor(z))) return null;
+        if (!MachineHooks.inventory(hopper) || !allowed(hopper, world, x, y, z) || !WorldHooks.safeChest(world, floor(x), floor(y), floor(z))) return null;
         IInventory target = TileEntityHopper.func_145893_b(world, x, y, z);
         // A chest minecart can overlap the lookup box while its centre is outside the claim.
         if (target instanceof Entity && !allowed(hopper, (Entity) target)) return null;
@@ -51,14 +50,8 @@ public final class HopperHooks
 
     public static boolean pickup(IInventory target, EntityItem item)
     {
-        return item != null && accessible(target) && accessible(item)
+        return item != null && MachineHooks.inventory(target) && accessible(item)
                 && (!(target instanceof IHopper) || allowed((IHopper) target, item));
-    }
-
-    public static boolean accessible(IInventory inventory)
-    {
-        if (inventory instanceof TileEntity) return MachineHooks.inventory((TileEntity) inventory);
-        return !(inventory instanceof Entity) || accessible((Entity) inventory);
     }
 
     private static boolean accessible(Entity entity)

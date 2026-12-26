@@ -103,6 +103,9 @@ def exercise(owner, visitor, send, wait, restart):
     send("gp3dprobe")
     wait("GP3D hopper pushes and mixed pickups passed")
     wait("GP3D event and world probes passed")
+    for allowed in ("false", "true"):
+        wait("GP3D cached wrapper, overridden inventory and cart checks passed, allowed=" + allowed)
+    wait("GP3D retained double chest and moving cart passed")
     wait("GP3D chunk and cached inventory passed, tile tick: false true false true")
     send("gp3dprobe persisted")
     wait("GP3D probe passed persisted")

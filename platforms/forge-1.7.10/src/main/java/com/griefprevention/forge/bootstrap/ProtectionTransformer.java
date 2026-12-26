@@ -2,7 +2,9 @@ package com.griefprevention.forge.bootstrap;
 
 import net.minecraft.launchwrapper.IClassTransformer;
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
@@ -26,6 +28,7 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
     private static final String WORLD = "Lnet/minecraft/world/World;";
     private static final String CHUNK = "Lnet/minecraft/world/chunk/Chunk;";
     private static final String INVENTORY = "Lnet/minecraft/inventory/IInventory;";
+    private static final String OBJECT = "Ljava/lang/Object;";
     private static final String HOPPER = "Lnet/minecraft/tileentity/IHopper;";
     private static final String HOPPER_CLASS = "net/minecraft/tileentity/TileEntityHopper";
     private static final String LIST = "Ljava/util/List;";
@@ -39,25 +42,37 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
         if (bytes == null || type == null) return bytes;
         final boolean world = type.equals("net.minecraft.world.World");
         final boolean chunk = type.equals("net.minecraft.world.chunk.Chunk");
-        final boolean hopper = !machinesOnly && type.equals("net.minecraft.tileentity.TileEntityHopper");
+        final boolean hopper = type.equals("net.minecraft.tileentity.TileEntityHopper");
         final boolean inventory = type.equals("net.minecraft.tileentity.TileEntityChest")
-                || type.equals("net.minecraft.tileentity.TileEntityHopper")
+                || hopper || type.equals("net.minecraft.inventory.InventoryLargeChest")
+                || type.equals("net.minecraft.entity.item.EntityMinecartContainer")
                 || type.equals("net.minecraft.tileentity.TileEntityDispenser")
                 || type.equals("net.minecraft.tileentity.TileEntityFurnace")
                 || type.equals("net.minecraft.tileentity.TileEntityBrewingStand")
                 || type.equals("net.minecraft.tileentity.TileEntityBeacon");
         final boolean machine = world || chunk || inventory;
-        if (machinesOnly && !machine) return bytes;
         final boolean cart = type.equals("net.minecraft.entity.item.EntityMinecartHopper");
         final boolean piston = type.equals("net.minecraft.block.BlockPistonBase");
         final boolean fluid = type.equals("net.minecraft.block.BlockDynamicLiquid");
         final boolean dispenser = type.equals("net.minecraft.block.BlockDispenser");
         final boolean fire = type.equals("net.minecraft.block.BlockFire");
         final boolean lava = type.equals("net.minecraft.block.BlockStaticLiquid");
-        if (!machine && !cart && !piston && !fluid && !fire && !lava && !dispenser) return bytes;
+        final boolean custom = !type.startsWith("net.minecraft.");
+        if (!custom && !machine && (machinesOnly || !(cart || piston || fluid || fire || lava || dispenser))) return bytes;
 
+        ClassReader reader = new ClassReader(bytes);
+        int declaredSlots = 0;
+        if (custom)
+        {
+            // Do not resolve a mod's class hierarchy while FML is still loading it.
+            // Scan declarations only. Subclasses can override just one of the four methods.
+            SlotMethods slots = new SlotMethods();
+            reader.accept(slots, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+            declaredSlots = slots.count;
+            if (declaredSlots == 0) return bytes;
+        }
         ClassNode node = new ClassNode();
-        new ClassReader(bytes).accept(node, 0);
+        reader.accept(node, 0);
         int changes = 0;
         for (Object entry : node.methods)
         {
@@ -79,19 +94,20 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                 guard(method, "burn", 1, 3, key.endsWith("V") ? RETURN : IRETURN);
                 changes++;
             }
-            if ((hopper || cart) && hookHopper(method, key, cart)) changes++;
-            if (inventory)
+            if (!machinesOnly && (hopper || cart) && hookHopper(method, key, cart)) changes++;
+            if (hopper && key.equals("func_145889_a(" + INVENTORY + STACK + "I)" + STACK))
             {
-                switch (key)
-                {
-                    case "func_70301_a(I)" + STACK:
-                    case "func_70298_a(II)" + STACK:
-                    case "func_70304_b(I)" + STACK:
-                    case "func_70299_a(I" + STACK + ")V":
-                        guard(method, MACHINE, "inventory", TILE, 0, 0, key.endsWith("V") ? RETURN : ARETURN);
-                        changes++;
-                        break;
-                }
+                // Reject before vanilla consumes an incoming stack, returning it unchanged.
+                InsnList prefix = new InsnList();
+                prefix.add(new VarInsnNode(ALOAD, 0));
+                prefix.add(new MethodInsnNode(INVOKESTATIC, MACHINE, "inventory", "(" + OBJECT + ")Z", false));
+                insertGuard(method, prefix, ARETURN, new VarInsnNode(ALOAD, 1));
+                changes++;
+            }
+            if ((inventory || custom) && slotMethod(method.access, key))
+            {
+                guard(method, MACHINE, "inventory", OBJECT, 0, 0, key.endsWith("V") ? RETURN : ARETURN);
+                changes++;
             }
             if (chunk)
             {
@@ -141,13 +157,41 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                     break;
             }
         }
-        int expected = world ? 6 : chunk ? 5 : inventory ? 4 : fire ? 2 : 1;
-        if (hopper) expected += 5; // two inventory lookups, one drop scan, insertion and pickup
+        int expected = world ? 6 : chunk ? 5 : inventory ? 4 : fire ? 2 : custom ? declaredSlots : 1;
+        if (hopper) expected += machinesOnly ? 1 : 5; // shared insertion, native lookups, drop scan and pickup
         if (changes != expected)
             throw new IllegalStateException("GP3D did not find all required protection hooks in " + type + " (" + changes + ")");
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         node.accept(writer);
         return writer.toByteArray();
+    }
+
+    private static final class SlotMethods extends ClassVisitor
+    {
+        private int count;
+
+        private SlotMethods() { super(ASM5); }
+
+        @Override public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] exceptions)
+        {
+            if (name.startsWith("func_70") && slotMethod(access, name + desc)) ++count;
+            return null;
+        }
+    }
+
+    private static boolean slotMethod(int access, String key)
+    {
+        if ((access & (ACC_PUBLIC | ACC_STATIC | ACC_ABSTRACT | ACC_NATIVE)) != ACC_PUBLIC) return false;
+        switch (key)
+        {
+            case "func_70301_a(I)" + STACK:
+            case "func_70298_a(II)" + STACK:
+            case "func_70304_b(I)" + STACK:
+            case "func_70299_a(I" + STACK + ")V":
+                return true;
+            default:
+                return false;
+        }
     }
 
     private static boolean hookHopper(MethodNode method, String key, boolean cart)
@@ -179,15 +223,6 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
             method.instructions.insertBefore(lookup, new VarInsnNode(ALOAD, 0));
             method.instructions.set(lookup, new MethodInsnNode(INVOKESTATIC, HOPPERS, "lookup",
                     "(" + WORLD + "DDD" + HOPPER + ")" + INVENTORY, false));
-            return true;
-        }
-        if (key.equals("func_145889_a(" + INVENTORY + STACK + "I)" + STACK))
-        {
-            // Reject before vanilla consumes an incoming stack, returning it unchanged.
-            InsnList prefix = new InsnList();
-            prefix.add(new VarInsnNode(ALOAD, 0));
-            prefix.add(new MethodInsnNode(INVOKESTATIC, HOPPERS, "accessible", "(" + INVENTORY + ")Z", false));
-            insertGuard(method, prefix, ARETURN, new VarInsnNode(ALOAD, 1));
             return true;
         }
         if (key.equals("func_145898_a(" + INVENTORY + ITEM + ")Z"))
