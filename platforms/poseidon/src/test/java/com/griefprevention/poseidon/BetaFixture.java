@@ -165,6 +165,46 @@ public final class BetaFixture extends JavaPlugin implements Listener
         return count;
     }
 
+    static int surface(int x, int z)
+    {
+        return 97 + (x + z) % 5;
+    }
+
+    static int surfaceId(int y)
+    {
+        return y == 100 ? 35 : y % 2 == 0 ? 4 : 1;
+    }
+
+    private static void terrain(World world, boolean prepare)
+    {
+        for (int x = 96; x <= 104; x++)
+        {
+            for (int z = 96; z <= 104; z++)
+            {
+                if (Math.max(Math.abs(x - 100), Math.abs(z - 100)) != 4) continue;
+                int top = surface(x, z);
+                for (int y = 96; y <= 127; y++)
+                {
+                    Block block = world.getBlockAt(x, y, z);
+                    int id = y > top ? 0 : y < top ? 1 : surfaceId(y);
+                    byte data = (byte) (id == 35 ? 11 : 0); // Blue wool tests metadata restoration.
+                    if (prepare) block.setTypeIdAndData(id, data, false);
+                    else if (block.getTypeId() != id || block.getData() != data)
+                        throw new AssertionError("Preview changed world at " + block.getLocation());
+                }
+            }
+        }
+    }
+
+    private static void previewBarrier(Player player, boolean checkTerrain)
+    {
+        if (checkTerrain) terrain(player.getWorld(), false);
+        // Packet 53 is queued separately from chat. Resend an unrelated real block
+        // on that same queue so the client knows when all preceding changes arrived.
+        Block marker = player.getWorld().getBlockAt(100, 0, 100);
+        player.sendBlockChange(marker.getLocation(), marker.getTypeId(), marker.getData());
+    }
+
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args)
     {
@@ -178,6 +218,20 @@ public final class BetaFixture extends JavaPlugin implements Listener
         World world = player.getWorld();
         switch (args[0])
         {
+            case "terrain":
+                terrain(world, true);
+                getServer().getScheduler().scheduleSyncDelayedTask(this, () -> player.sendMessage("ready=terrain"), 5);
+                return true;
+            case "preview":
+                previewBarrier(player, true);
+                return true;
+            case "barrier":
+                previewBarrier(player, false);
+                return true;
+            case "expiry":
+                getServer().getScheduler().scheduleSyncDelayedTask(this, () -> previewBarrier(player, true), 175);
+                getServer().getScheduler().scheduleSyncDelayedTask(this, () -> previewBarrier(player, true), 205);
+                return true;
             case "prepare":
                 for (int x = 95; x <= 105; x++)
                 {

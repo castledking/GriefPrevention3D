@@ -32,6 +32,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import java.util.jar.JarFile;
@@ -216,6 +219,7 @@ public final class BetaSmoke implements Closeable
     private static void first(BetaSmoke owner, BetaSmoke guest) throws IOException
     {
         owner.command("/gp3d claim 4", "Created claim #");
+        owner.terrainPreview(guest);
         owner.build("100 100 100", true);
         guest.build("104 100 100", false);
         guest.build("105 100 100", true);
@@ -251,6 +255,80 @@ public final class BetaSmoke implements Closeable
         owner.command("/gp3d show", "Claim #");
         owner.waitFor(packet -> packet instanceof Packet53BlockChange && ((Packet53BlockChange) packet).material == 1
                 && ((Packet53BlockChange) packet).a == 97 && ((Packet53BlockChange) packet).c == 97, "marker restored");
+    }
+
+    private void terrainPreview(BetaSmoke guest) throws IOException
+    {
+        command("/gpfixture terrain", "ready=terrain");
+        previewPackets(false); // Drain the terrain setup on both connections.
+        guest.previewPackets(false);
+        List<String> gold = new ArrayList<>();
+        List<String> originals = new ArrayList<>();
+        for (int x = 96; x <= 104; x++)
+        {
+            for (int z = 96; z <= 104; z++)
+            {
+                if (x != 96 && z != 96 && x != 104 && z != 104) continue;
+                int y = BetaFixture.surface(x, z);
+                String position = x + "," + y + "," + z + "=";
+                int id = BetaFixture.surfaceId(y);
+                gold.add(position + "41:0");
+                originals.add(position + id + (id == 35 ? ":11" : ":0"));
+            }
+        }
+        if (gold.size() != 32) throw new AssertionError("Expected a 9x9 outline");
+        send(new Packet3Chat("/gp3d show"));
+        checkPreview("show", gold, previewPackets(false));
+        checkPreview("show observer", Collections.emptyList(), guest.previewPackets(false));
+        hold(280);
+        click(102, 100, 100);
+        List<String> replacement = previewPackets(false);
+        int split = Math.min(32, replacement.size());
+        checkPreview("replacement restore", originals, replacement.subList(0, split));
+        checkPreview("stick", gold, replacement.subList(split, replacement.size()));
+        checkPreview("stick observer", Collections.emptyList(), guest.previewPackets(false));
+        checkPreview("timeout restore", originals, previewPackets(true));
+        checkPreview("timeout observer", Collections.emptyList(), guest.previewPackets(false));
+        hold(0);
+        command("/gpfixture prepare", "ready=prepare");
+    }
+
+    private List<String> previewPackets(boolean expiry) throws IOException
+    {
+        send(new Packet3Chat(expiry ? "/gpfixture expiry" : "/gpfixture preview"));
+        if (expiry) checkPreview("before timeout", Collections.emptyList(), throughBarrier(true));
+        return throughBarrier(true);
+    }
+
+    private List<String> throughBarrier(boolean includeTerrain) throws IOException
+    {
+        List<String> changes = new ArrayList<>();
+        waitFor(packet -> {
+            if (!(packet instanceof Packet53BlockChange)) return false;
+            Packet53BlockChange change = (Packet53BlockChange) packet;
+            if (change.a == 100 && change.b == 0 && change.c == 100) return true;
+            // Reject any stray gold, including gold above or below the expected ground.
+            if (change.material == 41 || (includeTerrain && Math.max(Math.abs(change.a - 100), Math.abs(change.c - 100)) == 4))
+                changes.add(change.a + "," + change.b + "," + change.c + "=" + change.material + ":" + change.data);
+            return false;
+        }, "preview packet barrier");
+        return changes;
+    }
+
+    private static void checkPreview(String stage, List<String> expected, List<String> actual)
+    {
+        Collections.sort(expected);
+        Collections.sort(actual);
+        if (!actual.equals(expected))
+            throw new AssertionError(stage + " expected " + expected.size() + " changes, got " + actual.size() + " " + actual);
+        System.out.println("PASS preview " + stage + " changes=" + actual.size());
+    }
+
+    private void verifyFrame(String name, List<String> expected) throws IOException
+    {
+        send(new Packet3Chat("/gp3d show"));
+        send(new Packet3Chat("/gpfixture barrier"));
+        checkPreview(name, expected, throughBarrier(false));
     }
 
     private static void restart(BetaSmoke owner, BetaSmoke guest) throws IOException
@@ -290,6 +368,16 @@ public final class BetaSmoke implements Closeable
         owner.checkResult("window", "diamonds=", "0,5 player=0 cursor=3");
         owner.command("/gp3d 3d 3 4", "Created claim #");
         guest.verifyClosed(27, 5, "window", "0,5 player=3 cursor=0");
+        List<String> volume = new ArrayList<>();
+        for (int x = 97; x <= 103; x++)
+            for (int z = 97; z <= 103; z++)
+                for (int y = 100; y <= 103; y++)
+                {
+                    int faces = (x == 97 || x == 103 ? 1 : 0) + (z == 97 || z == 103 ? 1 : 0)
+                            + (y == 100 || y == 103 ? 1 : 0);
+                    if (faces >= 2) volume.add(x + "," + y + "," + z + "=41:0");
+                }
+        owner.verifyFrame("3D", volume);
         guest.blockWindow(owner, 54, 27);
         guest.blockWindow(owner, 61, 3);
         guest.blockWindow(owner, 23, 9);
@@ -319,6 +407,14 @@ public final class BetaSmoke implements Closeable
         guest.build("104 100 99", false);
         owner.command("/gp3d delete", "Updated claim #");
         owner.command("/gp3d shape 98,98 104,98 104,101 101,101 101,104 98,104", "Created claim #");
+        owner.command("/gpfixture prepare", "ready=prepare");
+        List<String> outline = new ArrayList<>();
+        for (int x = 98; x <= 104; x++)
+            for (int z = 98; z <= 104; z++)
+                if (x == 98 || z == 98 || (x == 104 && z <= 101) || (z == 104 && x <= 101)
+                        || (x == 101 && z >= 101) || (z == 101 && x >= 101))
+                    outline.add(x + ",99," + z + "=41:0");
+        owner.verifyFrame("L shape", outline);
         guest.build("99 100 103", false);
         guest.build("103 100 99", false);
         guest.build("103 100 103", true);

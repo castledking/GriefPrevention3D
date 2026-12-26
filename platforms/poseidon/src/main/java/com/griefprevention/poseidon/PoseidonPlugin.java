@@ -132,13 +132,24 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
         Set<BlockPoint> points = new LinkedHashSet<>();
         boolean success = claims.command(id, player.hasPermission("griefprevention.adminclaims"),
                 world.getName(), at.getBlockX(), at.getBlockY(), at.getBlockZ(), args,
-                message -> send(player, message), points::add);
+                message -> send(player, message), points::add, (x, y, z) -> solid(world, x, y, z));
         // A previously accessible inventory can become protected on creation,
         // subdivision, resize or a change in trust. Close it before the next client click.
         if (success && !"show".equalsIgnoreCase(args[0]) && !"blocks".equalsIgnoreCase(args[0])
                 && !"pvp".equalsIgnoreCase(args[0]))
             players.forEach(windows::recheck);
         if (!points.isEmpty()) show(player, world, points);
+    }
+
+    private static boolean solid(World world, int x, int y, int z)
+    {
+        if (y < 0 || y > 127 || !world.isChunkLoaded(x >> 4, z >> 4)) return false;
+        // Beta's Bukkit Material lacks isSolid. Use the same server block table as the world.
+        int type = world.getBlockTypeIdAt(x, y, z);
+        net.minecraft.server.Block[] blocks = net.minecraft.server.Block.byId;
+        if (type <= 0 || type >= blocks.length || blocks[type] == null) return false;
+        net.minecraft.server.Material material = blocks[type].material;
+        return material.isSolid() || material.isLiquid();
     }
 
     private static void send(Player player, String message)
