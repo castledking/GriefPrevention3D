@@ -213,6 +213,8 @@ A local prototype deferred registration until the channel was active. With the d
 
 These 12 loopback launches checked a status query and one player login each. They establish the failure under forced timing. Its frequency on live servers is unknown. The prototype and the test JVM's change to the queue stay outside the companion.
 
+The [separate login experiment](../forge-1.7.10-compat/README.md) now registers activated connections through a per-server queue. All three hybrids passed the forced before-copy and after-copy timings with this approach. The unmodified server's timing issue remains relevant for players running only the protection JARs.
+
 ### Simultaneous hybrid logins
 
 Two protocol 5 test clients starting together failed to complete both FML handshakes in all six prototype runs. The same test on clean Crucible 5.4 and Thermos 57 and 58 alpha also failed. All three clean hosts logged an FML decoder exception in `FMLMessage$OpenGui.fromBytes`. Joining one at a time worked on every host. Both clients received initial positions and appeared together in the server console list. A successful status query preceded both outcomes.
@@ -226,6 +228,6 @@ python3 -B hybrid_logins.py /path/to/java /path/to/server.jar /path/to/libraries
 
 A [separate FML experiment](../forge-1.7.10-compat/README.md) reproduces the overlapping completion failure on native Forge as well. The runner now accepts `--sync-registry` to align the registry acknowledgements, `--interrupt` to drop one player and reconnect, and `--compat` to test the isolated workaround. The clean control still fails with synchronized acknowledgements.
 
-The clients implement a minimal FML handshake with an empty mod list. These results do not establish how full Forge clients or real modpacks behave. Interrupted logins, proxies, online authentication and other coremods still need testing.
+The clients implement a minimal FML handshake with an empty mod list. These results do not establish how full Forge clients or real modpacks behave. The interruption test covers a disconnect before the registry acknowledgement. Disconnects after completion is queued, proxies, online authentication and other coremods still need testing.
 
 The [companion](../forge-1.7.10/README.md) shares the native Forge tile hooks and uses Bukkit for the actual claim lookup. Never install the native Forge protection mod at the same time. The companion remains experimental. More machines, inventory wrappers and modpacks need individual tests.

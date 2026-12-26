@@ -4,18 +4,20 @@ import argparse
 import shutil
 
 from smoke import HybridClient, check_status, loopback, server_process
-from protocol5 import join_fml_pair
+from protocol5 import disconnect_fml, join_fml_pair
 
 
-def check(java, server, libraries, eula, parallel, sync_registry, rounds, interrupt, compat, minecraft):
+def check(java, server, libraries, eula, parallel, sync_registry, rounds, interrupt, compat, minecraft,
+          activation_probe=None, timing="delay"):
     with loopback(server, eula, libraries) as (root, port):
         if minecraft:
             shutil.copyfile(minecraft, root / "minecraft_server.1.7.10.jar")
         if compat:
             (root / "mods").mkdir()
             shutil.copy(compat, root / "mods")
-        marker = "[GP3D] FML login compatibility active for " if compat else None
-        with server_process(java, root, marker) as (console, clients):
+        # Count the status query, both clients and each deliberate reconnection.
+        expected = 1 + rounds * (3 if interrupt else 2)
+        with server_process(java, root, compat, activation_probe, timing, expected) as (console, clients):
             check_status(port)
             for number in range(rounds):
                 join_fml_pair(port, clients, HybridClient, ("ClaimOwner", "GuestTester"),
@@ -25,10 +27,7 @@ def check(java, server, libraries, eula, parallel, sync_registry, rounds, interr
                 if "GuestTester" not in listed:
                     raise AssertionError(f"Missing player in server list: {listed}")
                 for player in clients:
-                    console(f"kick {player.name} FixtureEnd")
-                    player.expect_disconnect("FixtureEnd")
-                    console(None, player.name + " left the game", timeout=5)
-                    player.close()
+                    disconnect_fml(player, console, lambda marker: console(None, marker, timeout=5))
                 clients.clear()
                 console("list", "There are 0/", timeout=5)
                 print(f"Verified two positions, player list and departure in round {number + 1}", flush=True)
@@ -47,7 +46,12 @@ if __name__ == "__main__":
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--compat", help="Optional experimental FML login companion")
     parser.add_argument("--minecraft", help="Vanilla 1.7.10 server JAR required by native Forge")
+    parser.add_argument("--activation-probe", help="Test-only activation-probe.jar from the companion build")
+    parser.add_argument("--timing", choices=("delay", "before", "after"), default="delay",
+                        help="Delay activation by 150 ms or force it around the hybrid pending-set copy")
     args = parser.parse_args()
+    if args.timing != "delay" and (not args.activation_probe or not args.compat or args.minecraft):
+        parser.error("before/after require a hybrid server, --activation-probe and --compat")
     if args.rounds < 1:
         parser.error("--rounds must be positive")
     if args.interrupt:

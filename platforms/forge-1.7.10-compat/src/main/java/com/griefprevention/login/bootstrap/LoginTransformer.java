@@ -11,9 +11,10 @@ import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 
-/** Only the server-side dispatch of the FML-generated completion marker changes. */
+/** Gate the server-only TCP activation and FML completion changes independently. */
 public final class LoginTransformer implements IClassTransformer
 {
+    private final ConnectionTransformer connections = new ConnectionTransformer();
     private static final String NETWORK = "cpw/mods/fml/common/network/";
     private static final String DISPATCHER = NETWORK + "handshake/NetworkDispatcher";
     private static final String PAYLOAD = "(Lnet/minecraft/network/play/client/C17PacketCustomPayload;"
@@ -23,7 +24,10 @@ public final class LoginTransformer implements IClassTransformer
 
     @Override public byte[] transform(String name, String mapped, byte[] bytes)
     {
-        if (bytes == null || !"cpw.mods.fml.common.network.handshake.NetworkDispatcher".equals(mapped)) return bytes;
+        if (bytes == null) return null;
+        if ("net.minecraft.network.NetworkSystem".equals(mapped)) return connections.transform(false, bytes);
+        if ("net.minecraft.network.NetworkSystem$1".equals(mapped)) return connections.transform(true, bytes);
+        if (!"cpw.mods.fml.common.network.handshake.NetworkDispatcher".equals(mapped)) return bytes;
         String hash = fingerprint(bytes);
         // Post-deobfuscation bytecode, before this transformer. Leave untested modifications alone.
         switch (hash)
@@ -63,7 +67,7 @@ public final class LoginTransformer implements IClassTransformer
         return writer.toByteArray();
     }
 
-    private static String fingerprint(byte[] bytes)
+    static String fingerprint(byte[] bytes)
     {
         try
         {

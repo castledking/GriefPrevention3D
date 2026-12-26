@@ -13,6 +13,19 @@ import threading
 import time
 
 
+def fml_markers(enabled):
+    """Check both independent companion hooks on every requested server boot."""
+    if not enabled:
+        return {}
+    return {f"[GP3D] FML {hook} compatibility active for ": 0 for hook in ("login", "activation")}
+
+
+def verify_fml_markers(markers):
+    for marker, count in markers.items():
+        if count != 1:
+            raise AssertionError(f"Expected exactly one {marker!r} marker, got {count}")
+
+
 def _varint(n):
     result = bytearray()
     while n >= 128:
@@ -225,6 +238,14 @@ class FmlClient(Client):
 
 class InterruptedLogin(Exception):
     """Raised only at the requested point in the test handshake."""
+
+
+def disconnect_fml(player, send, wait):
+    """Finish server writes before closing the client or starting another login."""
+    send(f"kick {player.name} FixtureEnd")
+    player.expect_disconnect("FixtureEnd")
+    wait(player.name + " left the game")
+    player.close()
 
 
 def join_fml_pair(port, clients, client_type, names, *, parallel=True, sync_registry=True, interrupt=False):

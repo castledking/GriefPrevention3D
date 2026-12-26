@@ -2,7 +2,7 @@
 
 **Experimental, dedicated server only.** Use a disposable copy of the world. These builds cover selected Forge operations. A successful startup or one machine test cannot establish compatibility with a modpack.
 
-Simultaneous FML handshakes can fail on an unmodified server. The [login experiment](../forge-1.7.10-compat/README.md) documents a separate opt-in test component and the remaining limits.
+Slow TCP activation and simultaneous FML handshakes can each cause a login failure on an unmodified server. The [login experiment](../forge-1.7.10-compat/README.md) documents a separate opt-in test component and the remaining limits.
 
 | Host | Installation | Claim authority |
 | --- | --- | --- |

@@ -15,7 +15,7 @@ import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "legacy-tests"))
-from protocol5 import Client, FmlClient, check_status, join_fml_pair
+from protocol5 import Client, FmlClient, check_status, disconnect_fml, fml_markers, join_fml_pair, verify_fml_markers
 
 
 class HybridClient(FmlClient):
@@ -157,7 +157,8 @@ def exercise(owner, guest, console, restart, machine):
         siege()
         command("/abandonclaim", "Claim abandoned")
         probe("deleted")
-        return
+        # The siege test deliberately closes the attacker's socket and verifies defeat.
+        return (owner,)
 
     command("/claim create 5", "Claim created")
     owner.wait(lambda: ((3, 3, 3), b"\x59\x00") in owner.blocks, "glowstone corner packet")
@@ -206,23 +207,31 @@ def exercise(owner, guest, console, restart, machine):
             else:
                 # The newly enclosed chest must lose its shared stacks before shutdown.
                 console(None, "GP3D retained references exercised x=38")
+    return owner, guest
 
 
 @contextmanager
-def server_process(java, root, required_log=None):
+def server_process(java, root, login_compat=None, activation_probe=None, timing="delay", expected=0):
     lines = queue.Queue()
     errors = []
-    matches = []
+    markers = fml_markers(login_compat)
+    timing_marker = f"[GP3D test] activation {timing}"
+    observations = 0
 
     def read():
+        nonlocal observations
         for line in process.stdout:
+            if timing_marker in line:
+                observations += 1
             print(line.rstrip(), flush=True)
-            if required_log and required_log in line:
-                matches.append(line)
+            for marker in markers:
+                if marker in line:
+                    markers[marker] += 1
             if any(marker in line for marker in (" ERROR]", "SEVERE]", "NoSuchMethodError", "AssertionError",
                                                   "NoClassDefFoundError", "NMS packet failed", "generated an exception",
                                                   "FMLIndexedMessageCodec exception", "HandshakeCompletionHandler exception",
-                                                  "Attempt to double complete", "NetworkDispatcher exception")):
+                                                  "Attempt to double complete", "NetworkDispatcher exception",
+                                                  "ClosedChannelException", "Broken pipe")):
                 errors.append(line)
             lines.put(line)
         lines.put(None)
@@ -243,7 +252,8 @@ def server_process(java, root, required_log=None):
                 if marker in line:
                     return line
 
-    process = subprocess.Popen([java, "-Xmx768m", "-Dlog4j2.formatMsgNoLookups=true",
+    options = [f"-javaagent:{Path(activation_probe).resolve()}={timing}"] if activation_probe else []
+    process = subprocess.Popen([java, *options, "-Xmx768m", "-Dlog4j2.formatMsgNoLookups=true",
                                 "-jar", "server.jar", "--nojline", "nogui"], cwd=root,
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                text=True, errors="replace", bufsize=1)
@@ -267,13 +277,15 @@ def server_process(java, root, required_log=None):
         reader.join(timeout=2)
     if process.returncode or errors:
         raise AssertionError(f"Server exited {process.returncode} with errors: {errors}")
-    if required_log and len(matches) != 1:
-        raise AssertionError(f"Expected exactly one {required_log!r} marker, got {len(matches)}")
+    verify_fml_markers(markers)
+    if activation_probe:
+        if observations < expected:
+            raise AssertionError(f"Expected at least {expected} activations, got {observations}")
+        print(f"Verified {observations} connections with activation timing {timing}")
 
 
 def run(java, root, port, restart, login_compat=None):
-    marker = "[GP3D] FML login compatibility active for " if login_compat else None
-    with server_process(java, root, marker) as (console, clients):
+    with server_process(java, root, login_compat) as (console, clients):
         client = HybridClient if (root / "libraries").exists() else Client
         if client is HybridClient:
             console("gp3dprobe ready", "GP3D_PROBE_OK ready")
@@ -284,7 +296,7 @@ def run(java, root, port, restart, login_compat=None):
         else:
             for name in names:
                 clients.append(client(name, port))
-        exercise(*clients, console, restart, (root / "mods/machine.jar").is_file())
+        clients[:] = exercise(*clients, console, restart, (root / "mods/machine.jar").is_file())
         # Verify the default was persisted. On restart, exercise an explicit
         # override only after the protected inventories have been checked.
         config = root / "plugins/GriefPreventionData/config.yml"
@@ -298,6 +310,10 @@ def run(java, root, port, restart, login_compat=None):
             console("gpreload", "Configuration updated")
             state = "off" if client is HybridClient else "on"
             console("gp3dprobe hoppers-" + state, "GP3D_PROBE_OK hoppers-" + state)
+        if client is HybridClient:
+            while clients:
+                disconnect_fml(clients[-1], console, lambda marker: console(None, marker, timeout=5))
+                clients.pop()
 
 
 @contextmanager

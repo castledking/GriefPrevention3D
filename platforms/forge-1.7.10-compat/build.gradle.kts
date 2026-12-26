@@ -24,6 +24,23 @@ tasks.jar {
     isReproducibleFileOrder = true
 }
 
+// Disposable JVM timing fixture. Use the same ASM dependency as the host, outside the mod JAR.
+val probe by sourceSets.creating
+dependencies { add(probe.compileOnlyConfigurationName, files(tools.map { it.file("asm.jar") })) }
+tasks.named<JavaCompile>(probe.compileJavaTaskName) {
+    dependsOn(forge.tasks.named("mapForge"))
+    options.release.set(8)
+    options.compilerArgs.add("-Xlint:-options")
+}
+val activationProbe by tasks.registering(Jar::class) {
+    group = "verification"
+    from(probe.output)
+    archiveFileName.set("activation-probe.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("probes"))
+    manifest.attributes("Premain-Class" to "ActivationProbe",
+        "Class-Path" to "../../../forge-1.7.10/build/toolchain/asm.jar")
+}
+
 val verifyLoginCompanion by tasks.registering {
     group = "verification"
     val companion = tasks.jar.flatMap { it.archiveFile }
@@ -33,7 +50,8 @@ val verifyLoginCompanion by tasks.registering {
         val file = companion.get().asFile
         check(file.length() <= 5_000_000)
         val prefix = "com/griefprevention/login/"
-        val expected = setOf("DeferredCompletion", "bootstrap/LoginPlugin", "bootstrap/LoginTransformer")
+        val expected = setOf("Activation", "DeferredCompletion", "bootstrap/ConnectionTransformer",
+            "bootstrap/LoginPlugin", "bootstrap/LoginTransformer")
             .map { "$prefix$it.class" } + "META-INF/MANIFEST.MF"
         JarFile(file).use { jar ->
             check(jar.manifest.mainAttributes.getValue("FMLCorePlugin") ==
@@ -55,4 +73,4 @@ val verifyLoginCompanion by tasks.registering {
         }
     }
 }
-tasks.check { dependsOn(verifyLoginCompanion) }
+tasks.check { dependsOn(verifyLoginCompanion, activationProbe) }

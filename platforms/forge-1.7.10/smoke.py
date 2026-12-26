@@ -14,7 +14,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "legacy-tests"))
-from protocol5 import FmlClient, check_status, join_fml_pair
+from protocol5 import FmlClient, check_status, disconnect_fml, fml_markers, join_fml_pair, verify_fml_markers
 
 
 def dependencies(root, offline=False):
@@ -280,8 +280,7 @@ def staff_checks(clients, port, send, wait, restart):
         player.wait(lambda: player.loc is not spawn and player.loc[0] == 64.5, "staff test area")
 
     def reconnect(player):
-        player.close()
-        wait(player.name + " lost connection")
+        disconnect_fml(player, send, wait)
         clients.remove(player)
         return connect(player.name)
 
@@ -410,17 +409,19 @@ def run(root, java, port, restart, login_compat=None):
                                stderr=subprocess.STDOUT, text=True)
     output = queue.Queue()
     errors = []
-    activated = []
+    markers = fml_markers(login_compat)
 
     def read():
         for line in process.stdout:
             print(line.rstrip(), flush=True)
-            if "[GP3D] FML login compatibility active for " in line:
-                activated.append(line)
+            for marker in markers:
+                if marker in line:
+                    markers[marker] += 1
             if any(s in line for s in ("NoSuchFieldError", "NoSuchMethodError", "VerifyError", "AssertionError",
                                        "NoClassDefFoundError", "Exception caught during firing", "Encountered an unexpected",
                                        "FMLIndexedMessageCodec exception", "HandshakeCompletionHandler exception",
-                                       "Attempt to double complete")):
+                                       "Attempt to double complete", "NetworkDispatcher exception",
+                                       "ClosedChannelException", "Broken pipe")):
                 errors.append(line)
             output.put(line)
         output.put(None)
@@ -454,6 +455,9 @@ def run(root, java, port, restart, login_compat=None):
                 clients.append(FmlClient(name, port))
         exercise(*clients, send, wait, restart)
         staff_checks(clients, port, send, wait, restart)
+        while clients:
+            disconnect_fml(clients[-1], send, wait)
+            clients.pop()
     finally:
         for client in clients:
             client.close()
@@ -468,8 +472,7 @@ def run(root, java, port, restart, login_compat=None):
         thread.join(5)
     if process.returncode or errors:
         raise AssertionError(f"Forge exit {process.returncode}: {errors}")
-    if login_compat and len(activated) != 1:
-        raise AssertionError(f"Expected one FML login compatibility marker, got {len(activated)}")
+    verify_fml_markers(markers)
 
 
 def main():
