@@ -247,6 +247,71 @@ public final class BetaClient implements Closeable
         clients.start();
     }
 
+    private static void staffAccounts(int port, BetaClient owner, BetaClient guest) throws IOException
+    {
+        try (BetaClient staff = new BetaClient(port, "StaffTester"))
+        {
+            staff.fixture("prepare");
+            staff.command("/claimslist ClaimOwner", "(5, 105) 49");
+            staff.command("/adjustbonusclaimblocks ClaimOwner 12", "Bonus claim blocks for ClaimOwner: 12");
+            staff.command("/aclaim blocks bonus ClaimOwner -2", "Bonus claim blocks for ClaimOwner: 10");
+            staff.command("/setaccruedclaimblocks ClaimOwner 200", "Accrued claim blocks for ClaimOwner: 200");
+            owner.command("/claim blocks", "Remaining claim blocks: 161");
+            for (String denied : new String[]{"/claimslist ClaimOwner", "/adminclaimslist",
+                    "/adjustbonusclaimblocks ClaimOwner 9", "/setaccruedclaimblocks ClaimOwner 0",
+                    "/deleteclaim", "/ignoreclaims"})
+                guest.command(denied, "You lack permission");
+        }
+    }
+
+    private static void staffAccess(int port, BetaClient owner) throws IOException
+    {
+        owner.command("/claim 3", "Created claim #");
+        owner.command("/claim blocks", "Remaining claim blocks: 161");
+        try (BetaClient staff = new BetaClient(port, "StaffTester"))
+        {
+            staff.fixture("prepare");
+            staff.command("/deleteclaim", "Deleted claim #");
+            staff.command("/aclaim create 2", "Created claim #");
+            staff.command("/adminclaimslist", "Administrative claims");
+            staff.command("/aclaim adminlist", "Claim #");
+            staff.command("/aclaim delete", "Deleted claim #");
+            owner.command("/claim create 3", "Created claim #");
+            staff.chest(false);
+            staff.command("/ignoreclaims", "Ignoring claims enabled");
+            staff.command("/claim resize 1", "You lack permission");
+            staff.chest(true);
+            staff.command("/aclaim ignore", "Ignoring claims disabled");
+            staff.chest(false);
+            staff.command("/ignoreclaims", "Ignoring claims enabled");
+        }
+        // Reconnect on the same server with operator status, but without the temporary override.
+        try (BetaClient staff = new BetaClient(port, "StaffTester"))
+        {
+            staff.fixture("prepare");
+            staff.chest(false);
+            staff.command("/aclaim ignore", "Ignoring claims enabled");
+            staff.fixture("allowed");
+            staff.fixture("stock");
+            staff.keepOpen = true;
+            staff.chest(true);
+            staff.keepOpen = false;
+            staff.take(0, 3);
+            staff.fixture("carried");
+            staff.send(new ChatMessagePacket("/deop StaffTester"));
+            staff.await(packet -> packet instanceof CloseInventoryMenuPacket
+                    && ((CloseInventoryMenuPacket) packet).id == staff.heldWindow, "chest close after de-op");
+            staff.fixture("revoked");
+            staff.take(1, 5);
+            staff.fixture("retained");
+            staff.command("/ignoreclaims", "You lack permission");
+            staff.command("/deleteclaim", "You lack permission");
+            staff.fixture("denied");
+            staff.chest(false);
+        }
+        owner.command("/claim abandon", "Updated claim #");
+    }
+
     public static void main(String[] args) throws IOException
     {
         int port = Integer.parseInt(args[0]);
@@ -285,6 +350,7 @@ public final class BetaClient implements Closeable
                 guest.fixture("safe");
                 owner.command("/claim pvp", "Updated claim #");
                 guest.fixture("pvp");
+                staffAccounts(port, owner, guest);
             }
             else
             {
@@ -329,6 +395,7 @@ public final class BetaClient implements Closeable
                 guest.chest(false);
                 owner.command("/claim abandon", "Updated claim #");
                 owner.command("/claim show", "No claim here.");
+                staffAccess(port, owner);
             }
         }
     }

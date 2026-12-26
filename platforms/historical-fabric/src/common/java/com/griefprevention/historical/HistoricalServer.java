@@ -97,7 +97,9 @@ public final class HistoricalServer
         // A respawn replaces the player object without opening a new connection.
         connected.values().removeIf(id::equals);
         connected.put(player, id);
-        claims.join(id, Game.name(player));
+        ServerPlayNetworkHandler connection = player.networkHandler;
+        claims.join(id, Game.name(player), () -> connection == player.networkHandler
+                && id.equals(connected.get(player)) && Game.admin(player));
     }
 
     public static void quit(ServerPlayerEntity player)
@@ -111,6 +113,7 @@ public final class HistoricalServer
 
     public static void tick(PlayerManager manager)
     {
+        recheckStaffAccess();
         ++ticks;
         if (ticks % 20 != 0) return;
         for (Object entry : manager.players)
@@ -129,6 +132,16 @@ public final class HistoricalServer
                 previews.remove(id).restore(player);
             }
         }
+    }
+
+    public static void recheckStaffAccess()
+    {
+        if (claims != null && claims.recheckIgnoring()) recheckWindows();
+    }
+
+    private static void recheckWindows()
+    {
+        connected.forEach((viewer, actor) -> OpenWindows.recheck(claims, (ServerPlayerEntity) viewer, actor));
     }
 
     public static void checkMovingWindow(ServerPlayerEntity player)
@@ -161,8 +174,7 @@ public final class HistoricalServer
         Preview preview = new Preview(player.world);
         boolean success = claims.commandWithMarkers(id, Game.admin(player), world(player.world), x, y, z, args,
                 message -> Game.message(player, message), (point, marker) -> preview.show(player, point, marker), preview);
-        if (success && LegacyCommands.changesAccess(args))
-            connected.forEach((viewer, actor) -> OpenWindows.recheck(claims, (ServerPlayerEntity) viewer, actor));
+        if (success && LegacyCommands.changesAccess(args)) recheckWindows();
         if (!preview.points.isEmpty()) previews.put(id, preview);
     }
 

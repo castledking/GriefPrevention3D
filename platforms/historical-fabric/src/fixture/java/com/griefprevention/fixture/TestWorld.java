@@ -111,6 +111,10 @@ public final class TestWorld
                 put(world, 9, 104, 109, 54, 0);
                 stock((Inventory) world.getBlockEntity(8, 104, 109));
                 break;
+            case "revoked":
+                // This must already be closed before the client sends a stale click.
+                check(player.menu == player.playerMenu, "stationary menu after de-op");
+                break;
             case "carried":
             case "retained":
                 boolean open = action.equals("carried");

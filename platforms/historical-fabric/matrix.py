@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from urllib.request import urlopen
 from zipfile import ZipFile
 
@@ -103,8 +104,14 @@ MARKERS = {
 }
 
 
+class ReleaseClient(Client):
+    # Give 1.7.10's network pipeline time to switch from handshake to login.
+    # Sending both frames together occasionally stalled before the first position.
+    handshake_delay = .1
+
+
 def release_clients(port, restart):
-    with contextlib.closing(Client("ClaimOwner", port)) as owner, contextlib.closing(Client("GuestTester", port)) as guest:
+    with contextlib.closing(ReleaseClient("ClaimOwner", port)) as owner, contextlib.closing(ReleaseClient("GuestTester", port)) as guest:
         def command(player, action, expected):
             time.sleep(.4)  # Respect vanilla chat spam limits while exercising multiple edits.
             before = len(player.chats)
@@ -139,15 +146,69 @@ def release_clients(port, restart):
                 if restored.get(pos) != bytes((block, metadata)):
                     raise AssertionError(f"Marker restoration at {pos}, got {restored.get(pos)}")
 
-        def chest(allowed, hold=False):
-            before = len(guest.opened)
-            guest.click(8, 104, 109)
+        def chest(allowed, hold=False, player=guest):
+            before = len(player.opened)
+            player.click(8, 104, 109)
             # The reply establishes that the server finished processing the click.
-            command(guest, "/claim blocks", "Remaining claim blocks")
-            if len(guest.opened) != before + int(allowed):
+            command(player, "/claim blocks", "Remaining claim blocks")
+            if len(player.opened) != before + int(allowed):
                 raise AssertionError(f"Unexpected chest access, expected {allowed}")
             if allowed and not hold:
-                guest.send(0x0D, guest.opened[-1][:1])
+                player.send(0x0D, player.opened[-1][:1])
+
+        def take(player, window, slot, count):
+            player.send(0x0E, window + struct.pack(">hbhbhbhh", slot, 0, slot + 1, 0, 57, count, 0, -1))
+
+        def staff_accounts():
+            with contextlib.closing(ReleaseClient("StaffTester", port)) as staff:
+                fixture(staff, "prepare")
+                command(staff, "/claimslist ClaimOwner", "(5, 105) 49")
+                command(staff, "/adjustbonusclaimblocks ClaimOwner 12", "Bonus claim blocks for ClaimOwner: 12")
+                command(staff, "/aclaim blocks bonus ClaimOwner -2", "Bonus claim blocks for ClaimOwner: 10")
+                command(staff, "/setaccruedclaimblocks ClaimOwner 200", "Accrued claim blocks for ClaimOwner: 200")
+                command(owner, "/claim blocks", "Remaining claim blocks: 161")
+                for denied in ("/claimslist ClaimOwner", "/adminclaimslist", "/adjustbonusclaimblocks ClaimOwner 9",
+                               "/setaccruedclaimblocks ClaimOwner 0", "/deleteclaim", "/ignoreclaims"):
+                    command(guest, denied, "You lack permission")
+
+        def staff_access():
+            command(owner, "/claim 3", "Created claim #")
+            command(owner, "/claim blocks", "Remaining claim blocks: 161")
+            with contextlib.closing(ReleaseClient("StaffTester", port)) as staff:
+                fixture(staff, "prepare")
+                command(staff, "/deleteclaim", "Deleted claim #")
+                command(staff, "/aclaim create 2", "Created claim #")
+                command(staff, "/adminclaimslist", "Administrative claims")
+                command(staff, "/aclaim adminlist", "Claim #")
+                command(staff, "/aclaim delete", "Deleted claim #")
+                command(owner, "/claim create 3", "Created claim #")
+                chest(False, player=staff)
+                command(staff, "/ignoreclaims", "Ignoring claims enabled")
+                command(staff, "/claim resize 1", "You lack permission")
+                chest(True, player=staff)
+                command(staff, "/aclaim ignore", "Ignoring claims disabled")
+                chest(False, player=staff)
+                command(staff, "/ignoreclaims", "Ignoring claims enabled")
+            # Rejoin with operator permission intact. The previous session's override must be gone.
+            with contextlib.closing(ReleaseClient("StaffTester", port)) as staff:
+                fixture(staff, "prepare")
+                chest(False, player=staff)
+                command(staff, "/aclaim ignore", "Ignoring claims enabled")
+                fixture(staff, "allowed")
+                fixture(staff, "stock")
+                chest(True, hold=True, player=staff)
+                window = staff.opened[-1][:1]
+                take(staff, window, 0, 3)
+                fixture(staff, "carried")
+                staff.chat("/deop StaffTester")
+                fixture(staff, "revoked")
+                take(staff, window, 1, 5)
+                fixture(staff, "retained")
+                command(staff, "/ignoreclaims", "You lack permission")
+                command(staff, "/deleteclaim", "You lack permission")
+                fixture(staff, "denied")
+                chest(False, player=staff)
+            command(owner, "/claim abandon", "Updated claim #")
 
         fixture(owner, "prepare")
         fixture(guest, "prepare")
@@ -182,6 +243,7 @@ def release_clients(port, restart):
             fixture(guest, "safe")
             command(owner, "/claim pvp", "Updated claim #")
             fixture(guest, "pvp")
+            staff_accounts()
         else:
             markers("rectangle")
             fixture(guest, "deferred")
@@ -192,16 +254,16 @@ def release_clients(port, restart):
             window = guest.opened[-1][:1]
             # Left-click the first stack onto the cursor. Reuse the original
             # window ID after revocation and verify both inventories directly.
-            guest.send(0x0E, window + struct.pack(">hbhbhbhh", 0, 0, 1, 0, 57, 3, 0, -1))
+            take(guest, window, 0, 3)
             fixture(guest, "carried")
             command(owner, "/untrust GuestTester", "Updated claim #")
-            guest.send(0x0E, window + struct.pack(">hbhbhbhh", 1, 0, 2, 0, 57, 5, 0, -1))
+            take(guest, window, 1, 5)
             fixture(guest, "retained")
             fixture(guest, "cart")
             window = guest.opened[-1][:1]
-            guest.send(0x0E, window + struct.pack(">hbhbhbhh", 0, 0, 1, 0, 57, 3, 0, -1))
+            take(guest, window, 0, 3)
             fixture(guest, "moveCart")
-            guest.send(0x0E, window + struct.pack(">hbhbhbhh", 1, 0, 2, 0, 57, 5, 0, -1))
+            take(guest, window, 1, 5)
             fixture(guest, "movedCart")
             fixture(guest, "denied")
             chest(False)
@@ -223,6 +285,7 @@ def release_clients(port, restart):
             chest(False)
             command(owner, "/claim abandon", "Updated claim #")
             command(owner, "/claim show", "No claim here.")
+            staff_access()
 
 
 def check(args, loader, platform, game):
@@ -276,11 +339,15 @@ def check(args, loader, platform, game):
         if platform == "Ornithe":
             flags.append(f"-D{prefix}.fixPackageAccess=true")
     if beta:
+        (folder / "ops.txt").write_text("stafftester\n")
         # Both the ordinary Beta client and StationAPI's embedded test client run in this folder.
         (folder / "expected-markers.txt").write_text("".join(
             f"{case} {x},{y},{z} {marker} {block} {meta}\n"
             for case, markers in MARKERS.items() for (x, y, z), (marker, block, meta) in markers.items()))
     else:
+        # Native 1.7.10 operator entries use the offline game profile, independent of GP3D's claim identity.
+        profile = uuid.UUID(bytes=hashlib.md5(b"OfflinePlayer:StaffTester").digest(), version=3)
+        (folder / "ops.json").write_text(json.dumps([{"uuid": str(profile), "name": "StaffTester", "level": 4}]))
         shutil.copyfile(args.eula, folder / "eula.txt")
     for attempt in (0, 1):
         with socket.socket() as listener:

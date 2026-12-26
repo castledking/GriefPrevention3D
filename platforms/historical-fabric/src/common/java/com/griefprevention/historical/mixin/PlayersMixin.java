@@ -31,6 +31,14 @@ abstract class PlayersMixin
         HistoricalServer.join(ci.getReturnValue());
     }
 
+    // A second operator can restore the role before the next tick. Revoke temporary
+    // access at the native removal too, while the permission check observes the loss.
+    @Inject(method = Game.REMOVE_OP, at = @At("RETURN"))
+    private void gp3d$deop(CallbackInfo ci)
+    {
+        HistoricalServer.recheckStaffAccess();
+    }
+
     @Inject(method = "tick()V", at = @At("HEAD"))
     private void gp3d$tick(CallbackInfo ci)
     {
