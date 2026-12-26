@@ -321,7 +321,8 @@ tasks {
         destinationDirectory.set(layout.buildDirectory.dir("compat-check/gpflags/classes"))
         classpath = files(jar.flatMap { it.archiveFile }) + gpFlagsCompatCompileClasspath
         options.encoding = "UTF-8"
-        options.release.set(9)
+        // GPFlags 5.14 uses String.isBlank(). This only sets the addon compile check.
+        options.release.set(11)
     }
 
     val compileGpExpansionCompatibility by registering(JavaCompile::class) {
