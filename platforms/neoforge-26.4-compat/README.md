@@ -20,11 +20,11 @@ Each entry is the number of completed **pairs** of vanilla protocol clients. The
 
 The companion completed 360 pairs (720 logins) across these configurations. Both registration paths logged completion on every tested boot. All three servers also passed the [two-player protection and restart test](../legacy-tests/modern/README.md#two-player-protection) with both JARs. These offline loopback tests used Java 25. They do not cover authenticated clients, other networking mods, modpacks or sustained public-server load. A finite run cannot establish that the race is eliminated in all environments.
 
-The login runs used companion SHA-256 `8275b8ecd95dafb77918bb7f6f9d2316a3db6d262b8a4038f262f0f4c739b15f` and, when installed, split NeoForge SHA-256 `98970e8c6d894181addf532c972bf81eeab248730165d27d5bb1c07750a69e3c`. The later open-chest regression uses a rebuilt GP3D JAR.
+The login runs used companion SHA-256 `8275b8ecd95dafb77918bb7f6f9d2316a3db6d262b8a4038f262f0f4c739b15f` and, when installed, split NeoForge SHA-256 `98970e8c6d894181addf532c972bf81eeab248730165d27d5bb1c07750a69e3c`. After rebuilding GP3D for the open-chest fix, the three configurations with both JARs passed another 270 pairs (540 logins) across the same three servers. The rebuilt split JAR had SHA-256 `d34269029e68c8c563c280c685ae672e853438ac459fb6a03cfe5ed2f55f5bcb`.
 
 ## Reproduce
 
-From the repository root, use a matching installed server with an existing accepted EULA. The runner copies the server libraries into a temporary directory. The first two commands below reproduce the unsuccessful controls. Run the remaining commands independently.
+From the repository root, use a matching installed server with an existing accepted EULA. The runner copies the server libraries into a temporary directory. The first two calls to `run_login_test` run the unsuccessful controls. Run the remaining commands independently.
 
 ```sh
 ./gradlew -PlegacyPlatforms=true :neoforge-26.4-compat:check :checkSplitJars
