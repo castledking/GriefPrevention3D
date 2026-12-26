@@ -36,6 +36,18 @@ MATRIX = [
     ("fabric", "LegacyFabric", "1.7.10"),
 ]
 
+CREATED = "§aClaim created! Use /trust to share it with friends."
+REMAINING = "§eYou may claim up to "
+NO_PERMISSION = "§cYou don't have permission to do that."
+INSPECTION = "§bThat block has been claimed by ClaimOwner."
+KIT_RECEIVED = "§aYou received your claim kit."
+COOLDOWN = "§cYou can claim another kit in "
+CUSTOM_COOLDOWN = "§c§dNext kit in "
+CLAIMS_LIST = ("§e100 blocks from play + 0 bonus = 100 total.", "§eClaims:",
+               "§eworld: x5, z105(-49 blocks)", "§e = 51 blocks left to spend")
+TRUST_LIST = ("§bExplicit permissions here:", "§6>", "§e>", "§a>GuestTester ", "§9>",
+              "§6Manage §eBuild §aContainers §9Access")
+
 
 def check_server_log(contents, log):
     # A throwing shutdown hook or failed Netty write can still leave exit code zero.
@@ -114,6 +126,9 @@ def release_session(name, port, log):
         previous = log.read_text(errors="replace").count(departed)
         player.chat("/fixture disconnect")
         player.expect_disconnect("Fixture complete")
+        for line in player.chats:
+            if re.search(r"(?i)claim\s*#\d+", re.sub(r"§.", "", line)):
+                raise AssertionError(f"Internal claim number in {name}'s chat: {line!r}")
         deadline = time.monotonic() + 5
         while log.read_text(errors="replace").count(departed) == previous:
             if time.monotonic() >= deadline:
@@ -130,11 +145,13 @@ def release_clients(port, restart, log):
             if actual != expected:
                 raise AssertionError(f"Tab {prefix!r} returned {actual}, expected {expected}")
 
-        def command(player, action, expected):
+        def command(player, action, *expected):
             time.sleep(.4)  # Respect vanilla chat spam limits while exercising multiple edits.
             before = len(player.chats)
             player.chat(action)
-            player.wait_chat(expected, since=before)
+            for line in expected:
+                player.wait_chat(line, since=before)
+                before = next(i + 1 for i in range(before, len(player.chats)) if line in player.chats[i])
 
         def fixture(player, action):
             time.sleep(.35)
@@ -146,10 +163,12 @@ def release_clients(port, restart, log):
             expected = MARKERS[case]
             before, other = len(owner.blocks), len(guest.blocks)
             if stick:
+                messages = len(owner.chats)
                 owner.click(8, 104, 109, item=280)
+                owner.wait_chat(INSPECTION, since=messages)
             else:
-                command(owner, "/claim show", "Claim #")
-            command(owner, "/claim blocks", "Remaining claim blocks")
+                command(owner, "/claim show", INSPECTION)
+            command(owner, "/claim blocks", REMAINING)
             fixture(owner, "endUpdates")
             fixture(guest, "endUpdates")
             if any(data[0] in (41, 89) for _, data in guest.blocks[other:]):
@@ -164,13 +183,16 @@ def release_clients(port, restart, log):
                 if restored.get(pos) != bytes((block, metadata)):
                     raise AssertionError(f"Marker restoration at {pos}, got {restored.get(pos)}")
 
-        def chest(allowed, hold=False, player=guest):
+        def chest(allowed, hold=False, player=guest, *, denial=None):
             before = len(player.opened)
+            messages = len(player.chats)
             player.click(8, 104, 109)
             # The reply establishes that the server finished processing the click.
-            command(player, "/claim blocks", "Remaining claim blocks")
+            command(player, "/claim blocks", REMAINING)
             if len(player.opened) != before + int(allowed):
                 raise AssertionError(f"Unexpected chest access, expected {allowed}")
+            if denial and denial not in player.chats[messages:]:
+                raise AssertionError(f"Expected {denial!r}, received {player.chats[messages:]}")
             if allowed and not hold:
                 player.send(0x0D, player.opened[-1][:1])
 
@@ -183,42 +205,44 @@ def release_clients(port, restart, log):
                 complete(staff, "/aclaim ign", ["ignore"])
                 complete(staff, "/claim kit Gue", ["GuestTester"])
                 complete(staff, "/claimkit Cl", ["ClaimOwner"])
-                command(guest, "/claim kit ClaimOwner", "You lack permission")
-                command(staff, "/claimkit GuestTester", "Gave a claim kit to GuestTester.")
-                command(guest, "/claim kit", "You can claim another kit in ")
-                command(staff, "/claim kit NobodyOnline", "Use the exact name")
-                command(staff, "/claimslist ClaimOwner", "(5, 105) 49")
-                command(staff, "/adjustbonusclaimblocks ClaimOwner 12", "Bonus claim blocks for ClaimOwner: 12")
-                command(staff, "/aclaim blocks bonus ClaimOwner -2", "Bonus claim blocks for ClaimOwner: 10")
-                command(staff, "/setaccruedclaimblocks ClaimOwner 200", "Accrued claim blocks for ClaimOwner: 200")
-                command(owner, "/claim blocks", "Remaining claim blocks: 161")
+                command(guest, "/claim kit ClaimOwner", NO_PERMISSION)
+                before = len(guest.chats)
+                command(staff, "/claimkit GuestTester", "§aGave a claim kit to GuestTester.")
+                guest.wait_chat(KIT_RECEIVED, since=before)
+                command(guest, "/claim kit", COOLDOWN)
+                command(staff, "/claim kit NobodyOnline", "§cUse the exact name")
+                command(staff, "/claimslist ClaimOwner", *CLAIMS_LIST)
+                command(staff, "/adjustbonusclaimblocks ClaimOwner 12", "§aAdjusted ClaimOwner's bonus claim blocks by 12. New total bonus blocks: 12.")
+                command(staff, "/aclaim blocks bonus ClaimOwner -2", "§aAdjusted ClaimOwner's bonus claim blocks by -2. New total bonus blocks: 10.")
+                command(staff, "/setaccruedclaimblocks ClaimOwner 200", "§aUpdated accrued claim blocks.")
+                command(owner, "/claim blocks", REMAINING + "161 more blocks.")
                 for denied in ("/claimslist ClaimOwner", "/adminclaimslist", "/adjustbonusclaimblocks ClaimOwner 9",
                                "/setaccruedclaimblocks ClaimOwner 0", "/deleteclaim", "/ignoreclaims"):
-                    command(guest, denied, "You lack permission")
+                    command(guest, denied, NO_PERMISSION)
 
         def staff_access():
-            command(owner, "/claim 3", "Created claim #")
-            command(owner, "/claim blocks", "Remaining claim blocks: 161")
+            command(owner, "/claim 3", CREATED)
+            command(owner, "/claim blocks", REMAINING + "161 more blocks.")
             with release_session("StaffTester", port, log) as staff:
                 fixture(staff, "prepare")
-                command(staff, "/deleteclaim", "Deleted claim #")
-                command(staff, "/aclaim create 2", "Created claim #")
-                command(staff, "/adminclaimslist", "Administrative claims")
-                command(staff, "/aclaim adminlist", "Claim #")
-                command(staff, "/aclaim delete", "Deleted claim #")
-                command(owner, "/claim create 3", "Created claim #")
-                chest(False, player=staff)
-                command(staff, "/ignoreclaims", "Ignoring claims enabled")
-                command(staff, "/claim resize 1", "You lack permission")
+                command(staff, "/deleteclaim", "§aClaim deleted.")
+                command(staff, "/aclaim create 2", CREATED)
+                command(staff, "/adminclaimslist", "§eClaims:", "§eworld: x6, z106")
+                command(staff, "/aclaim adminlist", "§eClaims:", "§eworld: x6, z106")
+                command(staff, "/aclaim delete", "§aClaim deleted.")
+                command(owner, "/claim create 3", CREATED)
+                chest(False, player=staff, denial="§c§eChest protected by ClaimOwner")
+                command(staff, "/ignoreclaims", "§aNow ignoring claims.")
+                command(staff, "/claim resize 1", NO_PERMISSION)
                 chest(True, player=staff)
-                command(staff, "/aclaim ignore", "Ignoring claims disabled")
+                command(staff, "/aclaim ignore", "§aNow respecting claims.")
                 chest(False, player=staff)
-                command(staff, "/ignoreclaims", "Ignoring claims enabled")
+                command(staff, "/ignoreclaims", "§aNow ignoring claims.")
             # Rejoin with operator permission intact. The previous session's override must be gone.
             with release_session("StaffTester", port, log) as staff:
                 fixture(staff, "prepare")
                 chest(False, player=staff)
-                command(staff, "/aclaim ignore", "Ignoring claims enabled")
+                command(staff, "/aclaim ignore", "§aNow ignoring claims.")
                 fixture(staff, "allowed")
                 fixture(staff, "stock")
                 chest(True, hold=True, player=staff)
@@ -230,11 +254,11 @@ def release_clients(port, restart, log):
                 complete(staff, "/claim tools Gue", [])
                 take(staff, window, 1, 5)
                 fixture(staff, "retained")
-                command(staff, "/ignoreclaims", "You lack permission")
-                command(staff, "/deleteclaim", "You lack permission")
+                command(staff, "/ignoreclaims", NO_PERMISSION)
+                command(staff, "/deleteclaim", NO_PERMISSION)
                 fixture(staff, "denied")
                 chest(False, player=staff)
-            command(owner, "/claim abandon", "Updated claim #")
+            command(owner, "/claim abandon", "§aClaim abandoned.")
 
         fixture(owner, "prepare")
         fixture(guest, "prepare")
@@ -250,21 +274,21 @@ def release_clients(port, restart, log):
             complete(guest, "/getto", ["/gettools"])
             complete(guest, "/gettools Cl", [])
         if not restart:
-            command(guest, "/claim kit extra extra", "Usage: /claim kit")
-            command(guest, "/claimkit", "You received your claim kit.")
-            command(guest, "/claim kit", "You can claim another kit in ")
+            command(guest, "/claim kit extra extra", "§eUsage: /claim kit")
+            command(guest, "/claimkit", KIT_RECEIVED)
+            command(guest, "/claim kit", COOLDOWN)
             fixture(guest, "kit")
-            command(guest, "/claim help", "/claim create [radius]")
-            command(guest, "/aclaim create 2", "You lack permission")
+            command(guest, "/claim help", "§e/claim create [radius]")
+            command(guest, "/aclaim create 2", NO_PERMISSION)
             fixture(guest, "cacheOutside")
-            command(owner, "/claim 4", "Created claim #")
+            command(owner, "/claim 4", CREATED)
             fixture(guest, "useCached")
-            command(owner, "/extendclaim 1", "Updated claim #")
+            command(owner, "/extendclaim 1", "§aClaim resized.")
             fixture(guest, "cacheInside")
-            command(owner, "/claim resize 3", "Updated claim #")
+            command(owner, "/claim resize 3", "§aClaim resized.")
             fixture(guest, "useCached")
             fixture(guest, "checkCached")
-            command(owner, "/claimslist", "(5, 105) 49")
+            command(owner, "/claimslist", *CLAIMS_LIST)
             before = len(owner.blocks)
             for ignored in ("/gp3d show", "/claimant show"):
                 time.sleep(.6)
@@ -276,23 +300,23 @@ def release_clients(port, restart, log):
             markers("rectangle", stick=True)
             fixture(guest, "environment")
             fixture(guest, "machine")
+            chest(False, denial="§cYou don't have ClaimOwner's permission to use that.")
             fixture(guest, "denied")
-            chest(False)
-            command(owner, "/containertrust GuestTester", "Updated claim #")
-            command(owner, "/trustlist", "container - GuestTester")
-            command(guest, "/trustlist", "You lack permission")
+            command(owner, "/containertrust GuestTester", "§aGranted GuestTester permission to access containers and animals in this claim.")
+            command(owner, "/trustlist", *TRUST_LIST)
+            command(guest, "/trustlist", "§cYou don't have ClaimOwner's permission to manage permissions here.")
             chest(True)
             fixture(guest, "denied")
-            command(owner, "/claim trust GuestTester build", "Updated claim #")
+            command(owner, "/claim trust GuestTester build", "§aGranted GuestTester permission to build in this claim.")
             fixture(guest, "allowed")
-            command(owner, "/claimpvp", "Updated claim #")
+            command(owner, "/claimpvp", "§aPvP disabled in this claim.")
             fixture(guest, "safe")
-            command(owner, "/claim pvp", "Updated claim #")
+            command(owner, "/claim pvp", "§aPvP enabled in this claim.")
             fixture(guest, "pvp")
             staff_accounts()
         else:
             for label in ("/claimkit", "/claim tools", "/gettools"):
-                command(guest, label, "You can claim another kit in ")
+                command(guest, label, CUSTOM_COOLDOWN)
             markers("rectangle")
             fixture(guest, "deferred")
             chest(True)
@@ -304,7 +328,7 @@ def release_clients(port, restart, log):
             # window ID after revocation and verify both inventories directly.
             take(guest, window, 0, 3)
             fixture(guest, "carried")
-            command(owner, "/untrust GuestTester", "Updated claim #")
+            command(owner, "/untrust GuestTester", "§aRevoked GuestTester's access to this claim.")
             take(guest, window, 1, 5)
             fixture(guest, "retained")
             fixture(guest, "cart")
@@ -315,24 +339,24 @@ def release_clients(port, restart, log):
             fixture(guest, "movedCart")
             fixture(guest, "denied")
             chest(False)
-            command(owner, "/abandonclaim", "Updated claim #")
+            command(owner, "/abandonclaim", "§aClaim abandoned.")
             chest(True)
             fixture(owner, "prepare")
-            command(owner, "/claim 3d 2 4", "Created claim #")
+            command(owner, "/claim 3d 2 4", CREATED)
             markers("frame")
             fixture(guest, "volume")
             chest(False)
-            command(owner, "/claim sub 1 2", "Created claim #")
-            command(owner, "/claim restrictsubclaim", "Updated claim #")
-            command(owner, "/claim abandon", "Updated claim #")
-            command(owner, "/claim abandon", "Updated claim #")
+            command(owner, "/claim sub 1 2", "§aSubdivision created!")
+            command(owner, "/claim restrictsubclaim", "§aThis subclaim's permissions will no longer inherit")
+            command(owner, "/claim abandon", "§aClaim abandoned.")
+            command(owner, "/claim abandon", "§aClaim abandoned.")
             fixture(owner, "prepare")
-            command(owner, "/claim shape 6,106 11,106 11,109 9,109 9,111 6,111", "Created claim #")
+            command(owner, "/claim shape 6,106 11,106 11,109 9,109 9,111 6,111", CREATED)
             markers("shape")
             fixture(guest, "shape")
             chest(False)
-            command(owner, "/claim abandon", "Updated claim #")
-            command(owner, "/claim show", "No claim here.")
+            command(owner, "/claim abandon", "§aClaim abandoned.")
+            command(owner, "/claim show", "§bNo one has claimed this block.")
             staff_access()
 
 
@@ -411,9 +435,14 @@ def check(args, loader, platform, game):
         shutil.copyfile(args.eula, folder / "eula.txt")
     data = folder / "plugins/GriefPreventionData"
     previous = folder / "config/GriefPrevention3D"
+    overrides = ("Messages:\n"
+                 "  ClaimKitCooldown:\n"
+                 "    Text: '&dNext kit in {0}.'\n"
+                 "  NoContainersPermission: '&eChest protected by {0}'\n")
     for attempt in (0, 1):
         if attempt:
             # Recreate a pre-upgrade server from the first run's real claims, accounts and cooldowns.
+            (data / "messages.yml").write_text(overrides, encoding="utf-8")
             previous.parent.mkdir(exist_ok=True)
             data.rename(previous)
             with (previous / "alias.yml").open("x") as aliases:
@@ -448,6 +477,10 @@ def check(args, loader, platform, game):
                 raise AssertionError(f"GP3D did not initialize, see {log}")
             if (data / "identity.mode").read_text().strip() != "name" or (previous / "identity.mode").exists():
                 raise AssertionError(f"Unexpected GP3D data location or identity mode, see {log}")
+            if not (data / "Lang/messages_en.yml").is_file() or not (data / "messages.yml").is_file():
+                raise AssertionError(f"Missing message resources, see {log}")
+            if attempt and (data / "messages.yml").read_text(encoding="utf-8") != overrides:
+                raise AssertionError(f"Restart overwrote custom messages, see {log}")
             if attempt and not (data / "alias.yml").is_file():
                 raise AssertionError(f"Existing aliases did not migrate, see {log}")
             if quilt_beta:

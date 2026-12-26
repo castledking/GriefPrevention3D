@@ -265,7 +265,7 @@ public final class BetaSmoke implements Closeable
         guest.command("/claimkit LandOwner", "Gave a claim kit to LandOwner.");
         guest.command("/claim kit LandOwner", "Gave a claim kit to LandOwner.");
         guest.command("/aclaim help", "/aclaim create");
-        guest.command("/claimslist LandOwner", "(96, 96) 81");
+        guest.command("/claimslist LandOwner", ": x96, z96(-81 blocks)");
         guest.command("/gpfixture denystaff", "ready=denystaff");
         guest.command("/aclaim delete", "§cYou don't have permission to do that.");
         guest.command("/aclaim blocks bonus LandOwner 200", "§cYou don't have permission to do that.");
@@ -331,7 +331,7 @@ public final class BetaSmoke implements Closeable
         guest.command("/ac", "§aAdministrative claims mode active.");
         guest.command("/claim create 4", "§aClaim created!");
         guest.command("/bc", "§aReturned to basic claim creation mode.");
-        guest.command("/adminclaimslist", "(96, 96) 81");
+        guest.command("/adminclaimslist", ": x96, z96");
         guest.revokeAndClick(owner, "adminclaims", 54, 27);
         guest.openWindow(102, 100, 27);
         owner.role(process, "ordinary");
@@ -416,7 +416,9 @@ public final class BetaSmoke implements Closeable
         guest.chest(102, 100, 0);
         owner.command("/gpfixture allowct", "ready=allowct");
         owner.command("/containertrust GuestTest", "§aGranted GuestTest permission to access containers");
-        owner.command("/trustlist", "§acontainer - GuestTest");
+        owner.command("/trustlist", "§bExplicit permissions here:");
+        for (String row : new String[]{"§6>", "§e>", "§a>GuestTest", "§9>", "§6Manage §eBuild §aContainers §9Access"})
+            owner.chat(row);
         guest.chest(102, 100, 27);
         guest.build("100 100 100", false);
         owner.command("/trust GuestTest", "§aGranted GuestTest permission to build");
@@ -476,7 +478,7 @@ public final class BetaSmoke implements Closeable
         selectSlot(0);
         ground(79, 98, 284, "Claim corner set!");
         ground(83, 102, 284, "Claim created!");
-        command("/claimslist", "(79, 98) 25");
+        command("/claimslist", ": x79, z98(-25 blocks)");
         selectSlot(1);
         ground(84, 100, 280, "§bNo one has claimed this block.");
         ground(81, 100, 280, "§bThat block has been claimed by GuestTest.");
@@ -486,7 +488,7 @@ public final class BetaSmoke implements Closeable
         chat("§eYou may claim up to 75 more blocks.");
         ground(83, 102, 284, "Resizing claim.");
         ground(84, 102, 284, "Claim resized.");
-        command("/claimslist", "(79, 98) 30");
+        command("/claimslist", ": x79, z98(-30 blocks)");
         selectSlot(1);
         ground(84, 100, 280, "§bThat block has been claimed by GuestTest.");
         command("/abandonclaim", "§aClaim abandoned.");
@@ -998,6 +1000,13 @@ public final class BetaSmoke implements Closeable
         if (!response.message.equals("staffclick=7 player=" + kept + " cursor=0 closed=true "
                 + (early ? "early=1 drop=5" : "early=0 drop=0"))) throw new AssertionError(response.message);
         System.out.println("PASS viewer teleport " + response.message);
+        // The viewer returns to the drop location. Collect the stack first so a normal pickup
+        // cannot race the stale-window assertions below.
+        if (early)
+        {
+            owner.checkResult("collect teleport", "collected=", "5 dropped=0");
+            owner.command("/gpfixture return", "ready=return");
+        }
         command("/gpfixture back", "ready=back");
         verifyClosed(2, 7, "cartstate", "7 player=" + kept + " cursor=0 x=104");
         openCart(cart, true);
@@ -1005,12 +1014,7 @@ public final class BetaSmoke implements Closeable
                 "7 player=" + kept + " cursor=0 closed=true");
         verifyClosed(2, 7, "cartstate", "7 player=" + kept + " cursor=0 x=104");
         command("/gpfixture clearcart", "ready=clearcart");
-        if (early)
-        {
-            command("/gpfixture return", "ready=return");
-            owner.checkResult("collect teleport", "collected=", "5 dropped=0");
-            owner.command("/gpfixture return", "ready=return");
-        }
+        if (early) command("/gpfixture return", "ready=return");
 
         // This chest has ordinary container trust, so no cart or staff click guard.
         owner.command("/containertrust GuestTest", "§aGranted GuestTest permission to access containers");
@@ -1221,6 +1225,8 @@ public final class BetaSmoke implements Closeable
             if (packet instanceof Packet3Chat)
             {
                 last = ((Packet3Chat) packet).message;
+                if (last.replaceAll("§.", "").matches("(?i).*claim *# *[0-9]+.*"))
+                    throw new AssertionError("Internal claim ID in chat: " + last);
                 received.add(last);
                 if (last.contains("internal error")) throw new AssertionError(description + ": " + last);
             }

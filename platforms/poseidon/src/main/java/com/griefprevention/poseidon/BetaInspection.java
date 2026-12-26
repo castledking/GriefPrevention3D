@@ -13,12 +13,10 @@ import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
 
-import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 import static com.griefprevention.poseidon.PoseidonPlugin.send;
 
@@ -32,19 +30,12 @@ final class BetaInspection
     private final BetaSettings settings;
     private final Map<Player, Runnable> previews = new IdentityHashMap<>();
     private final Map<Player, Long> lastError = new IdentityHashMap<>();
-    // Display only. Never use these remembered names for grants or identity resolution.
-    private final Map<UUID, String> names = new HashMap<>();
 
     BetaInspection(PoseidonPlugin plugin, LegacyClaims claims, BetaSettings settings)
     {
         this.plugin = plugin;
         this.claims = claims;
         this.settings = settings;
-    }
-
-    void remember(UUID id, String name)
-    {
-        names.put(id, name);
     }
 
     void quit(Player player)
@@ -58,7 +49,6 @@ final class BetaInspection
         for (Runnable restore : previews.values()) restore.run();
         previews.clear();
         lastError.clear();
-        names.clear();
     }
 
     private String text(MessageKey key, Object... args)
@@ -66,18 +56,10 @@ final class BetaInspection
         return settings.message(key.key(), key.defaultValue(), args);
     }
 
-    private String owner(ClaimSnapshot claim)
-    {
-        UUID id = claims.ownerOf(claim);
-        if (id == null) return text(MessageKey.OWNER_NAME_FOR_ADMIN_CLAIMS);
-        String name = names.get(id);
-        return name != null ? name : settings.message("UnknownPlayerName", "someone");
-    }
-
     void denied(Player player, Location at, MessageKey reason)
     {
         ClaimSnapshot claim = at(at);
-        if (claim != null) error(player, text(reason, owner(claim)));
+        if (claim != null) error(player, text(reason, claims.ownerName(claim)));
     }
 
     private void error(Player player, String message)
@@ -119,7 +101,7 @@ final class BetaInspection
             else if (claim == null) send(player, "§b" + text(MessageKey.BLOCK_NOT_CLAIMED));
             else
             {
-                send(player, "§b" + text(MessageKey.BLOCK_CLAIMED, owner(claim)));
+                send(player, "§b" + text(MessageKey.BLOCK_CLAIMED, claims.ownerName(claim)));
                 ClaimBounds b = claim.bounds();
                 if (player.hasPermission("griefprevention.seeclaimsize"))
                     send(player, "§b  " + b.xLength() + "x" + b.zLength() + "=" + b.area());

@@ -1,6 +1,7 @@
 package com.griefprevention.historical;
 
 import com.griefprevention.legacy.LegacyMarker;
+import com.griefprevention.legacy.LegacyMessages;
 import com.griefprevention.protection.BlockPoint;
 import net.minecraft.block.Block;
 import net.minecraft.block.entity.BlockEntity;
@@ -8,6 +9,7 @@ import net.minecraft.block.material.Material;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.packet.BlockUpdatePacket;
+import net.minecraft.network.packet.ChatMessagePacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.entity.living.player.ServerPlayerEntity;
 import net.minecraft.world.World;
@@ -72,9 +74,8 @@ public final class Game
 
     static void message(ServerPlayerEntity player, String text)
     {
-        // The beta chat packet has a short string limit and sendMessage adds a colour code.
-        for (int start = 0; start < text.length(); start += 96)
-            player.networkHandler.sendMessage(text.substring(start, Math.min(start + 96, text.length())));
+        // sendMessage prepends gray, which would also truncate lines at the protocol limit.
+        LegacyMessages.sendBeta(text, line -> player.networkHandler.sendPacket(new ChatMessagePacket(line)));
     }
 
     /** A null marker resends the current block and metadata. */

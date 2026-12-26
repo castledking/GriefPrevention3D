@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
@@ -36,7 +37,10 @@ class BetaMessagesTest
                 command(claims, owner, "restrict"));
         assertEquals("\u00a7aGranted Guest permission to manage permissions in this claim.",
                 command(claims, owner, "trust", "Guest", "MANAGE"));
-        assertEquals("\u00a76manage - Guest", command(claims, owner, "trustlist"));
+        List<String> trust = new ArrayList<>();
+        claims.command(owner, false, "world", 0, 64, 0, new String[]{"trustlist"}, trust::add, point -> {});
+        assertEquals(Arrays.asList("§bExplicit permissions here:", "§6>Guest ", "§e>", "§a>", "§9>",
+                "§6Manage §eBuild §aContainers §9Access"), trust);
         assertEquals("\u00a7aRevoked Guest's access to this claim.", command(claims, owner, "untrust", "Guest"));
         assertEquals("\u00a7aClaim abandoned. You now have 51 available claim blocks.", command(claims, owner, "delete"));
         assertEquals("\u00a7aClaim abandoned. You now have 100 available claim blocks.", command(claims, owner, "delete"));

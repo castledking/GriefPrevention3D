@@ -80,23 +80,23 @@ class LegacyKitTest
                     return slots;
                 }, id -> ++syncs, (id, msg) -> {
                     assertEquals(guest, id);
-                    assertEquals("You received your claim kit.", msg);
+                    assertEquals("§aYou received your claim kit.", msg);
                 });
-        assertTrue(deliver.apply(false, true).contains("lack permission"));
+        assertEquals("§cYou don't have permission to do that.", deliver.apply(false, true));
         assertEquals(0, syncs);
-        assertEquals("Gave a claim kit to Guest.", deliver.apply(true, true));
+        assertEquals("§aGave a claim kit to Guest.", deliver.apply(true, true));
         assertFalse(Files.exists(data.resolve("ClaimKitData").resolve(guest.toString())));
-        assertEquals("Gave a claim kit to Guest.", deliver.apply(true, false));
+        assertEquals("§aGave a claim kit to Guest.", deliver.apply(true, false));
         Path receipt = data.resolve("ClaimKitData").resolve(guest.toString());
         Files.write(receipt, Collections.singletonList(Long.toString(System.currentTimeMillis() / 1000 - 300)));
         byte[] before = Files.readAllBytes(receipt);
-        assertTrue(deliver.apply(true, false).startsWith("Guest can receive another kit in "));
-        assertEquals("Gave a claim kit to Guest.", deliver.apply(true, true));
+        assertTrue(deliver.apply(true, false).startsWith("§cGuest can receive another kit in "));
+        assertEquals("§aGave a claim kit to Guest.", deliver.apply(true, true));
         assertArrayEquals(before, Files.readAllBytes(receipt));
         assertFalse(Files.exists(data.resolve("ClaimKitData").resolve(player.toString())));
         assertEquals(3, syncs);
         claims.quit(guest);
-        assertTrue(deliver.apply(true, true).startsWith("Use the exact name"));
+        assertTrue(deliver.apply(true, true).startsWith("§cUse the exact name"));
         assertEquals(3, syncs);
     }
 
@@ -110,22 +110,22 @@ class LegacyKitTest
         assertNull(LegacyCommands.staffPermission(action));
         LegacyClaims claims = open();
         Stack[] inventory = new Stack[4];
-        assertTrue(grant(claims, inventory, LegacyCommands.parse("claimkit", new String[]{"more", "extra"}, 0, 0)).startsWith("Usage"));
-        assertTrue(grant(claims, inventory, LegacyCommands.parse("claim", new String[]{"kit", "more", "extra"}, 0, 0)).startsWith("Usage"));
+        assertTrue(grant(claims, inventory, LegacyCommands.parse("claimkit", new String[]{"more", "extra"}, 0, 0)).startsWith("§eUsage"));
+        assertTrue(grant(claims, inventory, LegacyCommands.parse("claim", new String[]{"kit", "more", "extra"}, 0, 0)).startsWith("§eUsage"));
         assertEquals(0, syncs);
-        assertEquals("You received your claim kit.", grant(claims, inventory, shortcut));
+        assertEquals("§aYou received your claim kit.", grant(claims, inventory, shortcut));
         assertEquals(284, inventory[0].id);
         assertEquals(280, inventory[1].id);
-        assertTrue(grant(claims, inventory, action).startsWith("You can claim another kit in "));
-        assertTrue(grant(open(), inventory, action).matches("You can claim another kit in [0-9]+h( [0-9]+m)?\\."));
+        assertTrue(grant(claims, inventory, action).startsWith("§cYou can claim another kit in "));
+        assertTrue(grant(open(), inventory, action).matches("§cYou can claim another kit in [0-9]+h( [0-9]+m)?\\."));
         assertEquals(1, syncs);
         assertEquals(1, inventory[1].count);
         assertNull(inventory[2]);
         claims.quit(player);
-        assertTrue(grant(claims, inventory, action).startsWith("Use the exact name"));
+        assertTrue(grant(claims, inventory, action).startsWith("§cUse the exact name"));
         UUID other = LegacyClaims.nameId("Other");
         claims.join(other, "Other");
-        assertEquals("You received your claim kit.", claims.giveKit(other, Collections.singletonMap(other, other),
+        assertEquals("§aYou received your claim kit.", claims.giveKit(other, Collections.singletonMap(other, other),
                 action, false, false, ITEMS, id -> inventory, id -> ++syncs, (id, msg) -> fail(msg)));
         assertEquals(2, syncs);
     }
@@ -138,12 +138,12 @@ class LegacyKitTest
         inventory[0] = new Stack(280, 62, false);
         Stack[] before = inventory.clone();
         LegacyClaims claims = open();
-        assertTrue(grant(claims, inventory, KIT).startsWith("Make room"));
+        assertTrue(grant(claims, inventory, KIT).startsWith("§cMake room"));
         assertArrayEquals(before, inventory);
         assertEquals(62, inventory[0].count);
         assertEquals(0, syncs);
         inventory[33] = inventory[34] = null;
-        assertEquals("You received your claim kit.", grant(claims, inventory, KIT));
+        assertEquals("§aYou received your claim kit.", grant(claims, inventory, KIT));
         assertEquals(64, inventory[0].count);
         assertEquals(2, inventory[33].count);
         assertEquals(284, inventory[34].id);
@@ -178,7 +178,7 @@ class LegacyKitTest
         config("InitialBlocks: 150");
         Files.createDirectories(data.resolve("ClaimKitData"));
         Files.write(data.resolve("ClaimKitData").resolve(player.toString()), Collections.singletonList("broken"));
-        assertTrue(grant(open(), inventory, KIT).startsWith("Could not save"));
+        assertTrue(grant(open(), inventory, KIT).startsWith("§cCould not save"));
         assertNull(inventory[0]);
         assertNull(inventory[1]);
         assertEquals(0, syncs);

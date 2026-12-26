@@ -141,11 +141,11 @@ Beta Bukkit, the historical Fabric and Quilt adapters, and native Forge now shar
 | `/claim shape <x,z> ...`, `/claim subshape <x,z> ...` | Give 4–64 absolute orthogonal corners enclosing the player. The outline closes automatically |
 | `/extendclaim <amount>`, `/claim expand <amount>` | Move the boundary you face. Negative amounts shrink the claim |
 | `/claim resize <radius> [height]`, `/claim extend <direction> <amount>` | Resize a rectangle or move a specific face. A shaped claim extends the selected horizontal segment |
-| `/mergeclaims <id>`, `/claim merge <id>` | Join adjacent 2D roots with matching ownership, settings and trust |
+| `/mergeclaims <x> <z>`, `/claim merge <x> <z>` | Use the adjacent claim’s coordinates from `/claimslist`. Ownership, settings and trust must match. The older single-ID form still works. |
 | `/abandonclaim`, `/claim abandon` | Remove the current claim. Delete children before their parent |
 | `/trust <name>`, `/accesstrust <name>`, `/containertrust <name>`, `/managetrust <name>` | Grant build, access, container or management trust to an exactly named online player. `/claim trust <name> [type]` also works |
 | `/untrust <name-or-UUID>`, `/claim untrust <name-or-UUID>` | Revoke trust using an online name or an offline UUID |
-| `/trustlist`, `/claim trustlist` | Show direct grants to the owner or a manager |
+| `/trustlist`, `/claim trustlist` | Show direct and inherited grants to the owner or a manager, with Paper’s colored rows and legend |
 | `/restrictsubclaim`, `/claim restrictsubclaim` | Toggle first-level parent trust inheritance. Nested subdivisions start restricted |
 | `/claimpvp [on\|off]`, `/claim pvp [on\|off]` | Set local PvP or toggle it by omitting the setting |
 | `/claimslist`, `/claim list`, `/claim blocks` | List your top-level claims and balance or check only your remaining claim blocks |
@@ -227,7 +227,7 @@ Beta uses Y 0–127 and release uses 0–255. Legacy edits cap each horizontal s
 
 All Minecraft loaders use `plugins/GriefPreventionData/` under the server root. [Poseidon](poseidon/README.md#identity-and-migration) moves the old Beta plugin’s `data/` contents and `identity.properties` into this directory. Historical mod loaders and [native Forge](forge-1.7.10/README.md#data-and-messages) move the previous `config/GriefPrevention3D/` store. Back up the server before upgrading. Conflicting stores and unverified identity changes require offline review. Sharing a directory name does not guarantee interchangeable world keys, identity schemes or claim formats across loaders.
 
-The legacy layer writes `ClaimData` and `PlayerData` with the existing GP3D codecs. It reads claim block settings from `config.yml` and [UTF-8 command overrides](legacy-common/src/main/resources/gp3d-legacy.properties) from `messages.properties`. Poseidon and Forge also support Paper-style `messages.yml` and `Lang/`. Award delivery occurs in ten-minute batches. Beta Bukkit counts connected minutes, while the mod adapters sample movement. Full modern configuration, integrations and database backends remain unverified here.
+The legacy layer writes `ClaimData` and `PlayerData` with the existing GP3D codecs. It reads claim block settings from `config.yml` and [UTF-8 command overrides](legacy-common/src/main/resources/gp3d-legacy.properties) from `messages.properties`. All legacy adapters read Paper-style overrides in `messages.yml` and the 15 language files in `Lang/`. The `GriefPrevention.Locale` setting in `config.yml` selects the language. Explicit `messages.properties` overrides take priority. Award delivery occurs in ten-minute batches. Beta Bukkit counts connected minutes, while the mod adapters sample movement. Full modern configuration, integrations and database backends remain unverified here.
 
 **A name is not authentication.** Exact names are case sensitive and namespaced separately from offline UUIDs. Require an authentication layer that prevents impersonation and name reuse. On supported hosts use authenticated permanent account UUIDs. Unmarked nonempty stores and changes to `identity.mode` fail closed. A UUID's syntax alone cannot verify the account. Do not silently copy an old store into a new world or change a marker to force an import.
 

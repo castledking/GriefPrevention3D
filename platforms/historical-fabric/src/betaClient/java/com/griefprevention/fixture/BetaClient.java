@@ -27,11 +27,24 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 
 /** Protocol 14 loopback client. Optional OSL probes also understand the custom payload envelope. */
 public final class BetaClient implements Closeable
 {
     private static final boolean OSL = Boolean.getBoolean("gp3d.oslClient");
+    private static final Pattern CLAIM_ID = Pattern.compile("(?i)claim\\s*#\\d+");
+    private static final String CREATED = "§aClaim created! Use /trust to share it with friends.";
+    private static final String REMAINING = "§eYou may claim up to ";
+    private static final String NO_PERMISSION = "§cYou don't have permission to do that.";
+    private static final String INSPECTION = "§bThat block has been claimed by ClaimOwner.";
+    private static final String KIT_RECEIVED = "§aYou received your claim kit.";
+    private static final String COOLDOWN = "§cYou can claim another kit in ";
+    private static final String CUSTOM_COOLDOWN = "§c§dNext kit in ";
+    private static final String[] CLAIMS_LIST = {"§e100 blocks from play + 0 bonus = 100 total.", "§eClaims:",
+            "§eworld: x5, z105(-49 blocks)", "§e = 51 blocks left to spend"};
+    private static final String[] TRUST_LIST = {"§bExplicit permissions here:", "§6>", "§e>", "§a>GuestTester ", "§9>",
+            "§6Manage §eBuild §aContainers §9Access"};
     private final Socket socket;
     private final DataInputStream input;
     private final DataOutputStream output;
@@ -123,16 +136,26 @@ public final class BetaClient implements Closeable
                 else send(new CloseInventoryMenuPacket(id));
                 opens++;
             }
-            if (packet instanceof ChatMessagePacket) last = ((ChatMessagePacket) packet).message;
+            if (packet instanceof ChatMessagePacket)
+            {
+                last = ((ChatMessagePacket) packet).message;
+                if (CLAIM_ID.matcher(last.replaceAll("§.", "")).find())
+                    throw new AssertionError("Internal claim number in chat: " + last);
+            }
             if (condition.test(packet)) return;
         }
         throw new AssertionError("Missing " + description + ", last message " + last);
     }
 
-    private void command(String action, String reply) throws IOException
+    private void chat(String reply) throws IOException
+    {
+        await(packet -> packet instanceof ChatMessagePacket && ((ChatMessagePacket) packet).message.contains(reply), reply);
+    }
+
+    private void command(String action, String... replies) throws IOException
     {
         send(new ChatMessagePacket(action));
-        await(packet -> packet instanceof ChatMessagePacket && ((ChatMessagePacket) packet).message.contains(reply), action);
+        for (String reply : replies) chat(reply);
     }
 
     private void fixture(String action) throws IOException
@@ -152,11 +175,12 @@ public final class BetaClient implements Closeable
         send(use);
     }
 
-    private void chest(boolean permitted) throws IOException
+    private void chest(boolean permitted, String... replies) throws IOException
     {
         int before = opens;
         click();
-        command("/claim blocks", "Remaining claim blocks");
+        for (String reply : replies) chat(reply);
+        command("/claim blocks", REMAINING);
         if (opens != before + (permitted ? 1 : 0)) throw new AssertionError("Chest access " + permitted);
     }
 
@@ -188,9 +212,13 @@ public final class BetaClient implements Closeable
     {
         updates.clear();
         guest.updates.clear();
-        if (stick) click();
-        else command("/claim show", "Claim #");
-        command("/claim blocks", "Remaining claim blocks");
+        if (stick)
+        {
+            click();
+            chat(INSPECTION);
+        }
+        else command("/claim show", INSPECTION);
+        command("/claim blocks", REMAINING);
         endUpdates();
         guest.endUpdates();
         if (guest.updates.stream().anyMatch(BetaClient::marker)) throw new AssertionError("Guest saw private markers");
@@ -266,49 +294,50 @@ public final class BetaClient implements Closeable
         try (BetaClient staff = new BetaClient(port, "StaffTester"))
         {
             staff.fixture("prepare");
-            guest.command("/claim kit ClaimOwner", "You lack permission");
-            staff.command("/claimkit GuestTester", "Gave a claim kit to GuestTester.");
-            guest.command("/claim kit", "You can claim another kit in ");
-            staff.command("/claim kit NobodyOnline", "Use the exact name");
-            staff.command("/claimslist ClaimOwner", "(5, 105) 49");
-            staff.command("/adjustbonusclaimblocks ClaimOwner 12", "Bonus claim blocks for ClaimOwner: 12");
-            staff.command("/aclaim blocks bonus ClaimOwner -2", "Bonus claim blocks for ClaimOwner: 10");
-            staff.command("/setaccruedclaimblocks ClaimOwner 200", "Accrued claim blocks for ClaimOwner: 200");
-            owner.command("/claim blocks", "Remaining claim blocks: 161");
+            guest.command("/claim kit ClaimOwner", NO_PERMISSION);
+            staff.command("/claimkit GuestTester", "§aGave a claim kit to GuestTester.");
+            guest.chat(KIT_RECEIVED);
+            guest.command("/claim kit", COOLDOWN);
+            staff.command("/claim kit NobodyOnline", "§cUse the exact name");
+            staff.command("/claimslist ClaimOwner", CLAIMS_LIST);
+            staff.command("/adjustbonusclaimblocks ClaimOwner 12", "§aAdjusted ClaimOwner's bonus claim blocks by 12. New total bonus blocks: 12.");
+            staff.command("/aclaim blocks bonus ClaimOwner -2", "§aAdjusted ClaimOwner's bonus claim blocks by -2. New total bonus blocks: 10.");
+            staff.command("/setaccruedclaimblocks ClaimOwner 200", "§aUpdated accrued claim blocks.");
+            owner.command("/claim blocks", REMAINING + "161 more blocks.");
             for (String denied : new String[]{"/claimslist ClaimOwner", "/adminclaimslist",
                     "/adjustbonusclaimblocks ClaimOwner 9", "/setaccruedclaimblocks ClaimOwner 0",
                     "/deleteclaim", "/ignoreclaims"})
-                guest.command(denied, "You lack permission");
+                guest.command(denied, NO_PERMISSION);
         }
     }
 
     private static void staffAccess(int port, BetaClient owner) throws IOException
     {
-        owner.command("/claim 3", "Created claim #");
-        owner.command("/claim blocks", "Remaining claim blocks: 161");
+        owner.command("/claim 3", CREATED);
+        owner.command("/claim blocks", REMAINING + "161 more blocks.");
         try (BetaClient staff = new BetaClient(port, "StaffTester"))
         {
             staff.fixture("prepare");
-            staff.command("/deleteclaim", "Deleted claim #");
-            staff.command("/aclaim create 2", "Created claim #");
-            staff.command("/adminclaimslist", "Administrative claims");
-            staff.command("/aclaim adminlist", "Claim #");
-            staff.command("/aclaim delete", "Deleted claim #");
-            owner.command("/claim create 3", "Created claim #");
-            staff.chest(false);
-            staff.command("/ignoreclaims", "Ignoring claims enabled");
-            staff.command("/claim resize 1", "You lack permission");
+            staff.command("/deleteclaim", "§aClaim deleted.");
+            staff.command("/aclaim create 2", CREATED);
+            staff.command("/adminclaimslist", "§eClaims:", "§eworld: x6, z106");
+            staff.command("/aclaim adminlist", "§eClaims:", "§eworld: x6, z106");
+            staff.command("/aclaim delete", "§aClaim deleted.");
+            owner.command("/claim create 3", CREATED);
+            staff.chest(false, "§c§eChest protected by ClaimOwner");
+            staff.command("/ignoreclaims", "§aNow ignoring claims.");
+            staff.command("/claim resize 1", NO_PERMISSION);
             staff.chest(true);
-            staff.command("/aclaim ignore", "Ignoring claims disabled");
+            staff.command("/aclaim ignore", "§aNow respecting claims.");
             staff.chest(false);
-            staff.command("/ignoreclaims", "Ignoring claims enabled");
+            staff.command("/ignoreclaims", "§aNow ignoring claims.");
         }
         // Reconnect on the same server with operator status, but without the temporary override.
         try (BetaClient staff = new BetaClient(port, "StaffTester"))
         {
             staff.fixture("prepare");
             staff.chest(false);
-            staff.command("/aclaim ignore", "Ignoring claims enabled");
+            staff.command("/aclaim ignore", "§aNow ignoring claims.");
             staff.fixture("allowed");
             staff.fixture("stock");
             staff.keepOpen = true;
@@ -322,12 +351,12 @@ public final class BetaClient implements Closeable
             staff.fixture("revoked");
             staff.take(1, 5);
             staff.fixture("retained");
-            staff.command("/ignoreclaims", "You lack permission");
-            staff.command("/deleteclaim", "You lack permission");
+            staff.command("/ignoreclaims", NO_PERMISSION);
+            staff.command("/deleteclaim", NO_PERMISSION);
             staff.fixture("denied");
             staff.chest(false);
         }
-        owner.command("/claim abandon", "Updated claim #");
+        owner.command("/claim abandon", "§aClaim abandoned.");
     }
 
     public static void main(String[] args) throws IOException
@@ -339,21 +368,21 @@ public final class BetaClient implements Closeable
             guest.fixture("prepare");
             if ("0".equals(args[1]))
             {
-                guest.command("/claimkit extra extra", "Usage: /claim kit");
-                guest.command("/claim kit", "You received your claim kit.");
-                guest.command("/claimkit", "You can claim another kit in ");
+                guest.command("/claimkit extra extra", "§eUsage: /claim kit");
+                guest.command("/claim kit", KIT_RECEIVED);
+                guest.command("/claimkit", COOLDOWN);
                 guest.fixture("kit");
-                guest.command("/claim help", "/claim create [radius]");
-                guest.command("/aclaim create 2", "You lack permission");
+                guest.command("/claim help", "§e/claim create [radius]");
+                guest.command("/aclaim create 2", NO_PERMISSION);
                 guest.fixture("cacheOutside");
-                owner.command("/claim create 4", "Created claim #");
+                owner.command("/claim create 4", CREATED);
                 guest.fixture("useCached");
-                owner.command("/extendclaim 1", "Updated claim #");
+                owner.command("/extendclaim 1", "§aClaim resized.");
                 guest.fixture("cacheInside");
-                owner.command("/claim resize 3", "Updated claim #");
+                owner.command("/claim resize 3", "§aClaim resized.");
                 guest.fixture("useCached");
                 guest.fixture("checkCached");
-                owner.command("/claimslist", "(5, 105) 49");
+                owner.command("/claimslist", CLAIMS_LIST);
                 owner.updates.clear();
                 owner.send(new ChatMessagePacket("/gp3d show"));
                 owner.send(new ChatMessagePacket("/claimant show"));
@@ -364,26 +393,26 @@ public final class BetaClient implements Closeable
                 owner.outline(guest, "rectangle", true);
                 guest.fixture("environment");
                 guest.fixture("machine");
+                guest.chest(false, "§cYou don't have ClaimOwner's permission to use that.");
                 guest.fixture("denied");
-                guest.chest(false);
-                owner.command("/containertrust GuestTester", "Updated claim #");
-                owner.command("/trustlist", "container - GuestTester");
-                guest.command("/trustlist", "You lack permission");
+                owner.command("/containertrust GuestTester", "§aGranted GuestTester permission to access containers and animals in this claim.");
+                owner.command("/trustlist", TRUST_LIST);
+                guest.command("/trustlist", "§cYou don't have ClaimOwner's permission to manage permissions here.");
                 guest.chest(true);
                 guest.fixture("denied");
-                owner.command("/trust GuestTester", "Updated claim #");
+                owner.command("/trust GuestTester", "§aGranted GuestTester permission to build in this claim.");
                 guest.fixture("allowed");
-                owner.command("/claimpvp", "Updated claim #");
+                owner.command("/claimpvp", "§aPvP disabled in this claim.");
                 guest.fixture("safe");
-                owner.command("/claim pvp", "Updated claim #");
+                owner.command("/claim pvp", "§aPvP enabled in this claim.");
                 guest.fixture("pvp");
                 staffAccounts(port, owner, guest);
             }
             else
             {
-                guest.command("/claim kit", "You can claim another kit in ");
-                guest.command("/claim tools", "You can claim another kit in ");
-                guest.command("/gettools", "You can claim another kit in ");
+                guest.command("/claim kit", CUSTOM_COOLDOWN);
+                guest.command("/claim tools", CUSTOM_COOLDOWN);
+                guest.command("/gettools", CUSTOM_COOLDOWN);
                 owner.outline(guest, "rectangle", false);
                 guest.fixture("deferred");
                 guest.fixture("allowed");
@@ -393,7 +422,7 @@ public final class BetaClient implements Closeable
                 guest.keepOpen = false;
                 guest.take(0, 3);
                 guest.fixture("carried");
-                owner.command("/claim untrust GuestTester", "Updated claim #");
+                owner.command("/claim untrust GuestTester", "§aRevoked GuestTester's access to this claim.");
                 guest.await(packet -> packet instanceof CloseInventoryMenuPacket
                         && ((CloseInventoryMenuPacket) packet).id == guest.heldWindow, "server window close");
                 guest.take(1, 5);
@@ -407,24 +436,24 @@ public final class BetaClient implements Closeable
                 guest.fixture("movedCart");
                 guest.fixture("denied");
                 guest.chest(false);
-                owner.command("/abandonclaim", "Updated claim #");
+                owner.command("/abandonclaim", "§aClaim abandoned.");
                 owner.fixture("prepare");
-                owner.command("/claim 3d 2 4", "Created claim #");
+                owner.command("/claim 3d 2 4", CREATED);
                 owner.outline(guest, "frame", false);
                 guest.fixture("volume");
-                owner.command("/claim sub 1 2", "Created claim #");
-                owner.command("/restrictsubclaim", "Updated claim #");
-                owner.command("/claim abandon", "Updated claim #");
-                owner.command("/claim abandon", "Updated claim #");
+                owner.command("/claim sub 1 2", "§aSubdivision created!");
+                owner.command("/restrictsubclaim", "§aThis subclaim's permissions will no longer inherit");
+                owner.command("/claim abandon", "§aClaim abandoned.");
+                owner.command("/claim abandon", "§aClaim abandoned.");
                 owner.fixture("prepare");
                 int x = owner.x, z = owner.z;
                 owner.command(String.format("/claim shape %d,%d %d,%d %d,%d %d,%d %d,%d %d,%d",
-                        x - 2, z - 2, x + 3, z - 2, x + 3, z + 1, x + 1, z + 1, x + 1, z + 3, x - 2, z + 3), "Created claim #");
+                        x - 2, z - 2, x + 3, z - 2, x + 3, z + 1, x + 1, z + 1, x + 1, z + 3, x - 2, z + 3), CREATED);
                 owner.outline(guest, "shape", false);
                 guest.fixture("shape");
                 guest.chest(false);
-                owner.command("/claim abandon", "Updated claim #");
-                owner.command("/claim show", "No claim here.");
+                owner.command("/claim abandon", "§aClaim abandoned.");
+                owner.command("/claim show", "§bNo one has claimed this block.");
                 staffAccess(port, owner);
             }
         }

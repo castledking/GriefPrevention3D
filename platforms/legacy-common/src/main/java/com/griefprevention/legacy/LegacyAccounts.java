@@ -1,6 +1,7 @@
 package com.griefprevention.legacy;
 
 import com.griefprevention.claims.ClaimBlockAccrual;
+import com.griefprevention.claims.ClaimBlockBalance;
 import com.griefprevention.claims.ClaimBlockConfigCodec;
 import com.griefprevention.claims.ClaimBlockConfigException;
 import com.griefprevention.claims.ClaimBlockSettings;
@@ -77,11 +78,19 @@ final class LegacyAccounts
 
     int remaining(UUID player, Iterable<ClaimSnapshot> claims) throws IOException
     {
+        return balance(player, readAccount(player), claims).remaining();
+    }
+
+    static ClaimBlockBalance balance(UUID player, PlayerDataDocument data, Iterable<ClaimSnapshot> claims)
+    {
+        return new PlayerClaimBlockAccount(player, data.accruedClaimBlocks(), data.bonusClaimBlocks(), 0).balance(claims);
+    }
+
+    PlayerDataDocument readAccount(UUID player) throws IOException
+    {
         try
         {
-            PlayerDataDocument data = codec.decode(read(player));
-            return new PlayerClaimBlockAccount(player, data.accruedClaimBlocks(), data.bonusClaimBlocks(), 0)
-                    .balance(claims).remaining();
+            return codec.decode(read(player));
         }
         catch (PlayerDataFormatException ex)
         {

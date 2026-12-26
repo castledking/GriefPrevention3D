@@ -160,10 +160,7 @@ for (beta in listOf(true, false)) {
                 } else {
                     dependsOn(bundled)
                     archiveFileName.set("GriefPrevention3D-$platform-$game.jar")
-                    from({ zipTree(bundled.singleFile) }) {
-                        // These adapters still use the compact properties renderer.
-                        exclude("Lang/**", "gp3d-locales.txt", "legacy-messages.yml", "**/LegacyMessages.class")
-                    }
+                    from({ zipTree(bundled.singleFile) })
                     val station = if (platform == "Babric") ", \"StationChunkMixin\"" else ""
                     if (platform != "Babric") exclude("**/StationChunkMixin.class")
                     val values = mapOf("version" to project.version, "platform" to platform,
@@ -187,6 +184,7 @@ val betaClient = sourceSets.create("betaClient") {
 }
 tasks.named<JavaCompile>(betaClient.compileJavaTaskName) {
     options.release.set(8)
+    options.encoding = "UTF-8"
     options.compilerArgs.add("-Xlint:-options")
 }
 val eula = providers.gradleProperty("legacyEula").map { rootProject.file(it) }

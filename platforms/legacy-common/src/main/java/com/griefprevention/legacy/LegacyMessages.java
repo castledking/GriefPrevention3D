@@ -18,6 +18,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -172,6 +173,26 @@ public final class LegacyMessages implements LegacyClaims.MessageRenderer
         return FORMAT.matcher(text).replaceAll("\u00a7$1").replace("\\n", "\n");
     }
 
+    public static void sendBeta(String message, Consumer<String> send)
+    {
+        // Leave room for a carried color code. Never split a code or a UTF-16 pair.
+        for (String line : color(message).split("\\r?\\n"))
+        {
+            String color = "";
+            for (int start = 0; start < line.length();)
+            {
+                int end = Math.min(start + 119 - color.length(), line.length());
+                char last = line.charAt(end - 1);
+                if (end < line.length() && (last == '§' || Character.isHighSurrogate(last))) end--;
+                String part = color + line.substring(start, end);
+                send.accept(part);
+                int code = part.lastIndexOf('§');
+                if (code >= 0 && code + 1 < part.length()) color = part.substring(code, code + 2);
+                start = end;
+            }
+        }
+    }
+
     public String text(MessageKey key, Object... args)
     {
         return message(key.key(), key.defaultValue(), args);
@@ -201,17 +222,28 @@ public final class LegacyMessages implements LegacyClaims.MessageRenderer
             case "ignoreoff": return SUCCESS + text(MessageKey.RESPECTING_CLAIMS);
             case "adminmode": return SUCCESS + text(MessageKey.ADMIN_CLAIMS_MODE);
             case "basicmode": return SUCCESS + text(MessageKey.BASIC_CLAIMS_MODE);
-            case "adminlist": return INSTRUCTION + text(MessageKey.CLAIMS_LIST_HEADER);
+            case "listheader": case "adminlist": return INSTRUCTION + text(MessageKey.CLAIMS_LIST_HEADER);
             case "blocks":
                 boolean list = args.length > 1 && (boolean) args[1];
                 return INSTRUCTION + text(list ? MessageKey.END_BLOCK_MATH : MessageKey.REMAINING_BLOCKS, args[0]);
             case "bonus":
                 return SUCCESS + text(MessageKey.ADJUST_BLOCKS_SUCCESS, args[0], args[2], args[1]);
             case "accrued": return SUCCESS + text(MessageKey.SET_CLAIM_BLOCKS_SUCCESS);
-            case "trustlist": return INFO + text(MessageKey.TRUST_LIST_HEADER);
-            case "trustentry": return trustColor(fallback) + fallback;
-            case "listed": return INSTRUCTION + fallback;
-            case "show": return INFO + message(key, fallback);
+            case "adminowner": return text(MessageKey.OWNER_NAME_FOR_ADMIN_CLAIMS);
+            case "unknownplayer": return message("UnknownPlayerName", fallback);
+            case "trustmissing": return ERROR + text(MessageKey.TRUST_LIST_NO_CLAIM);
+            case "trustdenied": return ERROR + text(MessageKey.NO_MANAGE_TRUST, args);
+            case "trustlist": return INFO + text(MessageKey.TRUST_LIST_HEADER, args);
+            case "trustlegend":
+                return "§6" + text(MessageKey.MANAGE) + " §e" + text(MessageKey.BUILD)
+                        + " §a" + text(MessageKey.CONTAINERS) + " §9" + text(MessageKey.ACCESS)
+                        + ((boolean) args[0] ? " §d" + text(MessageKey.NEIGHBOR) : "");
+            case "restricted": return ERROR + text(MessageKey.HAS_SUBCLAIM_RESTRICTION);
+            case "startblocks": return INSTRUCTION + text(MessageKey.START_BLOCK_MATH, args);
+            case "listed":
+                return INSTRUCTION + args[0] + (args[1] == null ? "" : text(MessageKey.CONTINUE_BLOCK_MATH, args[1]));
+            case "show": return INFO + message(key, text(MessageKey.BLOCK_CLAIMED, args), args);
+            case "unclaimed": return INFO + text(MessageKey.BLOCK_NOT_CLAIMED);
             case "none": return ERROR + text(MessageKey.DELETE_CLAIM_MISSING);
             case "owner": return ERROR + text(MessageKey.NO_PERMISSION_FOR_COMMAND);
             case "overlap": return ERROR + text(MessageKey.CREATE_CLAIM_FAIL_OVERLAP_SHORT);
@@ -268,14 +300,5 @@ public final class LegacyMessages implements LegacyClaims.MessageRenderer
             case "access": return MessageKey.ACCESS_PERMISSION;
             default: return MessageKey.BUILD_PERMISSION;
         }
-    }
-
-    private static String trustColor(String entry)
-    {
-        if (entry.startsWith("manage - ")) return "\u00a76";
-        if (entry.startsWith("build - ")) return "\u00a7e";
-        if (entry.startsWith("container - ")) return "\u00a7a";
-        if (entry.startsWith("access - ")) return "\u00a79";
-        return INFO;
     }
 }

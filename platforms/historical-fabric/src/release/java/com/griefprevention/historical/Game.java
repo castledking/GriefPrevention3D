@@ -134,7 +134,10 @@ public final class Game
 
     static void message(ServerPlayerEntity player, String text)
     {
-        player.sendMessage(new LiteralText(text));
+        for (String line : text.split("\\r?\\n"))
+        {
+            if (!line.isEmpty()) player.sendMessage(new LiteralText(line));
+        }
     }
 
     /** A null marker resends the current block and metadata. */

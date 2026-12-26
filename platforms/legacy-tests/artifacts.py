@@ -65,9 +65,12 @@ def verify(path, platform, game, version=None):
         for entry in ("gp3d-legacy.properties", GP + "legacy/LegacyClaims.class", GP + "legacy/LegacyDataFolder.class",
                       GP + "persistence/ClaimFileStore.class", GP + "internal/lib/snakeyaml/Yaml.class"):
             require((entry in names) != bridge, f"wrong shared payload {entry}")
-        if platform in ("Forge", "Poseidon"):
-            for entry in (GP + "legacy/LegacyMessages.class", "gp3d-locales.txt", "legacy-messages.yml"):
+        if platform in ("Forge", "Poseidon") or platform in MAPPINGS:
+            for entry in (GP + "legacy/LegacyMessages.class", GP + "legacy/LegacyTrustList.class",
+                          "gp3d-locales.txt", "legacy-messages.yml"):
                 require(entry in names, f"missing legacy message support {entry}")
+            require(b"claim #" not in archive.read("gp3d-legacy.properties").lower(),
+                    "legacy defaults expose internal claim numbers")
             locales = archive.read("gp3d-locales.txt").decode().splitlines()
             require(sorted(locales) == sorted(p.name for p in (ROOT / "src/main/resources").glob("messages_*.yml")),
                     "legacy locale index differs from Paper")

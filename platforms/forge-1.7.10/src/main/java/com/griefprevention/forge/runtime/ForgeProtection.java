@@ -62,7 +62,6 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -82,8 +81,6 @@ public final class ForgeProtection extends BlockGuards
     private LegacyMessages messages;
     private boolean authenticated;
     private final Map<EntityPlayer, UUID> connected = new IdentityHashMap<>();
-    // Display only. Trust and identity must always come from live connections.
-    private final Map<UUID, String> names = new HashMap<>();
     private final Map<EntityPlayer, Long> lastDenial = new IdentityHashMap<>();
     private final Map<EntityPlayerMP, Preview> markers = new IdentityHashMap<>();
     private final Map<EntityPlayer, BlockPoint> lastActive = new IdentityHashMap<>();
@@ -119,7 +116,6 @@ public final class ForgeProtection extends BlockGuards
         MinecraftForge.EVENT_BUS.unregister(this);
         FMLCommonHandler.instance().bus().unregister(this);
         connected.clear();
-        names.clear();
         lastDenial.clear();
         lastActive.clear();
         markers.clear();
@@ -168,7 +164,6 @@ public final class ForgeProtection extends BlockGuards
             return;
         }
         connected.put(player, id);
-        names.put(id, name);
         store.join(id, name, () -> isOperator(player));
     }
 
@@ -276,14 +271,6 @@ public final class ForgeProtection extends BlockGuards
         }
     }
 
-    private String owner(ClaimSnapshot claim)
-    {
-        UUID id = store.ownerOf(claim);
-        if (id == null) return messages.text(MessageKey.OWNER_NAME_FOR_ADMIN_CLAIMS);
-        String name = names.get(id);
-        return name != null ? name : messages.message("UnknownPlayerName", "someone");
-    }
-
     private void denied(EntityPlayer player, String world, int x, int y, int z, MessageKey reason)
     {
         // One click can fire interaction, placement and multiple block events.
@@ -294,7 +281,7 @@ public final class ForgeProtection extends BlockGuards
         ClaimSnapshot claim = store.at(world, x, y, z);
         if (claim == null) return;
         lastDenial.put(player, now);
-        send(player, "§c" + messages.text(reason, owner(claim)));
+        send(player, "§c" + messages.text(reason, store.ownerName(claim)));
     }
 
     private boolean execute(EntityPlayerMP player, boolean op, int x, int y, int z, String[] args)
@@ -332,7 +319,7 @@ public final class ForgeProtection extends BlockGuards
             send(player, "§b" + messages.text(MessageKey.BLOCK_NOT_CLAIMED));
             return;
         }
-        send(player, "§b" + messages.text(MessageKey.BLOCK_CLAIMED, owner(claim)));
+        send(player, "§b" + messages.text(MessageKey.BLOCK_CLAIMED, store.ownerName(claim)));
         ClaimBounds bounds = claim.bounds();
         send(player, "§b  " + bounds.xLength() + "x" + bounds.zLength() + "=" + bounds.area());
         LegacyOutline.show(claim, y, (point, marker) -> show(player, point, marker), surface(player));

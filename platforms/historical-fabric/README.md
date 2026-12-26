@@ -15,6 +15,25 @@ Experimental dedicated-server adapters. Pick exactly one JAR matching both the M
 | 1.7.10 | [Ornithe Gen1](https://meta.ornithemc.net/v3/versions/gen1/quilt-loader/1.7.10/0.31.0-beta.9/server/json) | Quilt 0.31.0-beta.9 | `OrnitheGen1-1.7.10.jar` | Functional tests and restart |
 | 1.7.10 | [Legacy Fabric](https://meta.legacyfabric.net/v2/versions/loader/1.7.10/0.19.3) | Fabric 0.19.3 | `LegacyFabric-1.7.10.jar` | Functional tests and restart |
 
+## Joining Legacy Fabric 1.7.10
+
+Use a **release 1.7.10** client. Vanilla works on the baseline server. A Beta 1.7.3 client uses a different protocol. In isolated tests it showed “End of stream” before the server recorded a login, both with and without GP3D. To play Beta, use a matching Beta server such as Babric.
+
+Two vanilla 1.7.10 clients joined a local Legacy Fabric server with the staged 20.0.0 JAR. The owner received a kit, claimed 49 blocks and inspected the claim. After granting build trust, the other player's name appeared on the yellow row of `/trustlist`. The account had 51 blocks left. These gameplay tests used isolated offline profiles. The online-mode controls reached authentication, which the isolated environment could not complete.
+
+## Messages and language
+
+The server copies Paper's translations to `plugins/GriefPreventionData/Lang/`. Set `GriefPrevention.Locale` in `config.yml` to the language code from a filename such as `messages_en.yml`. To customize individual messages, edit `plugins/GriefPreventionData/messages.yml` and restart. Missing keys fall back to the selected language, then English.
+
+```yaml
+Messages:
+  BlockClaimed: '&bClaimed by {0}.'
+  ClaimKitCooldown:
+    Text: '&eNext kit in {0}.'
+```
+
+Beta splits long replies across chat packets and keeps the active color. Both versions support legacy color codes such as `&b`. The server uses the same owner message for `/claim show` and the investigation stick. `/claimslist` shows the world, coordinates, cost and remaining balance. `/trustlist` groups players by permission and includes a color key.
+
 ## Claim kit
 
 Operators can use `/claim kit GuestTester` or `/claimkit GuestTester` with an exact online name. Operator grants leave the recipient’s cooldown unchanged. Release 1.7.10 offers native command and kit alias completion with recipient names limited to operators. Beta has no native Tab transport.
@@ -126,6 +145,7 @@ Each row runs twice in the same disposable directory under `build/`, with a new 
 * Separate Ornithe Gen2 Fabric runs on Beta and 1.7.10 checked conversion to an admin claim and back, rejected a transfer confirmation after disconnect, then confirmed a fresh transfer. The new owner and guest retained chest access across restart. The former owner lost access. These conversion checks ran separately from the regular matrix.
 * The original stick test on Ornithe Gen2 Fabric received a solid gold perimeter on 1.7.10 and a gold corner on Beta. Both protocols now check exact marker coordinates and materials. The 7 × 7 square has four glowstone corners and eight adjacent gold blocks, leaving the middle of each side clear. The L-shaped claim has six glowstone bends and ten gold blocks. Each two-block edge along its notch shares one gold midpoint. The 5 × 4 × 5 frame still uses 40 gold blocks.
 * The owner uses a stick on the first boot and `/claim show` after restart. The guest must receive no markers. On all three shapes, the next command must restore every block ID and metadata value. The test surface includes a dip, raised corners, water and dyed wool. The Beta client reads through a final block update because that server queues updates separately from chat.
+* Both protocol clients check chat text and color codes for inspection, claim balances, trust groups, kit delivery and staff actions. They reject internal claim numbers in chat and check custom kit and chest messages after moving the saved data and restarting. All ten baseline profiles passed these checks on 2026-12-26. This run excluded optional API combinations and the alternate Quilt loader.
 * A separate Ornithe Gen2 Fabric 1.7.10 run left both clients idle after each square preview. All 12 original states returned automatically after 10.57 seconds for the stick and 10.64 seconds for `/claim show` after restart. The guest saw no markers.
 * Protocol 5 checks wait for the server list to report a version and an empty player list. Only this readiness query may repeat. A valid status reply alone did not prevent the [1.7.10 connection race](#1710-connection-timing). The client requests the same server-initiated disconnect as the Beta client. It checks the final reason and waits for a new departure entry for that player before the next logout, rejoin or shutdown.
 * On the second boot the guest opens a double chest, picks up three diamond blocks and holds them on the cursor. The owner revokes trust. The guest clicks a second stack with the old window ID. The server must have closed the menu, returned exactly three blocks to the player, cleared the cursor and left all five blocks of the second stack in place.
@@ -259,7 +279,7 @@ Run `/claim help` for syntax, `/claimslist` for your claims and `/claim blocks` 
 | Set a volume or a custom shape | `/claim 3d <radius> <height>` or `/claim shape <x,z> ...` |
 | Subdivide | `/claim sub [radius] [height]` or `/claim subshape <x,z> ...` |
 | Change dimensions | `/claim resize <radius> [height]`, `/claim extend <direction> <amount>` or `/extendclaim <amount>` in the direction you face |
-| Merge or abandon | `/claim merge <id>`, `/claim abandon` or `/abandonclaim` |
+| Merge or abandon | `/claim merge <x> <z>` using the other claim’s coordinates from `/claimslist`, `/claim abandon` or `/abandonclaim` |
 | Inspect or change direct grants | `/trustlist`, `/claim trust <name> [type]` or `/claim untrust <name>` |
 | Trust shortcuts | `/trust`, `/accesstrust`, `/containertrust`, `/managetrust` or `/untrust` followed by a name |
 | Change claim settings | `/claim pvp` or `/claimpvp`, `/claim restrictsubclaim` or `/restrictsubclaim` |

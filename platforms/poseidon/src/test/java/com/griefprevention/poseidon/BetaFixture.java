@@ -607,6 +607,10 @@ public final class BetaFixture extends JavaPlugin implements Listener
                         {
                             IInventory collector = ((CraftPlayer) player).getHandle().inventory;
                             int before = diamonds(collector);
+                            // Collect the observed cursor drop away from the cart. Teleporting the
+                            // collector onto its rail could push it across the claim boundary.
+                            if (args.length > 1 && !entity.teleport(new Location(world, 100.5, 100, 97.5)))
+                                throw new AssertionError("Could not isolate cursor drop");
                             player.teleport(entity.getLocation());
                             if (args.length == 1) player.sendMessage("ready=collect");
                             else getServer().getScheduler().scheduleSyncDelayedTask(this, () ->

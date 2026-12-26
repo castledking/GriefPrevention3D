@@ -3,6 +3,7 @@ package com.griefprevention.poseidon;
 import com.griefprevention.legacy.LegacyClaims;
 import com.griefprevention.legacy.LegacyCommands;
 import com.griefprevention.legacy.LegacyKit;
+import com.griefprevention.legacy.LegacyMessages;
 import com.griefprevention.messages.MessageKey;
 import net.minecraft.server.EntityPlayer;
 import net.minecraft.server.Item;
@@ -148,7 +149,6 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
             UUID id = identity.resolve(player);
             players.values().removeIf(id::equals);
             players.put(player, id);
-            inspection.remember(id, player.getName());
             claims.join(id, player.getName(),
                     () -> id.equals(actor(player)) && player.hasPermission("griefprevention.ignoreclaims"),
                     () -> id.equals(actor(player)) && player.hasPermission("griefprevention.adminclaims"));
@@ -302,21 +302,6 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
 
     static void send(Player player, String message)
     {
-        // Leave room for a carried color code. Never split a code or a UTF-16 pair.
-        for (String line : BetaSettings.color(message).split("\\r?\\n"))
-        {
-            String color = "";
-            for (int start = 0; start < line.length();)
-            {
-                int end = Math.min(start + 119 - color.length(), line.length());
-                char last = line.charAt(end - 1);
-                if (end < line.length() && (last == '§' || Character.isHighSurrogate(last))) end--;
-                String part = color + line.substring(start, end);
-                player.sendMessage(part);
-                int code = part.lastIndexOf('§');
-                if (code >= 0 && code + 1 < part.length()) color = part.substring(code, code + 2);
-                start = end;
-            }
-        }
+        LegacyMessages.sendBeta(message, player::sendMessage);
     }
 }

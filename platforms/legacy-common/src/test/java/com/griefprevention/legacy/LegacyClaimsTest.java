@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -99,10 +100,15 @@ class LegacyClaimsTest
         assertFalse(claims.canBuild(bob, "world", 0, 64, 0));
         assertFalse(command(alice, "containertrust Bob build"));
         assertFalse(command(bob, "trustlist"));
+        assertEquals("§cYou don't have Alice's permission to manage permissions here.", replies.get(replies.size() - 1));
+        replies.clear();
         assertTrue(command(alice, "claim trustlist"));
-        assertTrue(replies.stream().anyMatch(line -> line.contains("Bob") && line.contains("container")));
+        assertEquals(Arrays.asList("§bExplicit permissions here:", "§6>", "§e>", "§a>Bob ", "§9>",
+                "§6Manage §eBuild §aContainers §9Access"), replies);
+        replies.clear();
         assertTrue(command(alice, "claimslist"));
-        assertTrue(replies.stream().anyMatch(line -> line.contains("#0") && line.contains("world")));
+        assertEquals(Arrays.asList("§e100 blocks from play + 0 bonus = 100 total.", "§eClaims:",
+                "§eworld: x-2, z-2(-25 blocks)", "§e = 75 blocks left to spend"), replies);
         assertTrue(command(alice, "claim untrust Bob"));
         assertFalse(claims.canUse(bob, "world", 0, 64, 0));
         assertFalse(command(bob, "unclaim"));
@@ -110,6 +116,7 @@ class LegacyClaimsTest
         assertTrue(command(alice, "abandonclaim"));
         assertTrue(command(alice, "claim create 4"));
         assertTrue(command(bob, "CLAIM SHOW"));
+        assertEquals("§bThat block has been claimed by Alice.", replies.get(replies.size() - 1));
         assertEquals(12, markers.size());
     }
 
@@ -166,8 +173,8 @@ class LegacyClaimsTest
         open();
         replies.clear();
         assertTrue(command(bob, true, "claim list Alice"));
-        assertTrue(replies.get(0).contains("Claim #0"));
-        assertEquals("Remaining claim blocks: 15", replies.get(1));
+        assertEquals(Arrays.asList("§e21 blocks from play + 3 bonus = 24 total.", "§eClaims:",
+                "§eworld: x-1, z-1(-9 blocks)", "§e = 15 blocks left to spend"), replies);
         claims.join(UUID.randomUUID(), "Alice");
         assertFalse(command(bob, true, "scb Alice 1"));
     }
@@ -183,7 +190,7 @@ class LegacyClaimsTest
         assertFalse(command(bob, "adminclaimslist"));
         replies.clear();
         assertTrue(command(alice, true, "aclaim list"));
-        assertTrue(replies.get(1).contains("Claim #0"));
+        assertEquals(Arrays.asList("§eClaims:", "§eworld: x-3, z-3"), replies);
         assertTrue(claims.canUse(alice, "world", 0, 64, 0));
         assertFalse(claims.canBuild(bob, "world", 0, 64, 0));
         admin[0] = false;
@@ -233,7 +240,7 @@ class LegacyClaimsTest
         assertFalse(claims.canBuild(bob, "world", 0, 64, 0));
         assertTrue(claims.canUse(guest, "world", 0, 64, 0));
         assertTrue(command(alice, "claim blocks"));
-        assertEquals("Remaining claim blocks: 19", replies.get(replies.size() - 1));
+        assertEquals("§eYou may claim up to 19 more blocks.", replies.get(replies.size() - 1));
     }
 
     @Test void showMarksFourCornersAndOnlyTheirTwoAdjacentNibs()

@@ -1,5 +1,6 @@
 package com.griefprevention.legacy;
 
+import com.griefprevention.claims.ClaimBlockBalance;
 import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.claims.ClaimKitCooldown;
 import com.griefprevention.claims.ClaimOwnership;
@@ -10,6 +11,7 @@ import com.griefprevention.claims.ClaimTrustLevel;
 import com.griefprevention.claims.ClaimTrustSnapshot;
 import com.griefprevention.persistence.ClaimDocument;
 import com.griefprevention.persistence.ClaimFileStore;
+import com.griefprevention.persistence.PlayerDataDocument;
 import com.griefprevention.protection.BlockPoint;
 import com.griefprevention.protection.FluidFlowPolicy;
 
@@ -49,11 +51,13 @@ public final class LegacyClaims
     private final LegacyAccounts accounts;
     private final LegacyStaff staff = new LegacyStaff();
     private final Map<UUID, String> online = new HashMap<>();
+    // Display only. Permission grants and identity resolution must use live sessions.
+    private final Map<UUID, String> names = new HashMap<>();
     private final Properties defaults = new Properties();
     private final Properties messages = new Properties(defaults);
     private final MessageRenderer renderer;
 
-    /** Optional platform text formatting. The default renderer preserves historical protocol replies. */
+    /** The default renderer uses the shared Paper message catalogs. */
     @FunctionalInterface
     public interface MessageRenderer
     {
@@ -71,7 +75,7 @@ public final class LegacyClaims
 
     public LegacyClaims(Path folder, int minY, int maxY, MessageRenderer renderer) throws IOException
     {
-        this.renderer = renderer;
+        this.renderer = renderer == null ? LegacyMessages.load(folder) : renderer;
         require(minY <= maxY, "height");
         this.folder = folder;
         this.minY = minY;
@@ -153,6 +157,7 @@ public final class LegacyClaims
     public synchronized void join(UUID id, String name, BooleanSupplier canIgnore, BooleanSupplier canAdmin)
     {
         online.put(Objects.requireNonNull(id), Objects.requireNonNull(name));
+        names.put(id, name);
         staff.join(id, canIgnore, canAdmin);
     }
 
@@ -199,6 +204,14 @@ public final class LegacyClaims
         return ClaimOwnership.effectiveOwnerId(claim, index::get);
     }
 
+    public synchronized String ownerName(ClaimSnapshot claim)
+    {
+        UUID id = ownerOf(claim);
+        if (id == null || staffSubdivision(claim)) return message("adminowner");
+        String name = names.get(id);
+        return name != null ? name : message("unknownplayer");
+    }
+
     public synchronized boolean adminMode(UUID player)
     {
         return staff.adminMode(player);
@@ -227,7 +240,7 @@ public final class LegacyClaims
                 ClaimBounds bounds = ClaimBounds.rectangle(left, minY, front, right, maxY, back);
                 ClaimSnapshot created = new ClaimSnapshot(nextId, world, administrative ? null : id, null, bounds, false, false);
                 replace(ClaimDocument.create(created, System.currentTimeMillis()), null);
-                reply.accept(format("created", created.id().toString(), created.id(), available(id), "claim"));
+                reply.accept(format("created", "", created.id(), available(id), "claim"));
                 return created;
             }
             require(world.equals(selected.worldKey()) && selected.equals(index.get(selected.id()))
@@ -460,21 +473,24 @@ public final class LegacyClaims
 
     private String message(String key)
     {
-        return format(key, "");
+        return format(messages.getProperty(key) == null ? "usage" : key, "");
     }
 
     private String format(String key, String suffix, Object... args)
     {
-        if (messages.getProperty(key) == null && !"trustentry".equals(key)) key = "usage";
         String fallback = messages.getProperty(key, "") + suffix;
         // Keep explicit overrides from pre-localization servers intact.
-        if (renderer == null || messages.containsKey(key)) return fallback;
+        if (messages.containsKey(key))
+        {
+            if ("show".equals(key) || "trustlist".equals(key) || "trustdenied".equals(key))
+                fallback = fallback.replace("{0}", String.valueOf(args[0]));
+            return LegacyMessages.color(fallback);
+        }
         return renderer.render(key, fallback, args);
     }
 
     private Integer available(UUID id)
     {
-        if (renderer == null) return null;
         try
         {
             return accounts.remaining(id, index.snapshots());
@@ -489,11 +505,10 @@ public final class LegacyClaims
 
     private String saved(UUID id, String[] args, ClaimSnapshot current)
     {
-        if (renderer == null) return format("saved", current.id().toString());
         ClaimDocument doc = documents.get(current.id());
         String op = args[0];
         boolean budget = "delete".equals(op) || "resize".equals(op) || "extend".equals(op) || "expand".equals(op);
-        return format("saved", current.id().toString(), args, current.id(), budget ? available(id) : null,
+        return format("saved", "", args, current.id(), budget ? available(id) : null,
                 doc != null && doc.pvpEnabled(), doc != null && doc.inheritNothing(), current.subdivision());
     }
 
@@ -558,22 +573,23 @@ public final class LegacyClaims
             {
                 require(args.length == 1 || (args.length == 2 && "list".equals(op)), "usage");
                 UUID target = args.length == 2 ? UUID.fromString(resolve(args[1], false)) : id;
-                if ("adminlist".equals(op))
+                if ("blocks".equals(op))
                 {
-                    reply.accept(message("adminlist"));
-                    listClaims(null, reply);
-                    return true;
+                    int remaining = accounts.remaining(target, index.snapshots());
+                    reply.accept(format("blocks", Integer.toString(remaining), remaining, false));
                 }
-                if ("list".equals(op)) listClaims(target, reply);
-                int remaining = accounts.remaining(target, index.snapshots());
-                reply.accept(format("blocks", Integer.toString(remaining), remaining, "list".equals(op)));
+                else listClaims("adminlist".equals(op) ? null : target, reply);
                 return true;
             }
             ClaimSnapshot current = at(world, x, y, z);
             if ("show".equals(op))
             {
-                require(current != null, "none");
-                reply.accept(message("show") + current.id() + " (" + current.bounds().area() + ")");
+                if (current == null)
+                {
+                    reply.accept(message("unclaimed"));
+                    return false;
+                }
+                reply.accept(format("show", "", ownerName(current)));
                 LegacyOutline.show(current, y, show, surface);
                 return true;
             }
@@ -581,16 +597,16 @@ public final class LegacyClaims
                     || "shape".equals(op) || "subshape".equals(op))
             {
                 create(id, admin, world, x, y, z, args, op, current);
-                reply.accept(format("created", Long.toString(nextId - 1), nextId - 1, available(id), op));
+                reply.accept(format("created", "", nextId - 1, available(id), op));
                 return true;
             }
-            require(current != null, "none");
+            require(current != null, "trustlist".equals(op) ? "trustmissing" : "none");
             ClaimDocument doc = documents.get(current.id());
             if ("staffdelete".equals(op))
             {
                 require(args.length == 1, "staffhelp");
                 edit(doc, x, y, z, "delete", args);
-                reply.accept(format("deleted", current.id().toString(), current.id()));
+                reply.accept(message("deleted"));
                 return true;
             }
             if ("transfer".equals(op) || "makeadmin".equals(op) || "makebasic".equals(op))
@@ -602,12 +618,19 @@ public final class LegacyClaims
             boolean owner = owns(current, id, admin);
             if ("trustlist".equals(op))
             {
-                require(owner || allows(current, id, ClaimTrustLevel.MANAGE), "owner");
-                reply.accept(format("trustlist", current.id().toString(), current.id()));
-                doc.trust().permissionsByIdentifier().forEach((target, level) ->
-                        reply.accept(format("trustentry", level.name().toLowerCase(Locale.ROOT) + " - " + displayIdentifier(target))));
-                for (String target : doc.trust().managerIdentifiers())
-                    reply.accept(format("trustentry", "manage - " + displayIdentifier(target)));
+                String name = ownerName(current);
+                if (!owner && !allows(current, id, ClaimTrustLevel.MANAGE))
+                {
+                    reply.accept(format("trustdenied", "", name));
+                    return false;
+                }
+                ClaimSnapshot parent = current.subdivision() ? index.get(current.parentId()) : null;
+                boolean inherits = parent != null && !parent.subdivision() && !doc.inheritNothing();
+                LegacyTrustList rows = new LegacyTrustList(doc.trust(), inherits ? documents.get(parent.id()).trust() : null);
+                reply.accept(format("trustlist", "", name));
+                rows.send(this::displayIdentifier, reply);
+                reply.accept(format("trustlegend", "", rows.hasNeighbors()));
+                if (current.subdivision() && !inherits) reply.accept(format("restricted", ""));
                 return true;
             }
             if ("trust".equals(op) || "untrust".equals(op))
@@ -634,16 +657,29 @@ public final class LegacyClaims
         return false;
     }
 
-    private void listClaims(UUID owner, Consumer<String> reply)
+    private void listClaims(UUID owner, Consumer<String> reply) throws IOException
     {
+        ClaimBlockBalance balance = null;
+        if (owner != null)
+        {
+            PlayerDataDocument account = accounts.readAccount(owner);
+            balance = LegacyAccounts.balance(owner, account, index.snapshots());
+            reply.accept(format("startblocks", "", account.accruedClaimBlocks(), account.bonusClaimBlocks(),
+                    balance.totalEntitlement()));
+        }
+        boolean any = false;
         for (ClaimDocument document : documents.values())
         {
             ClaimSnapshot claim = document.snapshot();
             if (claim.subdivision() || !Objects.equals(owner, claim.ownerId())) continue;
+            if (!any) reply.accept(owner == null ? message("adminlist") : format("listheader", ""));
+            any = true;
             ClaimBounds bounds = claim.bounds();
-            reply.accept(format("listed", claim.id() + " " + claim.worldKey() + " ("
-                    + bounds.minX() + ", " + bounds.minZ() + ") " + bounds.area()));
+            String location = claim.worldKey() + ": x" + bounds.minX() + ", z" + bounds.minZ();
+            reply.accept(format("listed", location, location, owner == null ? null : bounds.area()));
         }
+        if (any && balance != null)
+            reply.accept(format("blocks", Integer.toString(balance.remaining()), balance.remaining(), true));
     }
 
     private boolean owns(ClaimSnapshot claim, UUID id, boolean admin)
@@ -769,8 +805,9 @@ public final class LegacyClaims
                 b = LegacyGeometry.extend(claim, x, z, args[1], Integer.parseInt(args[2]));
                 break;
             case "merge":
-                require(args.length == 2 && !claim.threeDimensional() && !claim.subdivision(), "merge");
-                removed = Long.parseLong(args[1]);
+                require((args.length == 2 || args.length == 3) && !claim.threeDimensional() && !claim.subdivision(), "merge");
+                removed = args.length == 2 ? Long.parseLong(args[1])
+                        : mergeTarget(claim, Integer.parseInt(args[1]), Integer.parseInt(args[2]));
                 ClaimDocument other = documents.get(removed);
                 require(other != null && other != doc && !other.snapshot().subdivision()
                         && !other.snapshot().threeDimensional() && claim.worldKey().equals(other.snapshot().worldKey())
@@ -790,6 +827,23 @@ public final class LegacyClaims
         ClaimSnapshot updated = new ClaimSnapshot(claim.id(), claim.worldKey(), claim.ownerId(), claim.parentId(),
                 b, claim.threeDimensional(), claim.subdivision());
         replace(doc.withSnapshot(updated, System.currentTimeMillis()), removed);
+    }
+
+    // Use the same lesser coordinates as /claimslist. A shaped claim may not contain its bounding corner.
+    private long mergeTarget(ClaimSnapshot source, int x, int z)
+    {
+        Long target = null;
+        for (ClaimDocument document : documents.values())
+        {
+            ClaimSnapshot other = document.snapshot();
+            if (other.subdivision() || other.threeDimensional() || source.id().equals(other.id())
+                    || !source.worldKey().equals(other.worldKey()) || !Objects.equals(source.ownerId(), other.ownerId())
+                    || other.bounds().minX() != x || other.bounds().minZ() != z) continue;
+            require(target == null, "merge");
+            target = other.id();
+        }
+        require(target != null, "merge");
+        return target;
     }
 
     private List<ClaimSnapshot> children(long parent)
@@ -847,9 +901,15 @@ public final class LegacyClaims
 
     private String displayIdentifier(String identifier)
     {
-        for (Map.Entry<UUID, String> entry : online.entrySet())
-            if (entry.getKey().toString().equals(identifier)) return entry.getValue();
-        return identifier;
+        try
+        {
+            String name = names.get(UUID.fromString(identifier));
+            return name != null ? name : message("unknownplayer") + " (" + identifier + ")";
+        }
+        catch (IllegalArgumentException notPlayer)
+        {
+            return identifier; // public and [permission.node] entries
+        }
     }
 
     private String resolve(String name, boolean revoke)

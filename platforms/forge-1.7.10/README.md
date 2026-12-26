@@ -49,7 +49,7 @@ The native mod registers the shared [legacy commands](../legacy-common/src/main/
 | Get claim tools | `/claimkit` or `/claim kit` |
 | Create or inspect | `/claim [radius]`, `/claim create [radius]`, `/claim show`, `/claim blocks`, `/claimslist`, `/claim help` |
 | Create other shapes | `/claim 3d <radius> <height>`, `/claim shape <x,z> ...`, `/claim sub <radius> [height]`, `/claim subshape <x,z> ...` |
-| Resize or merge | `/claim resize <radius> [height]`, `/claim extend <direction> <amount>`, `/extendclaim <amount>` in the direction you face, `/claim merge <id>` |
+| Resize or merge | `/claim resize <radius> [height]`, `/claim extend <direction> <amount>`, `/extendclaim <amount>` in the direction you face, `/claim merge <x> <z>` with the adjacent claim’s coordinates from `/claimslist` |
 | Grant or revoke trust | `/claim trust <name> [type]`, `/claim untrust <name>`, `/trustlist`. Shortcuts include `/trust`, `/accesstrust`, `/containertrust`, `/managetrust` and `/untrust`, each followed by the player name. |
 | Change settings | `/claim pvp` or `/claimpvp`, `/claim restrictsubclaim` or `/restrictsubclaim` |
 | Remove a claim | `/claim abandon` or `/abandonclaim` |

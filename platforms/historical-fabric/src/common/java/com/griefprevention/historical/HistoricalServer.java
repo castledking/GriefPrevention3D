@@ -1,11 +1,14 @@
 package com.griefprevention.historical;
 
+import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.legacy.LegacyClaims;
 import com.griefprevention.legacy.LegacyCommands;
 import com.griefprevention.legacy.LegacyDataFolder;
 import com.griefprevention.legacy.LegacyKit;
 import com.griefprevention.legacy.LegacyMarker;
+import com.griefprevention.legacy.LegacyMessages;
 import com.griefprevention.legacy.LegacySurface;
+import com.griefprevention.messages.MessageKey;
 import com.griefprevention.protection.BlockPoint;
 import net.minecraft.block.DispenserBlock;
 import net.minecraft.block.FireBlock;
@@ -57,9 +60,11 @@ import java.util.UUID;
 public final class HistoricalServer
 {
     private static LegacyClaims claims;
+    private static LegacyMessages messages;
     private static boolean authenticated;
     private static final Map<PlayerEntity, UUID> connected = new IdentityHashMap<>();
     private static final Map<UUID, BlockPoint> lastActive = new HashMap<>();
+    private static final Map<UUID, Long> lastDenial = new HashMap<>();
     private static final Map<UUID, Preview> previews = new HashMap<>();
     private static int ticks;
 
@@ -77,7 +82,8 @@ public final class HistoricalServer
                 DispenserBlockEntity.class, FurnaceBlockEntity.class, DoubleInventory.class, InventorySlot.class};
         authenticated = Game.authenticated(server);
         Path folder = LegacyDataFolder.resolve(Paths.get(""), Paths.get("config", "GriefPrevention3D"), authenticated);
-        claims = new LegacyClaims(folder, 0, Game.MAX_Y);
+        messages = LegacyMessages.load(folder);
+        claims = new LegacyClaims(folder, 0, Game.MAX_Y, messages);
         System.out.println("[GP3D] Historical server ready (" + (targets.length + Game.TARGETS.length) + " targets, max Y " + Game.MAX_Y + ")");
     }
 
@@ -117,6 +123,7 @@ public final class HistoricalServer
         UUID id = connected.remove(player);
         if (id == null) return;
         lastActive.remove(id);
+        lastDenial.remove(id);
         previews.remove(id);
         claims.quit(id);
     }
@@ -250,9 +257,30 @@ public final class HistoricalServer
         return claims.canFlow(world(level), x, y, z, tx, ty, tz);
     }
 
+    // Notify live players about direct actions only. Holding a button can produce several denials per tick.
+    private static void denied(PlayerEntity player, String world, int x, int y, int z, MessageKey reason)
+    {
+        UUID id = actor(player);
+        if (id == null) return;
+        long now = System.nanoTime();
+        Long last = lastDenial.get(id);
+        if (last != null && now - last < 500_000_000L) return;
+        ClaimSnapshot claim = claims.at(world, x, y, z);
+        if (claim == null) return;
+        lastDenial.put(id, now);
+        Game.message((ServerPlayerEntity) player, "§c" + messages.text(reason, claims.ownerName(claim)));
+    }
+
+    private static boolean build(PlayerEntity player, String world, int x, int y, int z)
+    {
+        if (claims.canBuild(actor(player), world, x, y, z)) return true;
+        denied(player, world, x, y, z, MessageKey.NO_BUILD_PERMISSION);
+        return false;
+    }
+
     public static boolean mayMine(PlayerEntity player, int x, int y, int z)
     {
-        if (claims.canBuild(actor(player), world(player.world), x, y, z)) return true;
+        if (build(player, world(player.world), x, y, z)) return true;
         if (player instanceof ServerPlayerEntity && player.world.isChunkLoaded(x, y, z))
             Game.update((ServerPlayerEntity) player, new BlockPoint(x, y, z), null);
         return false;
@@ -267,9 +295,8 @@ public final class HistoricalServer
     {
         if (face < 0 || face >= DX.length) return false;
         String world = world(level);
-        UUID id = actor(player);
-        return claims.canBuild(id, world, x, y, z)
-                && claims.canBuild(id, world, x + DX[face], y + DY[face], z + DZ[face]);
+        return build(player, world, x, y, z)
+                && build(player, world, x + DX[face], y + DY[face], z + DZ[face]);
     }
 
     public static boolean mayUse(PlayerEntity player, World level, ItemStack item, int x, int y, int z, int face)
@@ -283,17 +310,25 @@ public final class HistoricalServer
         // Use the weaker trust levels only when no held item can fall through to placement.
         if (!safeChest(level, x, y, z)) return false;
         if (item == null && Game.container(level, x, y, z))
-            return claims.canUse(id, world(level), x, y, z);
+        {
+            if (claims.canUse(id, world(level), x, y, z)) return true;
+            denied(player, world(level), x, y, z, MessageKey.NO_CONTAINERS_PERMISSION);
+            return false;
+        }
         if (item == null && Game.access(level, x, y, z))
-            return claims.canAccess(id, world(level), x, y, z);
+        {
+            if (claims.canAccess(id, world(level), x, y, z)) return true;
+            denied(player, world(level), x, y, z, MessageKey.NO_ACCESS_PERMISSION);
+            return false;
+        }
         if (!mayBuild(player, level, x, y, z, face)) return false;
         if (item == null) return true;
-        if (item.getItem() instanceof DoorItem) return claims.canBuild(id, world(level), x, y + 2, z);
+        if (item.getItem() instanceof DoorItem) return build(player, world(level), x, y + 2, z);
         if (item.getItem() instanceof BedItem)
         {
             int direction = floor(player.yaw * 4.0 / 360.0 + 0.5) & 3;
             int bedFace = BED_FACE[direction];
-            return claims.canBuild(id, world(level), x + DX[bedFace], y + 1, z + DZ[bedFace]);
+            return build(player, world(level), x + DX[bedFace], y + 1, z + DZ[bedFace]);
         }
         return true;
     }
@@ -324,7 +359,19 @@ public final class HistoricalServer
 
     public static boolean mayInteract(ServerPlayerEntity player, Entity target)
     {
-        return target == null || mayHit(player, target);
+        if (target == null || mayHit(player, target)) return true;
+        MessageKey reason = MessageKey.NO_DAMAGE_CLAIMED_ENTITY;
+        if (target instanceof PlayerEntity)
+        {
+            if (pvp(target))
+            {
+                target = player;
+                reason = MessageKey.CANT_FIGHT_WHILE_IMMUNE;
+            }
+            else reason = MessageKey.PLAYER_IN_PVP_SAFE_ZONE;
+        }
+        denied(player, world(target.world), floor(target.x), floor(target.y), floor(target.z), reason);
+        return false;
     }
 
     public static boolean hatch(Entity source, World level, Entity chick)

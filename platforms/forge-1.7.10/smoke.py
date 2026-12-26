@@ -3,6 +3,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import queue
+import re
 import shutil
 import socket
 import struct
@@ -25,6 +26,43 @@ REMAINING = "§eYou may claim up to "
 KIT_RECEIVED = "§aYou received your claim kit."
 CONTAINER_GRANT = "§aGranted ForgeVisitor permission to access containers and animals in this claim."
 REVOKED = "§aRevoked ForgeVisitor's access to this claim."
+NO_MANAGE = "§cYou don't have ForgeOwner's permission to manage permissions here."
+
+
+def trust_list(granted=None):
+    rows = ["§bExplicit permissions here:"]
+    for color, level in (("6", "manage"), ("e", "build"), ("a", "container"), ("9", "access")):
+        rows.append(f"§{color}>" + ("ForgeVisitor " if level == granted else ""))
+    return (*rows, "§6Manage §eBuild §aContainers §9Access")
+
+
+def claim_list(x, z, area, *, accrued=100, bonus=0):
+    total = accrued + bonus
+    return (f"§e{accrued} blocks from play + {bonus} bonus = {total} total.", "§eClaims:",
+            f"§eworld: x{x}, z{z}(-{area} blocks)", f"§e = {total - area} blocks left to spend")
+
+
+def expect_command(player, line, reply):
+    """Strings match a snippet. Tuples check every Paper row, including colors and spacing."""
+    start = len(player.chats)
+    player.chat("/" + line)
+    if isinstance(reply, str):
+        player.wait_chat(reply, since=start)
+        return
+    player.wait_chat(reply[-1], since=start)
+    actual = tuple(player.chats[start:])
+    if actual != reply:
+        raise AssertionError(f"/{line}: expected {reply!r}, got {actual!r}")
+
+
+def finish_session(player, send, wait):
+    # The disconnect drains all chat packets, including extra lines after a successful command.
+    disconnect_fml(player, send, wait)
+    for line in player.chats:
+        plain = re.sub(r"§[0-9a-fk-or]", "", line, flags=re.I)
+        if re.search(r"#\s*\d+|\b(?:claim|subclaim|subdivision|id)\s*(?:id)?\s*[:=]?\s*\d+\b"
+                     r"|^\s*\d+\s+world\b", plain, re.I):
+            raise AssertionError(f"Claim ID in {player.name}'s chat: {line!r}")
 
 
 def dependencies(root, offline=False):
@@ -76,9 +114,7 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
             raise AssertionError(f"Tab {prefix!r} returned {actual}, expected {expected}")
 
     def command(line, reply, player=owner):
-        count = len(player.chats)
-        player.chat("/" + line)
-        player.wait_chat(reply, since=count)
+        expect_command(player, line, reply)
 
     def chest(allowed, *, check_message=False):
         count = len(visitor.opened)
@@ -151,7 +187,9 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
             command("claim create 3", CREATED)
             command("claimkit", KIT_RECEIVED)
         command("claim kit", cooldown)
-        command("claim show", "§bClaim #0 (49)")
+        command("claimslist", claim_list(-3, -3, 49))
+        command("trustlist", (NO_MANAGE,), visitor)
+        command("claim show", (claim_info,))
         command("claim blocks", REMAINING)  # finish the command preview before using the stick
         owner.send(0x09, struct.pack(">h", 1))  # second hotbar slot in the default kit
         before, messages = len(owner.blocks), len(owner.chats)
@@ -161,11 +199,14 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
         outline(owner, before, rectangle(-3, 3, -3, 3))
         if restart:
             chest(True)
+            command("trustlist", trust_list("container"))
             command("untrust ForgeVisitor", REVOKED)
+            command("trustlist", trust_list())
             chest(False, check_message=True)
         else:
             chest(False, check_message=True)
             command("containertrust ForgeVisitor", CONTAINER_GRANT)
+            command("trustlist", trust_list("container"))
             chest(True)
         if any(block in (glowstone, gold) for _, block in visitor.blocks):
             raise AssertionError("FML visitor received private vanilla markers")
@@ -189,7 +230,9 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
         print("Verified kit cooldown across restart and both custom aliases", flush=True)
         probe("persisted")
         probe("reloadRails")
-        command("claim show", "§bClaim #0 (81)")
+        command("claimslist", claim_list(-4, -4, 81))
+        command("trustlist", trust_list("container"))
+        command("claim show", (claim_info,))
         messages = len(owner.chats)
         owner.click(0, 3, 1, 280)
         owner.wait_chat(claim_info, since=messages)
@@ -202,7 +245,8 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
         shift(window, 28, 5, "revoked")
         chest(False, check_message=True)
         command("abandonclaim", ABANDONED)
-        command("claim show", "§cThere's no claim here.")
+        command("claim show", ("§bNo one has claimed this block.",))
+        command("trustlist", ("§cStand inside the claim you're curious about.",), visitor)
         probe("released")
         window = open_double()
         shift(window, 28, 5, "wilderness")
@@ -214,7 +258,7 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
                 position(40)  # Flat terrain outside the saved machine fixtures.
             command("claim " + args, CREATED)
             before = len(visitor.blocks)
-            visitor.chat("/claim show")
+            command("claim show", (claim_info,), visitor)
             if kind == "3d":
                 # Upper and lower loops plus the four corners between them.
                 expected = {(x, y, z): glowstone for x in range(-2, 3) for y in range(4, 7) for z in range(-2, 3)
@@ -243,12 +287,13 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
     probe("kit")
     command("claim help", "§e/claim create [radius]")
     command("claim create 3", CREATED)
-    command("claimslist", "(-3, -3) 49")
+    command("claimslist", claim_list(-3, -3, 49))
+    command("trustlist", (NO_MANAGE,), visitor)
     # Protocol 5 look packet. Yaw -90 faces east, so only the positive X edge moves.
     owner.send(0x05, struct.pack(">ff?", -90.0, 0.0, True))
     command("extendclaim 1", "§aClaim resized.")
     before = len(owner.blocks)
-    command("claim show", "§bClaim #0 (56)")
+    command("claim show", (claim_info,))
     outline(owner, before, rectangle(-3, 4, -3, 3))
     command("claim resize 4", "§aClaim resized.")
     print("Verified obsolete command rejection and east-facing extension", flush=True)
@@ -264,7 +309,7 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
     original[4, 3, -4] = b"\x09\x00"
 
     before = len(owner.blocks)
-    command("claim show", "§bClaim #0 (81)")
+    command("claim show", (claim_info,))
     outline(owner, before, expected)
     probe("outline")
     # A second preview should restore the previous blocks before replacing them.
@@ -320,16 +365,18 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
     probe("rails")
     wait("GP3D moving hopper rail pickups passed")
     command("accesstrust ForgeVisitor", "§aGranted ForgeVisitor permission to use buttons and levers in this claim.")
+    command("trustlist", trust_list("access"))
     chest(False)
     command("claim untrust ForgeVisitor", REVOKED)
     command("trust ForgeVisitor", "§aGranted ForgeVisitor permission to build in this claim.")
+    command("trustlist", trust_list("build"))
     probe("ignition trusted")
     chest(True)
     command("untrust ForgeVisitor", REVOKED)
     chest(False)
     command("containertrust ForgeVisitor", CONTAINER_GRANT)
     probe("ignition container")
-    command("trustlist", "§acontainer - ForgeVisitor")
+    command("trustlist", trust_list("container"))
     chest(True)
     print("Verified access, build and container trust shortcuts against the chest", flush=True)
 
@@ -348,16 +395,14 @@ def staff_checks(clients, port, send, wait, restart):
         player.wait(lambda: player.loc is not spawn and player.loc[0] == 64.5, "staff test area")
 
     def reconnect(player):
-        disconnect_fml(player, send, wait)
+        finish_session(player, send, wait)
         clients.remove(player)
         return connect(player.name)
 
     def command(player, line, reply):
         # A burst of staff commands can trigger the 1.7.10 spam kick as soon as we de-op.
         time.sleep(.3)
-        messages = len(player.chats)
-        player.chat("/" + line)
-        player.wait_chat(reply, since=messages)
+        expect_command(player, line, reply)
 
     def probe(phase):
         send("gp3dprobe staff " + phase)
@@ -370,11 +415,12 @@ def staff_checks(clients, port, send, wait, restart):
 
     member = connect("ForgeMember")
     if restart:
-        command(member, "claimslist", "(28, 28) 81")
+        command(member, "claimslist", claim_list(28, 28, 81, accrued=130, bonus=7))
         command(member, "claim blocks", REMAINING + "56 more blocks.")
         send("tp ForgeMember 32 4 32")
         member.wait(lambda: member.loc[0] == 32.5, "transferred claim")
         command(member, "abandonclaim", ABANDONED)
+        command(member, "claimslist", ("§e130 blocks from play + 7 bonus = 137 total.",))
         command(member, "claim blocks", REMAINING + "137 more blocks.")
         print("Verified transferred claim ownership, staff balance and full refund after restart", flush=True)
         return
@@ -402,7 +448,7 @@ def staff_checks(clients, port, send, wait, restart):
         messages = len(member.chats)
         command(staff, label + " ForgeMember", "§aGave a claim kit to ForgeMember.")
         member.wait_chat(KIT_RECEIVED, since=messages)
-    command(staff, "claimslist ForgeMember", "(61, 61) 49")
+    command(staff, "claimslist ForgeMember", claim_list(61, 61, 49))
     command(staff, "adjustbonusclaimblocks ForgeMember 9", "§aAdjusted ForgeMember's bonus claim blocks by 9. New total bonus blocks: 9.")
     command(staff, "aclaim blocks bonus ForgeMember -2", "§aAdjusted ForgeMember's bonus claim blocks by -2. New total bonus blocks: 7.")
     command(staff, "setaccruedclaimblocks ForgeMember 130", "§aUpdated accrued claim blocks.")
@@ -447,8 +493,8 @@ def staff_checks(clients, port, send, wait, restart):
     command(staff, "deleteclaim", "§aClaim deleted.")
     command(member, "claim blocks", REMAINING + "137 more blocks.")
     command(staff, "aclaim create 2", CREATED)
-    command(staff, "adminclaimslist", "(62, 62) 25")
-    command(staff, "aclaim adminlist", "(62, 62) 25")
+    for label in ("adminclaimslist", "aclaim adminlist"):
+        command(staff, label, ("§eClaims:", "§eworld: x62, z62"))
     command(staff, "aclaim delete", "§aClaim deleted.")
     print("Verified staff permissions, de-op with stale inventory, re-op, reconnect and respawn", flush=True)
     queued_updates(staff, member, command, send, wait)
@@ -472,7 +518,7 @@ def queued_updates(staff, member, command, send, wait):
             send("deop ForgeStaff")
             wait("De-opped ForgeStaff")
             command(staff, "claim resize 3", NO_PERMISSION)
-            command(member, "claimslist", "(28, 28) 81")
+            command(member, "claimslist", claim_list(28, 28, 81, accrued=130, bonus=7))
             command(member, "claim blocks", REMAINING + "56 more blocks.")
         send("gp3dprobe pending " + queue)
         wait("GP3D probe passed pending")
@@ -643,7 +689,7 @@ def run(root, java, port, restart, login_compat=None, *, vanilla=False, extra_mo
             exercise(*clients, send, wait, restart)
             staff_checks(clients, port, send, wait, restart)
         while clients:
-            disconnect_fml(clients[-1], send, wait)
+            finish_session(clients[-1], send, wait)
             clients.pop()
         if vanilla:
             send("list")
@@ -741,7 +787,8 @@ def main():
         run(root, java, port, True, args.login_compat, vanilla=args.vanilla_login)
         if (check_data(root) / "messages.yml").read_text(encoding="utf-8") != overrides:
             raise AssertionError("Restart overwrote custom messages")
-        print("Verified Paper chat colors, custom messages and shared data location across restart", flush=True)
+        print("Verified Paper chat colors, claim and trust lists, owner names and no internal claim IDs "
+              "across restart with custom messages and shared data", flush=True)
         if args.vanilla_login:
             shutil.copy(fixture, root / "mods")
             run(root, java, port, True, args.login_compat, vanilla=True, extra_mod=True)

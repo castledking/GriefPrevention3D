@@ -45,7 +45,7 @@ commands:
     permission: griefprevention.managetrust
     aliases: [mt]
   trustlist:
-    description: List direct trust in this claim
+    description: Show direct and inherited trust in this claim
     usage: /trustlist
     permission: griefprevention.trustlist
   claimslist:
@@ -74,7 +74,7 @@ commands:
     aliases: [expandclaim, resizeclaim]
   mergeclaims:
     description: Merge an adjacent compatible claim
-    usage: /mergeclaims <id>
+    usage: /mergeclaims <x> <z>
     permission: griefprevention.mergeclaims
     aliases: [mergeclaim]
   ignoreclaims:
