@@ -31,27 +31,39 @@ SERVER_ERRORS = (
 )
 
 
-def concurrent_logins(wire, port, total, pairs, console, wait_for):
+def concurrent_logins(wire, port, total, pairs, console, wait_for, *, gameplay=None):
     """Overlap the configuration-to-play transitions of several local clients."""
     names = [f"LegacyQA{i:02}" for i in range(2 * pairs)]
+    residents = 2 if gameplay else 0
     with ThreadPoolExecutor(max_workers=len(names)) as pool:
         for start in range(0, total, pairs):
             with ExitStack() as sessions:
                 # Each worker owns a separate stack. Wait for all workers before
                 # cleanup, even if one login failed while others were connecting.
-                ready = threading.Barrier(len(names))
+                ready = threading.Barrier(len(names) + (1 if gameplay else 0))
 
                 def join(name, stack):
                     ready.wait(timeout=15)
                     stack.enter_context(connect(wire, port, name))
 
                 futures = [pool.submit(join, name, sessions.enter_context(ExitStack())) for name in names]
-                wait(futures)
+                try:
+                    if gameplay:
+                        # The controller alone reads console replies. Start its trust
+                        # changes at the same barrier as the new connections.
+                        ready.wait(timeout=15)
+                        gameplay()
+                finally:
+                    wait(futures)
                 for job in futures:
                     job.result()
-                console("list", f"There are {len(names)} of a max of")
+                console("list", f"There are {len(names) + residents} of a max of")
             wait_for("disconnect", *(name + " left the game" for name in names))
-            console("list", "There are 0 of a max of")
+            console("list", f"There are {residents} of a max of")
+            if gameplay:
+                # Two non-op trust commands per burst otherwise trigger the
+                # vanilla spam limit. Advance game time between bursts only.
+                console("tick sprint 50", "Sprint completed")
             print(f"Verified concurrent clients {len(names)}, pairs {start + pairs}/{total}", flush=True)
 
 
@@ -218,7 +230,17 @@ def run(args, directory, port, phase, launch):
                     console("list", "There are 0 of a max of")
                     print(f"Verified paired login {attempt}", flush=True)
         elif args.protection:
-            protection(VERSIONS[args.minecraft], port, phase, console, not args.allow_cross_claim_hoppers)
+            wire = VERSIONS[args.minecraft]
+
+            def churn(gameplay):
+                concurrent_logins(wire, port, args.churn_pairs, args.concurrent_pairs, console, wait_for,
+                                  gameplay=gameplay)
+
+            protection(wire, port, phase, console, not args.allow_cross_claim_hoppers,
+                       churn=churn if args.churn_pairs else None)
+            if args.churn_pairs:
+                wait_for("resident disconnect", "LegacyQA left the game", "LegacyGuest left the game")
+                console("list", "There are 0 of a max of")
         elif args.glow:
             glow(VERSIONS[args.minecraft], port, phase, console)
         elif args.claim_kit and args.minecraft in VERSIONS:
@@ -262,6 +284,8 @@ def run(args, directory, port, phase, launch):
             raise RuntimeError(f"Unexpected filter decision on {loader}: {decisions}, {observed_filters}")
     if active and not args.boot_only:
         minimum = 2 * args.login_pairs if args.login_pairs else 1
+        if args.churn_pairs:
+            minimum = 2 + 2 * args.churn_pairs
         if min(observed_filters["event loop"], observed_filters["server thread"]) < minimum:
             raise RuntimeError(f"Missing NeoForge filter registration evidence: {observed_filters}")
 
@@ -292,6 +316,8 @@ def main():
     parser.add_argument("--no-compression", action="store_true", help="Disable the server's default packet compression")
     parser.add_argument("--concurrent-pairs", type=int, choices=range(1, 6),
                         help="Start this many pairs simultaneously in each repeated-login round")
+    parser.add_argument("--churn-pairs", type=int,
+                        help="Connect this many extra pairs per boot during NeoForge protection checks")
     parser.add_argument("--allow-cross-claim-hoppers", action="store_true",
                         help="Run the protection suite with HoppersRequireBuildTrust explicitly disabled")
     compat = parser.add_mutually_exclusive_group()
@@ -314,9 +340,12 @@ def main():
     mode.add_argument("--protection", action="store_true",
                       help="Check players, blocks, chests, pistons, water, TNT and (on 26.4+) entities")
     args = parser.parse_args()
-    if args.concurrent_pairs and (not (args.login_control or args.login_pairs)
-                                  or (args.login_pairs or 10) % args.concurrent_pairs):
-        parser.error("--concurrent-pairs must divide the login pair count (10 for --login-control)")
+    if args.churn_pairs is not None and (args.platform != "neoforge" or not args.protection
+                                         or not args.concurrent_pairs or args.churn_pairs < 1):
+        parser.error("--churn-pairs requires a positive count, NeoForge, --protection and --concurrent-pairs")
+    total_pairs = 10 if args.login_control else args.login_pairs or args.churn_pairs
+    if args.concurrent_pairs and (not total_pairs or total_pairs % args.concurrent_pairs):
+        parser.error("--concurrent-pairs must divide the login or churn pair count (10 for --login-control)")
     if args.allow_cross_claim_hoppers and not args.protection:
         parser.error("--allow-cross-claim-hoppers requires --protection")
     if args.menu and (args.platform == "neoforge" or args.minecraft not in ("1.14", "1.14.4", "1.15.2", "1.16.5")):
@@ -413,6 +442,9 @@ def main():
         (server / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nlevel-type=flat\nview-distance=3\n"
             "generate-structures=false\nspawn-protection=0\nonline-mode=false\nallow-flight=true\n"
+            # The extended flat-world run otherwise lets slimes kill the
+            # stationary residents. Keep survival mode and the fixture entities.
+            + ("difficulty=peaceful\n" if args.churn_pairs else "")
             + ("use-native-transport=false\n" if args.nio else "")
             + ("network-compression-threshold=-1\n" if args.no_compression else "")
             + ('white-list=false\n'

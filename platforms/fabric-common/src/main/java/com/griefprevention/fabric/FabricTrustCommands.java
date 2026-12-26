@@ -250,17 +250,13 @@ final class FabricTrustCommands
                 return true;
             }
 
-            ClaimTrustSnapshot trust = this.claims.trustFor(claim);
-            boolean targetIsManager = trust != null
-                    && trust.managerIdentifiers().contains(ClaimTrustSnapshot.normalizeIdentifier(target.identifier));
-            if (targetIsManager && !this.claims.allows(claim, player, ClaimTrustLevel.EDIT))
+            boolean mayDemoteManagers = this.claims.allows(claim, player, ClaimTrustLevel.EDIT);
+            if (!this.claims.revokeTrust(here, target.identifier, mayDemoteManagers))
             {
-                // Only the owner may demote a manager.
                 sender.sendError(MessageKey.MANAGERS_DONT_UNTRUST_MANAGERS, this.feedback.ownerName(player, claim));
                 return true;
             }
 
-            this.claims.revokeTrust(here, target.identifier);
             sender.send(TextMode.SUCCESS, MessageKey.UNTRUST_INDIVIDUAL_SINGLE_CLAIM, target.displayName);
         }
         catch (IOException exception)

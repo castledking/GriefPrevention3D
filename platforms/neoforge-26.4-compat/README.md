@@ -48,19 +48,37 @@ All failing controls logged duplicate `neoforge:vanilla_filter` handlers. The ra
 
 The same JAR passed claim creation and restart on the [20 earlier NeoForge versions](../legacy-tests/modern/results.csv) from 1.20.2 through 26.3, including Java 17 on 1.20.2 and the two-player protection suite on 26.2 and 26.3. None logged a filter registration. The tested JAR was 2,542,749 bytes with SHA-256 `b3c2d32baba2ca28df419247b55f07bcc2fc44acb8aece2b64213a9442e01b57`. These local runs do not establish compatibility with other networking mods, authenticated sessions or public-server load.
 
+## Logins during protected gameplay
+
+On 2026-12-26 the 20.0.0 test kept a non-operator owner and guest connected throughout the [protection suite](../legacy-tests/modern/README.md#two-player-protection). On each boot, six batches of ten vanilla protocol clients connect. A barrier starts each batch and a trust change together. The owner grants container trust, the guest opens a chest and tries to break a torch, then the owner revokes trust. The test checks that the torch survived and a second chest click receives an acknowledgement without opening a screen.
+
+Each batch must reach twelve players. The harness waits for all ten visitors to leave and verifies that only the two residents remain before reusing names. Between batches the server advances 50 ticks to drain the vanilla command spam counter. An earlier unpaced test kicked the owner for spamming. Both residents must disconnect and the player count must reach zero before each shutdown. The companion must log at least 62 completed registrations on each of the two paths per boot.
+
+The staged NeoForge 20.0.0 JAR had SHA-256 `f487ebc75b96dcaf7705877caed15ae99f64a0a1bbbffcb027fb320ca5a5b376`. The experimental 20.0.0 companion had SHA-256 `28f67bb81cbf9a52d21e03b11a44334c35c51bca366ec22672f970e0aab190fa`. Tests used Java 25.0.5.1 on two logical CPUs with default transport and compression in a loopback-only network namespace. The empty control runs two batches without residents or gameplay. The two GP3D columns use the same mixed workload with no login retries.
+
+The extended fixture uses Peaceful difficulty in survival mode. In an earlier 26.4.0.34-beta run both stationary players were killed by slimes after the final batch, so the post-abandonment chest check timed out. The 26.4.1 runs and the 26.4.0.34-beta GP3D-only run predate that fixture adjustment. The summoned cow and armor stand remain in the test.
+
+| NeoForge | Empty control | GP3D alone | GP3D and companion |
+| --- | --- | --- | --- |
+| 26.4.0.4-beta | 20 logins | Missing filter on initial guest login | Passed 124 logins and restart |
+| 26.4.0.34-beta | 20 logins | Duplicate filter on initial guest login | Passed 124 logins and restart |
+| 26.4.1.5-beta | 20 logins | Duplicate filter during batch 3 on first boot | Passed 124 logins and restart |
+
+All three companion runs completed the full suite, including the post-abandonment checks. Across six boots the logs show 372 joins, 372 departures, 372 server-thread registrations and 744 event-loop registrations. The short empty controls passed this time. Earlier empty controls reproduced the same `neoforge:vanilla_filter` errors. The ordinary JAR still fails on all three builds, so both Minecraft versions remain on hold.
+
 ## Reproduce
 
-From the repository root, use a matching installed server with an existing accepted EULA. The runner copies the server libraries into a temporary directory. The first two calls to `run_login_test` run the unsuccessful controls. Run the remaining commands independently.
+From the repository root, use a matching installed server with an existing accepted EULA. The runner copies the server libraries into a temporary directory. Run each command independently because a control can fail intermittently.
 
 ```sh
 ./gradlew -PlegacyPlatforms=true :neoforge-26.4-compat:check :checkSplitJars
 test=platforms/legacy-tests/modern/smoke.py
 server=/path/to/26.4.1-26.4.1.5-beta
 java=/path/to/jdk25/bin/java
-compat=platforms/neoforge-26.4-compat/build/experimental/GriefPrevention3D-NeoForge-LoginCompat-26.4-19.3.9.jar
-single=platforms/neoforge-26.4-compat/build/standalone/GriefPrevention3D-NeoForge-26.4-LoginCompat-19.3.9.jar
-ranged=platforms/neoforge-26.4-compat/build/ranged/GriefPrevention3D-NeoForge-LoginCompat-19.3.9.jar
-gp=build/experimental/split/GriefPrevention3D-NeoForge-19.3.9.jar
+compat=platforms/neoforge-26.4-compat/build/experimental/GriefPrevention3D-NeoForge-LoginCompat-26.4-20.0.0.jar
+single=platforms/neoforge-26.4-compat/build/standalone/GriefPrevention3D-NeoForge-26.4-LoginCompat-20.0.0.jar
+ranged=platforms/neoforge-26.4-compat/build/ranged/GriefPrevention3D-NeoForge-LoginCompat-20.0.0.jar
+gp=build/experimental/split/GriefPrevention3D-NeoForge-20.0.0.jar
 
 run_login_test() {
     python3 -B "$test" 26.4.1 --platform neoforge --server-dir "$server" --java "$java" "$@"
@@ -77,6 +95,8 @@ run_login_test "$single" --neo-standalone --login-pairs 30 --nio
 run_login_test "$single" --neo-standalone --login-pairs 30 --no-compression
 run_login_test "$single" --neo-standalone --protection
 run_login_test --login-control --concurrent-pairs 5
+run_login_test "$gp" --protection --churn-pairs 30 --concurrent-pairs 5
+run_login_test "$gp" --neo-compat "$compat" --protection --churn-pairs 30 --concurrent-pairs 5
 run_login_test "$gp" --login-pairs 30 --concurrent-pairs 5
 run_login_test "$ranged" --neo-ranged --login-pairs 30 --concurrent-pairs 5
 run_login_test "$ranged" --neo-ranged --login-pairs 30 --concurrent-pairs 5 --nio

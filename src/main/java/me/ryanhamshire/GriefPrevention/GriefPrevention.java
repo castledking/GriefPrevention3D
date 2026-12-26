@@ -5064,7 +5064,7 @@ public class GriefPrevention extends JavaPlugin {
         }
         boolean targetIsManager;
         synchronized (this.dataStore) {
-            targetIsManager = claim.isManager(idToDrop);
+            targetIsManager = !clearPermissions && wouldRevokeManager(claim, idToDrop);
         }
         if (!clearPermissions && targetIsManager) {
             mayEdit = checkTrustAuthority(player, claim, ClaimPermission.Edit);
@@ -5084,7 +5084,7 @@ public class GriefPrevention extends JavaPlugin {
                 denied = Messages.NoManageTrust;
             } else if (mayEdit != null && !mayEdit.getAsBoolean()) {
                 denied = clearPermissions ? Messages.UntrustAllOwnerOnly : Messages.ManagersDontUntrustManagers;
-            } else if (mayEdit == null && claim.isManager(idToDrop) && !claim.hasDefaultPermission(player, ClaimPermission.Edit)) {
+            } else if (mayEdit == null && wouldRevokeManager(claim, idToDrop) && !claim.hasDefaultPermission(player, ClaimPermission.Edit)) {
                 // A second region promoted the recipient while the event was running.
                 denied = Messages.ManagersDontUntrustManagers;
             } else {
@@ -5106,19 +5106,33 @@ public class GriefPrevention extends JavaPlugin {
         return true;
     }
 
+    // Called under the data store lock, both before the event and when committing the change.
+    // dropPermission walks even restricted children. Only the selected subdivision can also
+    // lose a grant inherited from outside the affected subtree.
+    private static boolean wouldRevokeManager(Claim claim, String id) {
+        return (claim.parent != null && claim.parent.parent == null && !claim.getSubclaimRestrictions()
+                && claim.parent.isManager(id) && !claim.isPermissionDenied(id, ClaimPermission.Manage))
+                || hasManagerInTree(claim, id);
+    }
+
+    private static boolean hasManagerInTree(Claim claim, String id) {
+        if (claim.isManager(id)) return true;
+        for (Claim child : claim.children) {
+            if (hasManagerInTree(child, id)) return true;
+        }
+        return false;
+    }
+
     private static void revokeSingleTrust(Claim claim, String identifier) {
         String id = Claim.normalizeIdentifier(identifier);
-        if (claim.parent != null && !claim.getSubclaimRestrictions()) {
-            ArrayList<String> builders = new ArrayList<>();
-            ArrayList<String> containers = new ArrayList<>();
-            ArrayList<String> accessors = new ArrayList<>();
-            ArrayList<String> managers = new ArrayList<>();
-            claim.parent.getPermissions(builders, containers, accessors, managers);
-            // Removing an explicit entry alone would leave inherited access intact.
-            if (managers.contains(id)) claim.denyPermission(id + "#manage");
-            if (builders.contains(id)) claim.denyPermission(id + "#build");
-            if (containers.contains(id)) claim.denyPermission(id + "#inventory");
-            if (accessors.contains(id)) claim.denyPermission(id + "#access");
+        if (claim.parent != null && claim.parent.parent == null && !claim.getSubclaimRestrictions()) {
+            // A manager can also hold a separate, lower interaction grant. Deny every level
+            // the parent would still grant when the local entries are removed.
+            ClaimPermission grant = claim.parent.isManager(id) ? ClaimPermission.Manage : claim.parent.getPermission(id);
+            if (grant == ClaimPermission.Manage) claim.denyPermission(id + "#manage");
+            if (ClaimPermission.Build.isGrantedBy(grant)) claim.denyPermission(id + "#build");
+            if (ClaimPermission.Container.isGrantedBy(grant)) claim.denyPermission(id + "#inventory");
+            if (ClaimPermission.Access.isGrantedBy(grant)) claim.denyPermission(id + "#access");
         }
         claim.dropPermission(id);
     }

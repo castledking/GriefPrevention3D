@@ -524,9 +524,18 @@ def hopper_effects(console, guarded):
     print("Verified hopper and cart pickups and block transfers, guarded=" + str(guarded), flush=True)
 
 
-def protection(wire, port, phase, console, guard_hoppers=True):
+def protection(wire, port, phase, console, guard_hoppers=True, *, churn=None):
     def place_torch():
         console("setblock 102 -60 102 minecraft:torch", "Changed the block at 102, -60, 102")
+
+    def rotate_access():
+        # Each batch starts and ends with an untrusted guest. A successful open
+        # proves the client can reach the chest before we check the denial.
+        owner.command("containertrust LegacyGuest", b"permission to access containers")
+        guest.chest(True)
+        guest.break_torch(console, False)
+        owner.command("untrust LegacyGuest", b"revoked legacyguest")
+        guest.chest(False, rate_limited=True)
 
     def change_access(command, reply):
         pos = "102 -60 100"
@@ -570,6 +579,8 @@ def protection(wire, port, phase, console, guard_hoppers=True):
                 console("item replace entity @e[type=armor_stand,limit=1] armor.feet with minecraft:iron_boots")
                 guest.hit_cow(console, False)
                 storage_cart(console, guest, False)
+            if churn:
+                churn(rotate_access)
             owner.command("containertrust LegacyGuest", b"permission to access containers")
             guest.chest(True)
             guest.break_torch(console, False)
@@ -595,6 +606,8 @@ def protection(wire, port, phase, console, guard_hoppers=True):
             guest.chest(False, rate_limited=True)  # the earlier block denial suppresses repeated chat
             guest.break_torch(console, False)
             owner.chest(True)
+            if churn:
+                churn(rotate_access)
             boundary_effects(console, True)
             hopper_effects(console, guard_hoppers)
             owner.command("abandonclaim", b"1000 available claim blocks")

@@ -214,6 +214,71 @@ class TrustCommandPermissionTest
     }
 
     @Test
+    void managerCannotDenyAnInheritedManagerInASubdivision()
+    {
+        configureManagerClaimAndRecipient();
+        this.claim.addManager(RECIPIENT.toString());
+        Claim child = subdivision();
+        assertFalse(child.isManager(RECIPIENT.toString()), "the public direct-list API stays local");
+        when(this.dataStore.getClaimAt(any(Location.class), anyBoolean(), any())).thenReturn(child);
+        untrustRecipient();
+        assertFalse(child.isPermissionDenied(RECIPIENT.toString(), ClaimPermission.Manage));
+        verify(pluginManager, never()).callEvent(any(TrustChangedEvent.class));
+        verify(this.dataStore, never()).saveClaim(child);
+    }
+
+    @Test
+    void managerCannotRecursivelyStripAChildManagerPromotedDuringEvent()
+    {
+        configureManagerClaimAndRecipient();
+        this.claim.setPermission(RECIPIENT.toString(), ClaimPermission.Build);
+        Claim child = subdivision();
+        child.setSubclaimRestrictions(true);
+        doAnswer(call -> {
+            child.addManager(RECIPIENT.toString());
+            return null;
+        }).when(pluginManager).callEvent(any(TrustChangedEvent.class));
+        untrustRecipient();
+        assertTrue(child.isManager(RECIPIENT.toString()));
+        assertEquals(ClaimPermission.Build, this.claim.getPermission(RECIPIENT.toString()));
+        verify(this.dataStore, never()).saveClaim(this.claim);
+    }
+
+    @Test
+    void ownerCanRevokeAManagerInOnlyTheSelectedChild()
+    {
+        configureRecipient();
+        this.claim.addManager(RECIPIENT.toString());
+        Claim child = subdivision();
+        when(this.dataStore.getClaimAt(any(Location.class), anyBoolean(), any())).thenReturn(child);
+        untrustRecipient();
+        assertTrue(child.isPermissionDenied(RECIPIENT.toString(), ClaimPermission.Manage));
+        assertTrue(child.isPermissionDenied(RECIPIENT.toString(), ClaimPermission.Build));
+        assertTrue(child.isPermissionDenied(RECIPIENT.toString(), ClaimPermission.Container));
+        assertTrue(child.isPermissionDenied(RECIPIENT.toString(), ClaimPermission.Access));
+        assertTrue(this.claim.isManager(RECIPIENT.toString()));
+        verify(this.dataStore).saveClaim(child);
+    }
+
+    private Claim subdivision()
+    {
+        World world = this.player.getLocation().getWorld();
+        Claim child = new Claim(new Location(world, 2, 60, 2), new Location(world, 8, 80, 8),
+                null, new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), 3L);
+        child.inDataStore = true;
+        child.parent = this.claim;
+        this.claim.children.add(child);
+        return child;
+    }
+
+    private void untrustRecipient()
+    {
+        String[] args = { "Linkondorf" };
+        doCallRealMethod().when(this.plugin).handleUntrustCommand(this.player, args);
+        this.plugin.handleUntrustCommand(this.player, args);
+    }
+
+    @Test
     void globalGrantSkipsClaimTransferredDuringEvent()
     {
         PlayerData data = mock(PlayerData.class);

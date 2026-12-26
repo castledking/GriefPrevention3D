@@ -524,7 +524,7 @@ public final class FabricClaimRepository implements ClaimRepository
             throw new IllegalArgumentException("Edit trust is owner-only.");
         }
         String normalized = requireIdentifier(identifier);
-        updateTrust(inheritingClaimIds(targets), trust -> trust.grant(normalized, level));
+        updateTrust(inheritingClaimIds(targets), document -> document.trust().grant(normalized, level));
     }
 
     /**
@@ -537,19 +537,82 @@ public final class FabricClaimRepository implements ClaimRepository
             @NotNull String identifier)
             throws IOException
     {
+        revokeTrust(targets, identifier, true);
+    }
+
+    /** Returns false if a manager would demote a peer anywhere in the affected claims. */
+    synchronized boolean revokeTrust(
+            @NotNull Collection<ClaimSnapshot> targets,
+            @NotNull String identifier,
+            boolean mayDemoteManagers)
+            throws IOException
+    {
         String normalized = requireIdentifier(identifier);
-        updateTrust(descendantIds(targets), trust -> trust.revoke(normalized));
+        Set<Long> affected = descendantIds(targets);
+        Set<Long> deny = new LinkedHashSet<>();
+        for (Long id : affected)
+        {
+            ClaimDocument document = this.documentsByClaimId.get(id);
+            if (document == null) continue;
+            ClaimSnapshot parent = trustParent(document.snapshot());
+            // A parent being revoked in the same operation cannot restore its old grant.
+            ClaimTrustSnapshot inherited = parent == null || affected.contains(parent.id()) ? null : trustFor(parent);
+            if (!mayDemoteManagers && (grants(document.trust(), normalized, ClaimTrustLevel.MANAGE)
+                    || inherited != null && grants(inherited, normalized, ClaimTrustLevel.MANAGE)))
+            {
+                return false;
+            }
+            // A remaining public grant or a parent's grant would immediately restore access.
+            // NEIGHBOR is the lowest level and includes standalone neighbor grants.
+            if ((!ClaimTrustSnapshot.PUBLIC_IDENTIFIER.equals(normalized)
+                    && document.trust().hasPublicPermission(ClaimTrustLevel.NEIGHBOR))
+                    || inherited != null && grants(inherited, normalized, ClaimTrustLevel.NEIGHBOR))
+            {
+                deny.add(id);
+            }
+        }
+        updateTrust(affected, document -> {
+            ClaimTrustSnapshot revoked = document.trust().revoke(normalized);
+            if (!deny.contains(document.snapshot().id())) return revoked;
+            Set<String> denied = new LinkedHashSet<>(revoked.deniedIdentifiers());
+            denied.add(normalized);
+            return new ClaimTrustSnapshot(revoked.ownerId(), revoked.permissionsByIdentifier(),
+                    revoked.managerIdentifiers(), revoked.neighborIdentifiers(), denied,
+                    revoked.pvpTrustedIdentifiers(), revoked.pveTrustedIdentifiers());
+        });
+        return true;
+    }
+
+    private boolean grants(
+            @NotNull ClaimTrustSnapshot trust,
+            @NotNull String identifier,
+            @NotNull ClaimTrustLevel level)
+    {
+        // A stored manager must be protected even if currently denied. A player
+        // can also hold a grant through an active provider-backed permission.
+        if (trust.hasExplicitIdentifierPermission(identifier, level) || trust.hasPublicPermission(level)) return true;
+        if (identifier.startsWith("[") || ClaimTrustSnapshot.PUBLIC_IDENTIFIER.equals(identifier)) return false;
+        UUID playerId;
+        try
+        {
+            playerId = UUID.fromString(identifier);
+        }
+        catch (IllegalArgumentException notAPlayer)
+        {
+            return false;
+        }
+        return !trust.isOwner(playerId) && FabricClaimTrustEvaluator.allows(playerId, trust, level, this.permissions);
     }
 
     /** Clears all trust, including deny entries, in each claim and all its subdivisions. */
     synchronized void clearTrust(@NotNull Collection<ClaimSnapshot> targets) throws IOException
     {
-        updateTrust(descendantIds(targets), trust -> ClaimTrustSnapshot.empty(trust.ownerId()));
+        updateTrust(descendantIds(targets), document -> ClaimTrustSnapshot.empty(document.trust().ownerId()));
     }
 
     private void updateTrust(
             @NotNull Set<Long> claimIds,
-            @NotNull java.util.function.UnaryOperator<ClaimTrustSnapshot> change)
+            @NotNull java.util.function.Function<ClaimDocument, ClaimTrustSnapshot> change)
             throws IOException
     {
         List<ClaimDocument> documents = mutableDocuments();
@@ -561,7 +624,7 @@ public final class FabricClaimRepository implements ClaimRepository
             {
                 continue;
             }
-            ClaimTrustSnapshot updated = change.apply(document.trust());
+            ClaimTrustSnapshot updated = change.apply(document);
             if (!updated.equals(document.trust()))
             {
                 replaceDocument(documents, document.withTrust(updated));
@@ -959,15 +1022,29 @@ public final class FabricClaimRepository implements ClaimRepository
             return true;
         }
 
-        Long parentId = claim.parentId();
-        ClaimSnapshot parent = parentId == null ? null : this.claimIndex.get(parentId);
-        // First-level subdivisions inherit from their parent; nested and restricted ones do not.
-        if (parent == null || parent.parentId() != null || isRestrictedSubdivision(claim))
+        ClaimSnapshot parent = trustParent(claim);
+        if (parent == null)
         {
             return false;
         }
         ClaimAccessSubject subject = FabricClaimTrustEvaluator.subject(playerId, trust, this.permissions);
-        return !trust.isPermissionDenied(subject, required) && allows(parent, playerId, required);
+        if (trust.isPermissionDenied(subject, required)) return false;
+        if (trust.isPermissionDenied(ClaimTrustSnapshot.PUBLIC_IDENTIFIER, required))
+        {
+            // /untrust public suppresses only the parent's public fallback.
+            ClaimTrustSnapshot inherited = trustForOrEmpty(parent);
+            return inherited.hasExplicitPermission(
+                    FabricClaimTrustEvaluator.subject(playerId, inherited, this.permissions), required);
+        }
+        return allows(parent, playerId, required);
+    }
+
+    /** Only first-level, unrestricted subdivisions consult a parent for missing trust. */
+    private @Nullable ClaimSnapshot trustParent(@NotNull ClaimSnapshot claim)
+    {
+        Long parentId = claim.parentId();
+        ClaimSnapshot parent = parentId == null ? null : this.claimIndex.get(parentId);
+        return parent == null || parent.parentId() != null || isRestrictedSubdivision(claim) ? null : parent;
     }
 
     /**
