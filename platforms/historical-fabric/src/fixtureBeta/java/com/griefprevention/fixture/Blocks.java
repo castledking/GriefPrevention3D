@@ -2,6 +2,8 @@ package com.griefprevention.fixture;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
+import net.minecraft.entity.global.LightningBoltEntity;
+import net.minecraft.entity.mob.animal.PigEntity;
 import net.minecraft.entity.projectile.ArrowEntity;
 import net.minecraft.entity.vehicle.BoatEntity;
 import net.minecraft.entity.vehicle.MinecartEntity;
@@ -62,6 +64,22 @@ final class Blocks
     static void checkFire(BoatEntity boat, boolean expected)
     {
         /* Beta arrows cannot ignite entities. */
+    }
+
+    static PigEntity pig(World world) { return new PigEntity(world); }
+
+    static LightningBoltEntity bolt(World world, int x)
+    {
+        int saved = world.difficulty;
+        try
+        {
+            world.difficulty = 2;
+            return TestWorld.seededBolt(world, x);
+        }
+        finally
+        {
+            world.difficulty = saved;
+        }
     }
 
     static void faceWest(World world, int x, int y, int z)

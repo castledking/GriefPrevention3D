@@ -7,6 +7,8 @@ import net.minecraft.block.entity.ChestBlockEntity;
 import net.minecraft.block.entity.DropperBlockEntity;
 import net.minecraft.block.entity.HopperBlockEntity;
 import net.minecraft.entity.ItemEntity;
+import net.minecraft.entity.global.LightningBoltEntity;
+import net.minecraft.entity.living.mob.passive.animal.PigEntity;
 import net.minecraft.entity.projectile.ArrowEntity;
 import net.minecraft.entity.vehicle.BoatEntity;
 import net.minecraft.entity.vehicle.ChestMinecartEntity;
@@ -21,6 +23,7 @@ import net.minecraft.server.ServerPlayerInteractionManager;
 import net.minecraft.server.entity.living.player.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.LiteralText;
+import net.minecraft.world.Difficulty;
 import net.minecraft.world.World;
 
 import java.util.Random;
@@ -206,6 +209,22 @@ final class Blocks
     static void checkFire(BoatEntity boat, boolean expected)
     {
         if (boat.isOnFire() != expected) throw new AssertionError("Arrow ignition");
+    }
+
+    static PigEntity pig(World world) { return new PigEntity(world); }
+
+    static LightningBoltEntity bolt(World world, int x)
+    {
+        Difficulty saved = world.difficulty;
+        try
+        {
+            world.difficulty = Difficulty.NORMAL;
+            return TestWorld.seededBolt(world, x);
+        }
+        finally
+        {
+            world.difficulty = saved;
+        }
     }
 
     static void faceWest(World world, int x, int y, int z)

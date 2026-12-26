@@ -13,6 +13,7 @@ import net.minecraft.block.entity.ChestBlockEntity;
 import net.minecraft.block.entity.DispenserBlockEntity;
 import net.minecraft.block.entity.FurnaceBlockEntity;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.global.LightningBoltEntity;
 import net.minecraft.entity.living.player.PlayerEntity;
 import net.minecraft.entity.projectile.ArrowEntity;
 import net.minecraft.inventory.DoubleInventory;
@@ -62,7 +63,7 @@ public final class HistoricalServer
         Class<?>[] targets = {PlayerManager.class, ServerPlayerInteractionManager.class,
                 ServerPlayerEntity.class, ServerPlayNetworkHandler.class, PistonBaseBlock.class,
                 FireBlock.class, FlowingLiquidBlock.class, Explosion.class, BucketItem.class, DispenserBlock.class,
-                ArrowEntity.class, World.class, WorldChunk.class, ChestBlockEntity.class,
+                ArrowEntity.class, LightningBoltEntity.class, World.class, WorldChunk.class, ChestBlockEntity.class,
                 DispenserBlockEntity.class, FurnaceBlockEntity.class, DoubleInventory.class, InventorySlot.class};
         Path folder = Paths.get("config", "GriefPrevention3D");
         authenticated = Game.authenticated(server);

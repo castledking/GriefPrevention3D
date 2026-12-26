@@ -3,6 +3,7 @@ package com.griefprevention.fixture;
 import com.griefprevention.fixture.mixin.PlayerAccess;
 import net.minecraft.block.entity.DispenserBlockEntity;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.global.LightningBoltEntity;
 import net.minecraft.entity.projectile.ArrowEntity;
 import net.minecraft.entity.vehicle.BoatEntity;
 import net.minecraft.inventory.Inventory;
@@ -69,6 +70,8 @@ public final class TestWorld
                 check(world.isAir(10, 104, 108), "synthetic owner placement");
                 shootBoat(world, null, 11, false);
                 shootBoat(world, null, 23, true);
+                lightning(world, 11, true);
+                lightning(world, 23, false);
                 environment(world, 12, true);
                 environment(world, 24, false);
                 TestMachine.install(player);
@@ -205,6 +208,53 @@ public final class TestWorld
         check(Blocks.damaged(boat) == allowed, "arrow at " + x + " expected damage " + allowed);
         Blocks.checkFire(boat, allowed);
         boat.remove();
+    }
+
+    static LightningBoltEntity seededBolt(World world, int x)
+    {
+        return new LightningBoltEntity(world, x + 0.5, 121, 108.5) {
+            @Override protected void registerSyncedData()
+            {
+                super.registerSyncedData();
+                // Include both horizontal neighbors in the constructor's four random sparks.
+                random.setSeed(197L);
+            }
+        };
+    }
+
+    private static void lightning(World world, int x, boolean protectedTarget)
+    {
+        // The first bolt is just east of the target, outside the claim.
+        Entity pig = Blocks.pig(world);
+        pig.setPosition(x + 0.5, 121, 108.5);
+        check(world.addEntity(pig), "lightning target");
+        for (int i = x; i <= x + 1; i++)
+        {
+            put(world, i, 120, 108, 87, 0);
+            put(world, i, 121, 108, 0, 0);
+        }
+        Blocks.bolt(world, x + 1).tick();
+        int west = get(world, x, 121, 108);
+        boolean converted = pig.removed;
+        pig.remove();
+
+        for (int i = x; i <= x + 1; i++) put(world, i, 121, 108, 0, 0);
+        LightningBoltEntity bolt = Blocks.bolt(world, x);
+        int initial = get(world, x, 121, 108);
+        int east = get(world, x + 1, 121, 108);
+        put(world, x, 121, 108, 0, 0);
+        for (int i = 0; i < 64 && !bolt.removed; i++) bolt.tick();
+        int later = get(world, x, 121, 108);
+        int expected = protectedTarget ? 0 : 51;
+        check(bolt.removed && converted != protectedTarget && initial == expected && later == expected
+                        && west == expected && east == 51,
+                "lightning at " + x + " converted=" + converted + " fire=" + initial + "," + later
+                        + " sparks=" + west + "," + east);
+        for (int i = x; i <= x + 1; i++)
+        {
+            put(world, i, 121, 108, 0, 0);
+            put(world, i, 120, 108, 0, 0);
+        }
     }
 
     private static void retract(World world, int x, int z, boolean sticky, boolean blocked)
