@@ -19,7 +19,28 @@ Experimental dedicated-server adapters. Pick exactly one JAR matching both the M
 
 **The stock Gen2 Beta profiles still fail before mod loading.** Empty servers using [Quilt 0.30.2](https://meta.ornithemc.net/v3/versions/gen2/quilt-loader/b1.7.3/0.30.2/server/json) and [Quilt 0.31.0-beta.9](https://meta.ornithemc.net/v3/versions/gen2/quilt-loader/b1.7.3/0.31.0-beta.9/server/json) both exited with code 1. Quilt requests `official`, while [Gen2 Calamus](https://maven.ornithemc.net/releases/net/ornithemc/calamus-intermediary-gen2/b1.7.3/) supplies `clientOfficial` and `serverOfficial`. For an unmodified server profile, choose Gen1 and its matching Gen1 JAR.
 
-For a dedicated Gen2 server, [server_libraries.py](server_libraries.py) reads the pinned Tiny v1 mappings and exposes the server column as `official`. It preserves intermediary names and descriptors, drops client-only entries, and checks the 444 server classes against the archived server. The generated JAR in `build/quilt-beta/` contains just a manifest and mappings (444 classes, 1,751 fields and 1,352 methods). It replaces the original Calamus resource **on this server's classpath only**. Keep it out of `mods/` and avoid putting both resources on the same classpath. Fabric keeps the original cache. All tested Quilt profiles use the Fabric mod metadata directly.
+For a dedicated Gen2 server, [server_libraries.py](server_libraries.py) reads the pinned Tiny v1 mappings and exposes the server column as `official`. It preserves intermediary names and descriptors, drops client-only entries, and checks the 444 server classes against the archived server. The generated JAR in `build/quilt-beta/` contains just a manifest and mappings (444 classes, 1,751 fields and 1,352 methods). Keep it out of `mods/`. Fabric keeps the original cache. All tested Quilt profiles use the Fabric mod metadata directly.
+
+### Existing Gen2 Quilt installation on Java 8
+
+You can keep the installed server, loader and Calamus JARs unchanged if you can set a JVM option. Copy [server_libraries.py](server_libraries.py) and [server-libraries.lock](server-libraries.lock) together into a writable folder. The helper works offline without Gradle and checks the hashes of your vanilla Beta server and the original Gen2 Tiny v1 mappings. Use the generated option on every boot. Keep `GriefPrevention3D-Ornithe-b1.7.3.jar` in `mods/`.
+
+For example, from the server directory, adjust the three input paths and launcher name for your installation.
+
+```sh
+mapping=$(python3 -B ./server_libraries.py --quilt-beta-overlay ./server.jar \
+    ./libraries/net/ornithemc/calamus-intermediary-gen2/b1.7.3/calamus-intermediary-gen2-b1.7.3.jar) || exit 1
+/path/to/jdk8/bin/java "$mapping" -Dloader.fixPackageAccess=true -Dloader.gameVersion=b1.7.3 \
+    -jar quilt-server-launch.jar nogui
+```
+
+The printed `-Xbootclasspath/a:…` argument points to the locally generated resource. Use only that class-free JAR for this option. Keep the argument together if its path contains spaces and put it before `-jar` or `-cp`. Quilt selects the first compatible mapping resource. Confirm `Loaded mapping namespaces: [intermediary, official]` in the log. Adding the generated JAR after Calamus on the regular classpath failed on both loaders.
+
+Both pinned versions passed gameplay and restart on Linux with Java 8, using the original profile libraries and the extra option. Tests covered direct KnotServer launches and local manifest wrappers calling QuiltServerLauncher. Both wrappers also recovered after a failed first boot with the incomplete cache still present. Other launchers and managed hosts remain unverified. For OSL 0.18.0, also apply [the networking option](#beta-quilt-and-osl-networking).
+
+### Dedicated classpath from the project
+
+This alternative replaces Calamus on the dedicated server classpath only. It needs no extra mapping option.
 
 To boot the mod alone in a fresh loopback directory, run from the repository root with JDK 21 for Gradle. Use a JDK 8 executable for the server.
 
@@ -41,6 +62,8 @@ Both loader versions booted and shut down cleanly with GP3D alone. In the separa
 python3 -B matrix.py /path/to/jdk8/bin/java --target quilt-Ornithe-b1.7.3
 python3 -B matrix.py /path/to/jdk8/bin/java --target quilt-Ornithe-b1.7.3 --quilt-beta-loader 0.30.2
 ```
+
+Append `--quilt-beta-overlay` to either matrix command to exercise the installed-library path. The runner keeps the original Calamus JAR on the classpath and checks the mapping namespaces on both boots. Once those inputs are cached, run `python3 -B test_server_libraries.py` for the offline installation and input validation checks.
 
 ### Beta Quilt and OSL networking
 

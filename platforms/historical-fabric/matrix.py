@@ -17,7 +17,7 @@ import time
 import uuid
 from zipfile import ZipFile
 
-from server_libraries import BUILD, ROOT, QUILT_LOADERS, libraries, pinned
+from server_libraries import BUILD, ROOT, QUILT_LOADERS, libraries, pinned, quilt_beta_overlay
 
 sys.path.insert(0, str(ROOT.parent / "legacy-tests"))
 from protocol5 import Client, check_status
@@ -341,10 +341,14 @@ def check(args, loader, platform, game):
         paths.extend(map(str, pinned({"fabric-logging"}, args.offline)))
     quilt_beta = quilt and beta and platform == "Ornithe"
     quilt_version = args.quilt_beta_loader or QUILT_LOADERS[0]
-    paths.extend(map(str, libraries(loader, target, args.offline, quilt_version)))
+    paths.extend(map(str, libraries(loader, target, args.offline, quilt_version,
+                                    keep_calamus=args.quilt_beta_overlay)))
     paths.append(str(server))
     main = ("org.quiltmc" if quilt else "net.fabricmc") + ".loader.impl.launch.knot.KnotServer"
     flags = ["-Dgp3d.integrationTest=true"]
+    if args.quilt_beta_overlay:
+        calamus, = pinned({target}, offline=True)
+        flags.append(quilt_beta_overlay(server, calamus))
     if args.delay_release_activation:
         flags.append("-Dgp3d.delayReleaseActivation=true")
     if args.quilt_copy_networking:
@@ -406,6 +410,8 @@ def check(args, loader, platform, game):
                 raise AssertionError(f"GP3D did not initialize, see {log}")
             if quilt_beta:
                 check_mod_list(contents, {"quilt_loader": quilt_version}, log)
+                if args.quilt_beta_overlay and "Loaded mapping namespaces: [intermediary, official]" not in contents:
+                    raise AssertionError(f"Quilt did not select the Gen2 server mappings, see {log}")
                 # Quilt must produce the same 444 server class names as the independent
                 # Tiny Remapper build with the original Gen2 serverOfficial namespace.
                 remapped, = folder.glob(".cache/quilt_loader/remappedJars/*/server-intermediary.jar")
@@ -478,6 +484,8 @@ if __name__ == "__main__":
     parser.add_argument("--target", help="Only run platforms whose name or Minecraft version contains this string")
     parser.add_argument("--quilt-beta-loader", choices=QUILT_LOADERS,
                         help="Quilt loader for the dedicated Ornithe Gen2 Beta profile only")
+    parser.add_argument("--quilt-beta-overlay", action="store_true",
+                        help="Retain Gen2 Beta Calamus on the classpath and supply server mappings via a JVM option")
     parser.add_argument("--delay-beta-handshake", action="store_true",
                         help="Wait 100 ms after connecting before the first packet on Ornithe Gen2 Beta")
     parser.add_argument("--delay-release-activation", action="store_true",
@@ -495,6 +503,8 @@ if __name__ == "__main__":
         parser.error("No matching server")
     if options.quilt_beta_loader and selected != [("quilt", "Ornithe", "b1.7.3")]:
         parser.error("Select --target quilt-Ornithe-b1.7.3 for --quilt-beta-loader")
+    if options.quilt_beta_overlay and selected != [("quilt", "Ornithe", "b1.7.3")]:
+        parser.error("Select --target quilt-Ornithe-b1.7.3 for --quilt-beta-overlay")
     if options.delay_beta_handshake and (len(selected) != 1 or selected[0][1:] != ("Ornithe", "b1.7.3")):
         parser.error("Select one Ornithe Gen2 Beta target for --delay-beta-handshake")
     if options.delay_release_activation and any(game != "1.7.10" for _, _, game in selected):
