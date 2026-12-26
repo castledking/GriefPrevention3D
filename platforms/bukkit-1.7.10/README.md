@@ -120,7 +120,18 @@ checkers may log failed outbound lookups. Never install the probe on a live serv
   strike converts both pigs. The probe checks the event, pig survival and
   live replacements after 40 ticks. All six outcomes passed on CraftBukkit,
   Spigot, PaperSpigot, Crucible and both Thermos builds. The probe disables
-  fire ticks for these strikes, so lightning ignition still needs separate coverage.
+  fire ticks for these strikes to isolate conversion.
+* The separate [ignition probe](probe/LegacyIgnitionProbe.java) enables fire
+  ticks and uses normal difficulty on elevated netherrack platforms. A real
+  bolt inside the claim leaves air and a wilderness bolt lights fire. Clearing
+  the wilderness fire lets the probe check both outcomes again on later flashes.
+  CraftBukkit and Crucible control runs passed both center checks but a random
+  offset from a wilderness bolt ignited the neighboring claim. The 1.7.10
+  listener now checks the destination alongside the usual strike location
+  check. The probe requires an actual ignition attempt across the boundary,
+  with up to 64 strikes to sample those offsets. It checks cancellation and
+  the resulting block, then restores the fire rule and difficulty. All six
+  hosts passed both center checks and blocked the neighboring ignition.
 * The probe dispatches Bukkit events through the server plugin manager for placement,
   breaking, cow damage, player combat, explosions, fire, fluids, sticky piston movement,
   double chests and hoppers. These checks verify listener decisions. A complete in-world

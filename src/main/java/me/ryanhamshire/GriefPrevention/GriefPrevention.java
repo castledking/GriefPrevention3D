@@ -624,7 +624,7 @@ public class GriefPrevention extends JavaPlugin {
         pluginManager.registerEvents(entityEventHandler, this);
         if (Bukkit.getBukkitVersion().startsWith("1.7.10-")) {
             registerIfClassPresent(pluginManager, "org.bukkit.event.entity.PigZapEvent", () ->
-                new LegacyPigZapHandler(this));
+                new LegacyLightningHandler(this));
         }
 
         // combat/damage-specific entity events

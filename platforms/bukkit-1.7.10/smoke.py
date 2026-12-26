@@ -168,6 +168,7 @@ def exercise(owner, guest, console, restart, machine):
         raise AssertionError("Untrusted player opened a container")
     probe("untrusted")
     probe("lightning")
+    probe("ignition")
     if isinstance(guest, FmlClient):
         probe("hybrid")
         if machine:
