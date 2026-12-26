@@ -19,11 +19,17 @@ import org.objectweb.asm.tree.VarInsnNode;
 public final class ProtectionTransformer implements IClassTransformer, Opcodes
 {
     private static final String HOOKS = "com/griefprevention/forge/runtime/WorldHooks";
+    private static final String HOPPERS = "com/griefprevention/forge/runtime/HopperHooks";
     private static final String MACHINE = "com/griefprevention/forge/runtime/MachineHooks";
     // Crucible supplies the Bukkit mechanics. The companion contains only the tile guards.
     private final boolean machinesOnly = getClass().getResource("/gp3d-crucible.marker") != null;
     private static final String WORLD = "Lnet/minecraft/world/World;";
     private static final String CHUNK = "Lnet/minecraft/world/chunk/Chunk;";
+    private static final String INVENTORY = "Lnet/minecraft/inventory/IInventory;";
+    private static final String HOPPER = "Lnet/minecraft/tileentity/IHopper;";
+    private static final String HOPPER_CLASS = "net/minecraft/tileentity/TileEntityHopper";
+    private static final String LIST = "Ljava/util/List;";
+    private static final String ITEM = "Lnet/minecraft/entity/item/EntityItem;";
     private static final String STACK = "Lnet/minecraft/item/ItemStack;";
     private static final String TILE = "Lnet/minecraft/tileentity/TileEntity;";
     private static final String TICK = "(" + WORLD + "IIILjava/util/Random;)V";
@@ -33,6 +39,7 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
         if (bytes == null || type == null) return bytes;
         final boolean world = type.equals("net.minecraft.world.World");
         final boolean chunk = type.equals("net.minecraft.world.chunk.Chunk");
+        final boolean hopper = !machinesOnly && type.equals("net.minecraft.tileentity.TileEntityHopper");
         final boolean inventory = type.equals("net.minecraft.tileentity.TileEntityChest")
                 || type.equals("net.minecraft.tileentity.TileEntityHopper")
                 || type.equals("net.minecraft.tileentity.TileEntityDispenser")
@@ -41,12 +48,13 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                 || type.equals("net.minecraft.tileentity.TileEntityBeacon");
         final boolean machine = world || chunk || inventory;
         if (machinesOnly && !machine) return bytes;
+        final boolean cart = type.equals("net.minecraft.entity.item.EntityMinecartHopper");
         final boolean piston = type.equals("net.minecraft.block.BlockPistonBase");
         final boolean fluid = type.equals("net.minecraft.block.BlockDynamicLiquid");
         final boolean dispenser = type.equals("net.minecraft.block.BlockDispenser");
         final boolean fire = type.equals("net.minecraft.block.BlockFire");
         final boolean lava = type.equals("net.minecraft.block.BlockStaticLiquid");
-        if (!machine && !piston && !fluid && !fire && !lava && !dispenser) return bytes;
+        if (!machine && !cart && !piston && !fluid && !fire && !lava && !dispenser) return bytes;
 
         ClassNode node = new ClassNode();
         new ClassReader(bytes).accept(node, 0);
@@ -71,6 +79,7 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                 guard(method, "burn", 1, 3, key.endsWith("V") ? RETURN : IRETURN);
                 changes++;
             }
+            if ((hopper || cart) && hookHopper(method, key, cart)) changes++;
             if (inventory)
             {
                 switch (key)
@@ -132,11 +141,81 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                     break;
             }
         }
-        if (changes != (world ? 6 : chunk ? 5 : inventory ? 4 : fire ? 2 : 1))
+        int expected = world ? 6 : chunk ? 5 : inventory ? 4 : fire ? 2 : 1;
+        if (hopper) expected += 5; // two inventory lookups, one drop scan, insertion and pickup
+        if (changes != expected)
             throw new IllegalStateException("GP3D did not find all required protection hooks in " + type + " (" + changes + ")");
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         node.accept(writer);
         return writer.toByteArray();
+    }
+
+    private static boolean hookHopper(MethodNode method, String key, boolean cart)
+    {
+        if (cart ? key.equals("func_96112_aD()Z") : key.equals("func_145897_a(" + WORLD + "DDD)" + ITEM))
+        {
+            // Both vanilla scans only inspect the first result. Filter before selection
+            // so an inaccessible drop cannot prevent a permitted drop from being collected.
+            MethodInsnNode query = requireCall(method, "net/minecraft/world/World", "func_82733_a",
+                    "(Ljava/lang/Class;Lnet/minecraft/util/AxisAlignedBB;Lnet/minecraft/command/IEntitySelector;)" + LIST);
+            InsnList filter = new InsnList();
+            filter.add(new VarInsnNode(ALOAD, 0));
+            if (!cart)
+            {
+                filter.add(new VarInsnNode(DLOAD, 1));
+                filter.add(new VarInsnNode(DLOAD, 3));
+                filter.add(new VarInsnNode(DLOAD, 5));
+            }
+            filter.add(new MethodInsnNode(INVOKESTATIC, HOPPERS, "eligible",
+                    "(" + LIST + (cart ? HOPPER : WORLD + "DDD") + ")" + LIST, false));
+            method.instructions.insert(query, filter);
+            return true;
+        }
+        if (cart) return false;
+        if (key.equals("func_145895_l()" + INVENTORY) || key.equals("func_145884_b(" + HOPPER + ")" + INVENTORY))
+        {
+            // Both push (this) and pull (IHopper, including minecarts) keep the source in local 0.
+            MethodInsnNode lookup = requireCall(method, HOPPER_CLASS, "func_145893_b", "(" + WORLD + "DDD)" + INVENTORY);
+            method.instructions.insertBefore(lookup, new VarInsnNode(ALOAD, 0));
+            method.instructions.set(lookup, new MethodInsnNode(INVOKESTATIC, HOPPERS, "lookup",
+                    "(" + WORLD + "DDD" + HOPPER + ")" + INVENTORY, false));
+            return true;
+        }
+        if (key.equals("func_145889_a(" + INVENTORY + STACK + "I)" + STACK))
+        {
+            // Reject before vanilla consumes an incoming stack, returning it unchanged.
+            InsnList prefix = new InsnList();
+            prefix.add(new VarInsnNode(ALOAD, 0));
+            prefix.add(new MethodInsnNode(INVOKESTATIC, HOPPERS, "accessible", "(" + INVENTORY + ")Z", false));
+            insertGuard(method, prefix, ARETURN, new VarInsnNode(ALOAD, 1));
+            return true;
+        }
+        if (key.equals("func_145898_a(" + INVENTORY + ITEM + ")Z"))
+        {
+            // Also used by the minecart's second, wider pickup scan.
+            InsnList prefix = new InsnList();
+            prefix.add(new VarInsnNode(ALOAD, 0));
+            prefix.add(new VarInsnNode(ALOAD, 1));
+            prefix.add(new MethodInsnNode(INVOKESTATIC, HOPPERS, "pickup", "(" + INVENTORY + ITEM + ")Z", false));
+            insertGuard(method, prefix, IRETURN);
+            return true;
+        }
+        return false;
+    }
+
+    private static MethodInsnNode requireCall(MethodNode method, String owner, String name, String desc)
+    {
+        MethodInsnNode found = null;
+        for (AbstractInsnNode instruction : method.instructions.toArray())
+        {
+            if (!(instruction instanceof MethodInsnNode)) continue;
+            MethodInsnNode call = (MethodInsnNode) instruction;
+            if (!call.owner.equals(owner) || !call.name.equals(name) || !call.desc.equals(desc)) continue;
+            if (found != null) throw new IllegalStateException("GP3D found multiple " + name + " calls in " + method.name);
+            found = call;
+        }
+        if (found == null) throw new IllegalStateException("GP3D missing " + name + " in " + method.name);
+        return found;
     }
 
     private static void guard(MethodNode method, String hook, int slot, int integers, int result)
@@ -152,9 +231,19 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
         for (int i = 1; i <= integers; i++) prefix.add(new VarInsnNode(ILOAD, slot + i));
         String descriptor = "(" + receiver + "IIIII".substring(0, integers) + ")Z";
         prefix.add(new MethodInsnNode(INVOKESTATIC, owner, hook, descriptor, false));
+        insertGuard(method, prefix, result);
+    }
+
+    private static void insertGuard(MethodNode method, InsnList prefix, int result)
+    {
+        insertGuard(method, prefix, result, result == RETURN ? null : new InsnNode(result == ARETURN ? ACONST_NULL : ICONST_0));
+    }
+
+    private static void insertGuard(MethodNode method, InsnList prefix, int result, AbstractInsnNode fallback)
+    {
         LabelNode proceed = new LabelNode();
         prefix.add(new JumpInsnNode(IFNE, proceed));
-        if (result != RETURN) prefix.add(new InsnNode(result == ARETURN ? ACONST_NULL : ICONST_0));
+        if (fallback != null) prefix.add(fallback);
         prefix.add(new InsnNode(result));
         prefix.add(proceed);
         prefix.add(new FrameNode(F_SAME, 0, null, 0, null));

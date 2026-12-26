@@ -80,9 +80,13 @@ def exercise(owner, visitor, send, wait, restart):
         chest(False)
         command("delete", "Updated")
         command("show", "No claim")
+        send("gp3dprobe released")
+        wait("GP3D probe passed released")
         for kind, args in (("3d", "3d 2 3"), ("shape", "shape 0,0 6,0 6,2 2,2 2,6 0,6")):
             command(args, "Created claim")
             send("gp3dprobe " + kind)
+            if kind == "3d":
+                wait("GP3D hopper and minecart pulls passed")
             wait("GP3D probe passed " + kind)
             command("delete", "Updated")
         return
@@ -97,6 +101,7 @@ def exercise(owner, visitor, send, wait, restart):
     wait("GP3D probe passed pvp")
     command("pvp", "Updated")
     send("gp3dprobe")
+    wait("GP3D hopper pushes and mixed pickups passed")
     wait("GP3D event and world probes passed")
     wait("GP3D chunk and cached inventory passed, tile tick: false true false true")
     send("gp3dprobe persisted")

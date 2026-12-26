@@ -52,11 +52,15 @@ public final class ForgeFixture
     public static final class Machine extends TileEntity
     {
         private MachineProbe foreign, localProbe;
+        private IInventory foreignChest, localChest;
+
         @Override public void func_145845_h()
         {
             if (foreign == null) return;
             foreign.tick(false);
             localProbe.tick(true);
+            HopperProbe.insert(localChest, true);
+            HopperProbe.insert(foreignChest, false);
             foreign = null;
             World w = func_145831_w();
             boolean across = w.func_147449_b(4, 4, 2, Blocks.field_150340_R);
@@ -79,7 +83,7 @@ public final class ForgeFixture
         });
     }
 
-    private static void check(boolean result, String action)
+    static void check(boolean result, String action)
     {
         if (!result) throw new AssertionError("GP3D failed " + action);
     }
@@ -101,6 +105,7 @@ public final class ForgeFixture
                 case "persisted":
                     // Read back independently, outside the actor scope, on both sides of restart.
                     check(w.func_147438_o(2, 4, 0) instanceof IInventory && w.func_147437_c(2, 5, 0), "chest unobstructed");
+                    HopperProbe.persisted(w);
                     for (int x : new int[]{-4, -6})
                     {
                         IInventory inventory = (IInventory) w.func_147438_o(x, 6, -3);
@@ -110,12 +115,16 @@ public final class ForgeFixture
                                 "chunk write " + x);
                     }
                     break;
+                case "released":
+                    HopperProbe.released(w);
+                    break;
                 case "pvp":
                     check(!MinecraftForge.EVENT_BUS.post(new AttackEntityEvent(guest, owner)), "enabled PvP");
                     break;
                 case "3d":
                     check(blocked(w, guest, 2, 4, 2) && blocked(w, guest, 2, 6, 2)
                             && !blocked(w, guest, 2, 3, 2) && !blocked(w, guest, 2, 7, 2), "3D limits");
+                    HopperProbe.floor(w);
                     break;
                 case "shape":
                     check(blocked(w, guest, 1, 4, 5) && blocked(w, guest, 5, 4, 1)
@@ -178,6 +187,7 @@ public final class ForgeFixture
             });
             check((w.func_147439_a(x - 1, 22, 0) == Blocks.field_150344_f) == (x == 5), "burn " + x);
         }
+        HopperProbe.boundary(w);
         // Negative world coordinates ensure both local chunk offsets are converted correctly.
         for (int x : new int[]{-4, -6})
         {
@@ -185,6 +195,8 @@ public final class ForgeFixture
             ((IInventory) w.func_147438_o(x, 6, -3)).func_70299_a(0, new ItemStack(Blocks.field_150348_b));
         }
         Machine source = (Machine) w.func_147438_o(6, 4, 2);
+        source.foreignChest = (IInventory) w.func_147438_o(2, 4, 0);
+        source.localChest = (IInventory) w.func_147438_o(7, 4, 0);
         source.foreign = new MachineProbe(w, -4, 6, -3);
         source.localProbe = new MachineProbe(w, -6, 6, -3);
         System.out.println("GP3D event and world probes passed");
