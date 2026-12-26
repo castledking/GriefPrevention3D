@@ -160,7 +160,7 @@ public class Claim
      //note subdivisions themselves never have children
      public ArrayList<Claim> children = new ArrayList<>();
 
-     // optional orthogonal X/Z boundary for 2D shaped claims and 2D shaped subdivisions
+     // Optional X/Z footprint for 2D claims and either kind of subdivision.
      private @Nullable List<OrthogonalPoint2i> shapedCorners = null;
 
      // subdivisions flagged as staff-administered: the parent claim's owner can neither reshape
@@ -332,12 +332,12 @@ public class Claim
 
      public boolean isShaped()
      {
-         return !this.is3D && this.shapedCorners != null && !this.shapedCorners.isEmpty();
+         // Legacy 3D roots can carry stale, previously ignored shape fields.
+         return (!this.is3D || this.parent != null) && this.shapedCorners != null && !this.shapedCorners.isEmpty();
      }
 
      /**
-      * Whether this claim is a shaped subdivision, i.e. a non-rectangular 2D subclaim created with
-      * {@code /shapedsubdivideclaims}.
+      * Whether this subdivision has an orthogonal footprint, with or without a height limit.
       *
       * @return true if this is a subdivision with a shaped boundary
       */
@@ -1557,11 +1557,11 @@ public class Claim
 
      public UUID getOwnerID()
      {
-         if (this.parent != null)
-         {
-             return this.parent.ownerID;
-         }
-         return this.ownerID;
+         // Subdivision records normally have no owner of their own. Walk through those
+         // records instead of mistaking a nested player claim for an administrative root.
+         Claim owner = this.parent == null ? this : this.parent;
+         while (owner.ownerID == null && owner.parent != null) owner = owner.parent;
+         return owner.ownerID;
      }
 
      /**
@@ -1613,7 +1613,10 @@ public class Claim
          }
 
          int x = location.getBlockX();
-         int y = location.getY() % 1 == 0 ? location.getBlockY() : location.getBlockY() + 1;
+         // The complete block at both faces belongs to a shaped volume, including fractional
+         // entity coordinates. Retain the existing height convention for older claim types.
+         int y = (this.is3D && this.isShaped()) || location.getY() % 1 == 0
+                 ? location.getBlockY() : location.getBlockY() + 1;
          int z = location.getBlockZ();
 
          boolean ignoreY = ignoreHeight || (!this.is3D && this.parent != null);

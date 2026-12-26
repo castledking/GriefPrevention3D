@@ -243,7 +243,7 @@ public class GriefPrevention extends JavaPlugin {
     public boolean config_claims_allowShapedClaims; // whether shaped claim creation and editing tools are enabled
     public boolean config_claims_allowPvPTrust; // whether /pvptrust and PvP combat trust in claims are enabled
     public boolean config_claims_allowPvETrust; // whether /pvetrust and PvE (creature) combat trust in claims are enabled
-    public boolean config_claims_allowShapedSubClaims; // whether shaped 2D subdivisions may be created inside claims
+    public boolean config_claims_allowShapedSubClaims; // whether shaped subdivisions may be created inside claims
     public boolean config_claims_allow3DSubdivisions; // whether 3D height-limited subdivisions are enabled
     public boolean config_claims_allow3DAdminClaims; // whether 3D height-limited admin claims are enabled
     public boolean config_claims_useClaimSelectSessions; // whether selected resize corners become command targets
@@ -2120,6 +2120,8 @@ public class GriefPrevention extends JavaPlugin {
                 "shapedsubdivideclaims",
                 this.config_claims_allowShapedSubClaims
             );
+            syncOptionalCommand(commandMap, knownCommands, prefix, "3dshapedsubdivideclaims",
+                    this.config_claims_allowShapedSubClaims && this.config_claims_allow3DSubdivisions);
         } catch (Exception e) {
             this.getLogger().warning("Failed to sync shaped claim commands: " + e.getMessage());
         }
@@ -2749,6 +2751,9 @@ public class GriefPrevention extends JavaPlugin {
             );
 
             return true;
+        }
+        else if (cmd.getName().equalsIgnoreCase("3dshapedsubdivideclaims") && player != null) {
+            return handleModeCommand(player, new String[]{"3dshaped"});
         }
         // shapedsubdivideclaims
         else if (
@@ -5462,6 +5467,10 @@ public class GriefPrevention extends JavaPlugin {
                 }
                 enterShapedMode(player, ShovelMode.Shaped, Messages.ShapedClaimsMode);
                 break;
+            case "3dshaped":
+                if (!canDrawShapedVolume(player)) return true;
+                enterShapedMode(player, ShovelMode.ShapedSubdivide3D, Messages.ShapedSubdivisionMode3D);
+                break;
             case "shapedsubdivide":
             case "shapedsub":
                 if (!this.config_claims_allowShapedSubClaims) {
@@ -5518,9 +5527,24 @@ public class GriefPrevention extends JavaPlugin {
         return true;
     }
 
-    /**
-     * Start either shaped mode with nearby boundaries visible before the first corner goes down.
-     */
+    // Recheck on every click so revoked permissions cannot finish an outstanding outline.
+    boolean canDrawShapedVolume(@NotNull Player player) {
+        if (!config_claims_allow3DSubdivisions) {
+            GriefPrevention.sendMessage(player, TextMode.Err, Messages.Subdivisions3DDisabled);
+        } else if (!config_claims_allowShapedSubClaims) {
+            GriefPrevention.sendMessage(player, TextMode.Err, Messages.ShapedSubClaimsDisabled);
+        } else if (!player.hasPermission("griefprevention.claims")
+                || !player.hasPermission("griefprevention.3dshapedsubdivideclaims")
+                || !player.hasPermission("griefprevention.shapedsubdivideclaims")
+                || !player.hasPermission("griefprevention.3dsubdivideclaims")) {
+            GriefPrevention.sendMessage(player, TextMode.Err, Messages.NoPermissionForCommand);
+        } else {
+            return true;
+        }
+        return false;
+    }
+
+    /** Start shaped mode with nearby boundaries visible before the first corner goes down. */
     private void enterShapedMode(@NotNull Player player, ShovelMode mode, Messages instruction) {
         PlayerData playerData = this.dataStore.getPlayerData(player.getUniqueId());
         playerData.shovelMode = mode;

@@ -5,13 +5,14 @@ from pathlib import Path
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "modern"))
-from client26 import VERSIONS, connect, glow
+from client26 import Markers, VERSIONS, block_position, connect, glow, varint
 
 VERSION = "26.4.1"
 PLUGIN = "plugins/GriefPrevention3D.jar"
@@ -88,7 +89,117 @@ def exercise(port, console, restart, root):
             kit_checks(guest, console, root / "plugins/GriefPreventionData/config.yml")
 
 
-def boot(root, java, port, restart, *, test_glow=False):
+def shaped_volume(port, console, restart):
+    outline = [(98, 98), (100, 98), (100, 100), (102, 100), (102, 102), (98, 102)]
+
+    def click(client, x, y, z):
+        client.sequence += 1
+        hit = block_position(x, y, z) + struct.pack(">Bfff??", 1, .5, 1, .5, False, False)
+        client.send(66, varint(0) + hit + varint(client.sequence))
+
+    with connect(VERSIONS[VERSION], port) as owner, connect(VERSIONS[VERSION], port, "LegacyGuest") as guest:
+        def chest(x, y, z, allowed):
+            pos = f"{x} {y} {z}"
+            if y < -61:
+                console(f"setblock {x} -61 {z} air", "Changed the block")
+            console(f"setblock {pos} chest", "Changed the block")
+            click(guest, x, y, z)
+            if allowed:
+                guest.wait("chest")
+            else:
+                guest.wait("ack", guest.sequence)
+                # Any unexpected window, including one queued after the ack, fails the next round trip.
+                guest.command("claimslist", b"1000 total")
+            console(f"setblock {pos} {'stone' if y <= -61 else 'air'}", "Changed the block")
+            if y < -61:
+                console(f"setblock {x} -61 {z} stone", "Changed the block")
+            print(f"PASS guest chest {pos} {'open' if allowed else 'denied'}", flush=True)
+
+        def verify_markers(top):
+            # Each two-block edge shares a single nib. The missing outer corner stays clear.
+            nibs = [(99, 98), (100, 99), (101, 100), (102, 101),
+                    (99, 102), (101, 102), (98, 99), (98, 101)]
+            corners = {(x, y, z) for x, z in outline for y in (-61, top)}
+            sides = {(x, y, z) for x, z in nibs for y in (-61, top)}
+            sides.update((x, y, z) for x, z in outline for y in (-60, top - 1))
+            time.sleep(.6)  # Flush the scheduled visualization on both connections.
+            owner.command("claimslist", b" = 879 blocks")
+            guest.command("claimslist", b"1000 total")
+            blocks = owner.markers.blocks
+            corner_states = {blocks.get(block_position(*p)) for p in corners}
+            side_states = {blocks.get(block_position(*p)) for p in sides}
+            if (None in corner_states | side_states or len(corner_states) != 1 or len(side_states) != 1
+                    or corner_states == side_states):
+                raise RuntimeError(f"Incorrect volume markers, corners={corner_states}, sides={side_states}")
+            if any(blocks.get(block_position(102, y, 98)) in corner_states for y in (-61, top)):
+                raise RuntimeError("The volume drew its bounding rectangle into the notch")
+            if guest.markers.spawns or any(block_position(*p) in guest.markers.blocks for p in corners | sides):
+                raise RuntimeError("The guest saw the owner's subdivision markers")
+            owner.markers = guest.markers = None
+            print(f"PASS private shaped markers Y=-61..{top}, {len(corners)} corners and {len(sides)} nibs", flush=True)
+
+        def draw(command, anchor, top):
+            owner.command(command, b"3d shaped subdivision mode")
+            # Only the first corner sets the base Y. Later outline points can be on the ground.
+            if anchor != -61:
+                console(f"setblock 98 {anchor} 98 stone", "Changed the block")
+            for i, (x, z) in enumerate(outline):
+                click(owner, x, anchor if i == 0 else -61, z)
+                owner.wait("ack", owner.sequence)
+                time.sleep(.15)
+            click(owner, 98, anchor, 98)
+            owner.wait("chat", f"outline closed at y={anchor}".encode())
+            console(f"setblock 103 {top} 100 stone", "Changed the block")
+            if not restart:
+                guest.command("claimslist", b"1000 total")
+                owner.markers, guest.markers = Markers(), Markers()
+            click(owner, 103, top, 100)  # Last click is outside the outline and supplies only the height.
+            owner.wait("chat", b"shaped subdivision created")
+
+        owner.enter_test_area(console, 100.5)
+        guest.enter_test_area(console, 101.5)
+        if not restart:
+            # Prove the guest can actually reach each position that will be denied.
+            for pos in [(99, -60, 99), (101, -60, 99), (99, -57, 99), (99, -56, 99), (99, -62, 99)]:
+                chest(*pos, True)
+            owner.command("claim create 5", b"claim created!")
+            console("give LegacyQA golden_shovel", "Gave 1")
+            draw("3dssc", -61, -58)
+            verify_markers(-58)
+            chest(99, -60, 99, False)
+            owner.command("containertrust LegacyGuest", b"permission to access containers")
+            chest(99, -58, 99, True)
+            chest(99, -57, 99, False)
+            console("tp LegacyQA 99.5 -60 100.5 0 -90")
+            owner.wait("position", (99.5, -60, 100.5))
+            owner.command("sr", b"scroll resize")
+            # ServerboundSetCarriedItem, one wheel step up from slot zero while facing the ceiling.
+            owner.send(54, struct.pack(">h", 8))
+            time.sleep(.25)
+            guest.command("claimslist", b"1000 total")
+            owner.markers, guest.markers = Markers(), Markers()
+            click(owner, 99, -61, 100)
+            owner.wait("chat", b"claim resized")
+            verify_markers(-57)
+        chest(99, -60, 99, True)
+        chest(101, -60, 99, False)
+        chest(99, -57, 99, True)
+        chest(99, -56, 99, False)
+        chest(99, -61, 99, True)
+        chest(99, -62, 99, False)
+        if restart:
+            owner.command("untrust LegacyGuest", b"revoked")
+            chest(99, -60, 99, False)
+            # Repeat with the unified command and a single layer directly above the first volume.
+            draw("claim mode 3dshaped", -56, -56)
+            console("tp LegacyQA 99.5 -56 100.5")
+            owner.wait("position", (99.5, -56, 100.5))
+            owner.command("containertrust LegacyGuest", b"permission to access containers")
+            chest(99, -56, 99, True)
+            chest(99, -57, 99, False)
+
+
+def boot(root, java, port, restart, *, test_glow=False, test_volume=False):
     phase = "restart" if restart else "initial"
     log = root / f"{phase}.log"
     command = [java, "-Xmx1536m", "-XX:ActiveProcessorCount=3", "-Dterminal.jline=false",
@@ -126,7 +237,9 @@ def boot(root, java, port, restart, *, test_glow=False):
                 raise RuntimeError(f"Expected enabled GP3D on Paper {VERSION}")
             console("version GriefPrevention3D", f"GriefPrevention3D version {enabled[1]}")
             console("claimkit", "This command can only be used by players")
-            if test_glow:
+            if test_volume:
+                shaped_volume(port, console, restart)
+            elif test_glow:
                 glow(VERSIONS[VERSION], port, "restart" if restart else "create", console, paper=True)
             else:
                 exercise(port, console, restart, root)
@@ -154,7 +267,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-dir", type=Path, required=True, help="Trusted Paper server with accepted EULA")
     parser.add_argument("--java", type=Path, required=True, help="Path to Java 25")
-    parser.add_argument("--glow", action="store_true", help="Test live boundary glow changes and restart")
+    scenario = parser.add_mutually_exclusive_group()
+    scenario.add_argument("--glow", action="store_true", help="Test live boundary glow changes and restart")
+    scenario.add_argument("--volume", action="store_true", help="Test 3D shaped subdivisions, scrolling and trust")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="GP3D Paper ") as folder:
         root = Path(folder)
@@ -174,12 +289,13 @@ def main():
             "level-type=flat\nview-distance=3\nsimulation-distance=3\nspawn-protection=0\n"
             "white-list=false\nallow-flight=true\ngenerate-structures=false\n"
             'generator-settings={"layers":[{"block":"minecraft:stone","height":4}],"biome":"minecraft:plains"}\n')
-        if args.glow:
+        if args.glow or args.volume:
             config = root / "plugins/GriefPreventionData/config.yml"
             config.parent.mkdir()
-            config.write_text("GriefPrevention:\n  Claims:\n    InitialBlocks: 1000\n")
+            config.write_text("GriefPrevention:\n  Claims:\n    InitialBlocks: 1000\n"
+                              + ("    AllowShapedSubClaims: true\n" if args.volume else ""))
         for restart in (False, True):
-            boot(root, args.java.resolve(strict=True), port, restart, test_glow=args.glow)
+            boot(root, args.java.resolve(strict=True), port, restart, test_glow=args.glow, test_volume=args.volume)
 
 
 if __name__ == "__main__":

@@ -399,7 +399,11 @@ final class ClaimToolDispatcher
             return true;
         }
 
-        if (playerData.shovelMode == ShovelMode.ShapedSubdivide) {
+        if (playerData.shovelMode == ShovelMode.ShapedSubdivide3D && !instance.canDrawShapedVolume(player)) {
+            resetToBasicMode(playerData);
+            return true;
+        }
+        if (playerData.shovelMode == ShovelMode.ShapedSubdivide || playerData.shovelMode == ShovelMode.ShapedSubdivide3D) {
             playerData.setEphemeralBasicShapedSegmentPreview(false);
             if (!GriefPrevention.instance.config_claims_allowShapedSubClaims) {
                 resetToBasicMode(playerData);
@@ -1959,7 +1963,8 @@ final class ClaimToolDispatcher
         }
 
         // Don't intercept shaped mode — let handleShapedModeInteraction process it
-        if (playerData.shovelMode == ShovelMode.Shaped || playerData.shovelMode == ShovelMode.ShapedSubdivide) {
+        if (playerData.shovelMode == ShovelMode.Shaped || playerData.shovelMode == ShovelMode.ShapedSubdivide
+                || playerData.shovelMode == ShovelMode.ShapedSubdivide3D) {
             return false;
         }
 
@@ -2705,10 +2710,26 @@ final class ClaimToolDispatcher
         // Mid-draw of a new subdivision: every further corner belongs to the same parent claim.
         if (target != null
                 && target.type() == ClaimEditTargetType.NEW_SUBDIVISION_CLAIM
-                && session.openPath() != null
-                && playerData.claimSubdividing != null
-                && playerData.claimSubdividing.inDataStore) {
-            addNewShapedSubdivisionCorner(player, playerData, playerData.claimSubdividing, clickedBlock);
+                && session.openPath() != null) {
+            Claim parent = playerData.claimSubdividing;
+            if (parent == null || !parent.inDataStore || !clickedBlock.getWorld().equals(parent.getLesserBoundaryCorner().getWorld())
+                    || (parent.parent != null && !instance.config_claims_allowNestedSubClaims)
+                    || (parent.checkPermission(player, ClaimPermission.Edit, null) != null
+                        && parent.checkPermission(player, ClaimPermission.Manage, null) != null)) {
+                clearShapedSubdivisionSession(playerData);
+                GriefPrevention.sendMessage(player, TextMode.Err, Messages.ShapedSubdivisionNoParent);
+                return;
+            }
+            if (playerData.shovelMode == ShovelMode.ShapedSubdivide3D && session.openPath().closureReady()) {
+                // The last click supplies only a height. It may be on a tower outside the outline.
+                if (session.preview().polygon() != null && playerData.shapedSubdivisionAnchorY != null) {
+                    finalizeShapedSubdivisionCreation(player, playerData, parent, session.preview().polygon(), session, clickedBlock);
+                } else {
+                    clearShapedSubdivisionSession(playerData);
+                }
+                return;
+            }
+            addNewShapedSubdivisionCorner(player, playerData, parent, clickedBlock);
             return;
         }
 
@@ -2717,7 +2738,8 @@ final class ClaimToolDispatcher
             return;
         }
 
-        Claim reshapeTarget = findShapedSubdivisionBoundaryAt(parent, clickedBlock);
+        Claim reshapeTarget = findShapedSubdivisionBoundaryAt(parent, clickedBlock,
+                playerData.shovelMode == ShovelMode.ShapedSubdivide3D);
         if (reshapeTarget != null) {
             Supplier<String> noEditReason = reshapeTarget.checkPermission(player, ClaimPermission.Edit, null);
             if (noEditReason != null) {
@@ -2734,6 +2756,8 @@ final class ClaimToolDispatcher
         }
 
         playerData.claimSubdividing = parent;
+        playerData.shapedSubdivisionAnchorY = playerData.shovelMode == ShovelMode.ShapedSubdivide3D
+                ? clickedBlock.getY() : null;
         playerData.lastClaim = parent;
         playerData.setClaimEditorSession(
                 playerData.getClaimEditorSession()
@@ -2791,12 +2815,16 @@ final class ClaimToolDispatcher
         }
 
         OrthogonalPolygon polygon = result.preview().polygon();
-        if (polygon == null) {
-            visualizeShapedSubdivisionEditState(player, result.session(), parent, clickedBlock.getY());
+        Integer anchorY = playerData.shapedSubdivisionAnchorY;
+        if (polygon == null || anchorY != null) {
+            visualizeShapedSubdivisionEditState(player, result.session(), parent, anchorY == null ? clickedBlock.getY() : anchorY);
+            if (polygon != null && result.session().openPath() != null && result.session().openPath().closureReady()) {
+                GriefPrevention.sendMessage(player, TextMode.Instr, Messages.ShapedSubdivisionHeight, String.valueOf(anchorY));
+            }
             return;
         }
 
-        finalizeShapedSubdivisionCreation(player, playerData, parent, polygon, result, clickedBlock);
+        finalizeShapedSubdivisionCreation(player, playerData, parent, polygon, result.session(), clickedBlock);
     }
 
     private void reshapeShapedSubdivision(
@@ -2860,7 +2888,7 @@ final class ClaimToolDispatcher
             @NotNull PlayerData playerData,
             @NotNull Claim parent,
             @NotNull OrthogonalPolygon closedPolygon,
-            @NotNull ClaimEditResult result,
+            @NotNull ClaimEditorSession session,
             @NotNull Block clickedBlock)
     {
         OrthogonalPolygon polygon = closedPolygon;
@@ -2869,11 +2897,10 @@ final class ClaimToolDispatcher
             polygon = normalizedResult.polygon();
         }
 
-        CreateClaimResult createResult = this.dataStore.createShapedSubdivision(
-                player.getWorld(),
-                polygon,
-                parent,
-                player);
+        Integer anchorY = playerData.shapedSubdivisionAnchorY;
+        CreateClaimResult createResult = anchorY == null
+                ? this.dataStore.createShapedSubdivision(player.getWorld(), polygon, parent, player)
+                : this.dataStore.createShapedSubdivision(player.getWorld(), polygon, parent, player, anchorY, clickedBlock.getY());
 
         if (!createResult.succeeded || createResult.claim == null) {
             if (createResult.denialMessage != null) {
@@ -2885,17 +2912,19 @@ final class ClaimToolDispatcher
             } else {
                 GriefPrevention.sendMessage(player, TextMode.Err, Messages.CreateClaimFailOverlapRegion);
             }
-            visualizeShapedSubdivisionEditState(player, result.session(), parent, clickedBlock.getY());
+            visualizeShapedSubdivisionEditState(player, session, parent, anchorY == null ? clickedBlock.getY() : anchorY);
             return;
         }
 
         playerData.claimSubdividing = null;
+        playerData.shapedSubdivisionAnchorY = null;
         playerData.lastClaim = createResult.claim;
         playerData.setClaimEditorSession(loadSubdivisionIntoShapedSession(
                 ClaimEditorSession.idle(playerData.playerID).withMode(ClaimEditorMode.SHAPED, ClaimEditSource.TOOL),
                 createResult.claim));
         GriefPrevention.sendMessage(player, TextMode.Success, Messages.ShapedSubdivisionSuccess);
-        BoundaryVisualization.visualizeClaim(player, createResult.claim, VisualizationType.SUBDIVISION, clickedBlock);
+        BoundaryVisualization.visualizeClaim(player, createResult.claim, createResult.claim.is3D()
+                ? VisualizationType.SUBDIVISION_3D : VisualizationType.SUBDIVISION, clickedBlock);
     }
 
     private void finalizeShapedSubdivisionReshape(
@@ -2936,7 +2965,8 @@ final class ClaimToolDispatcher
                 ClaimEditorSession.idle(playerData.playerID).withMode(ClaimEditorMode.SHAPED, ClaimEditSource.TOOL),
                 updateResult.claim));
         GriefPrevention.sendMessage(player, TextMode.Success, Messages.ShapedSubdivisionReshaped);
-        BoundaryVisualization.visualizeClaim(player, updateResult.claim, VisualizationType.SUBDIVISION, clickedBlock);
+        BoundaryVisualization.visualizeClaim(player, updateResult.claim, updateResult.claim.is3D()
+                ? VisualizationType.SUBDIVISION_3D : VisualizationType.SUBDIVISION, clickedBlock);
     }
 
     /**
@@ -2948,7 +2978,8 @@ final class ClaimToolDispatcher
             @NotNull PlayerData playerData,
             @NotNull Block clickedBlock)
     {
-        Claim resolved = this.dataStore.getClaimAt(clickedBlock.getLocation(), true, playerData.lastClaim);
+        boolean volume = playerData.shovelMode == ShovelMode.ShapedSubdivide3D;
+        Claim resolved = this.dataStore.getClaimAt(clickedBlock.getLocation(), !volume, playerData.lastClaim);
         Claim claim = playerEventHandler.findDeepestContainingClaim(resolved, clickedBlock.getLocation());
         if (claim == null) {
             GriefPrevention.sendMessage(player, TextMode.Err, Messages.ShapedSubdivisionNoParent);
@@ -2961,7 +2992,7 @@ final class ClaimToolDispatcher
             }
         }
 
-        if (claim.is3D()) {
+        if (claim.is3D() && !volume) {
             GriefPrevention.sendMessage(player, TextMode.Err, Messages.ShapedSubdivisionOn3DClaim);
             return null;
         }
@@ -2979,28 +3010,30 @@ final class ClaimToolDispatcher
      * The shaped subdivision whose boundary the click landed on, searching the whole claim tree so
      * a click resolves the same way no matter which claim the player was last near.
      */
-    private @Nullable Claim findShapedSubdivisionBoundaryAt(@NotNull Claim claim, @NotNull Block clickedBlock)
+    private @Nullable Claim findShapedSubdivisionBoundaryAt(@NotNull Claim claim, @NotNull Block clickedBlock, boolean volume)
     {
         Claim root = claim;
         while (root.parent != null) {
             root = root.parent;
         }
 
-        return findShapedSubdivisionBoundaryAt(root, new OrthogonalPoint2i(clickedBlock.getX(), clickedBlock.getZ()));
+        return findShapedSubdivisionBoundaryAt(root, new OrthogonalPoint2i(clickedBlock.getX(), clickedBlock.getZ()),
+                clickedBlock.getY(), volume);
     }
 
-    private @Nullable Claim findShapedSubdivisionBoundaryAt(@NotNull Claim claim, @NotNull OrthogonalPoint2i point)
+    private @Nullable Claim findShapedSubdivisionBoundaryAt(@NotNull Claim claim, @NotNull OrthogonalPoint2i point, int y, boolean volume)
     {
         for (Claim child : claim.children) {
             if (child == null || !child.inDataStore) {
                 continue;
             }
 
-            if (child.isShapedSubdivision() && isBoundaryPoint(child.getBoundaryPolygon(), point)) {
+            if (child.isShapedSubdivision() && child.is3D() == volume && child.containsY(y)
+                    && isBoundaryPoint(child.getBoundaryPolygon(), point)) {
                 return child;
             }
 
-            Claim nested = findShapedSubdivisionBoundaryAt(child, point);
+            Claim nested = findShapedSubdivisionBoundaryAt(child, point, y, volume);
             if (nested != null) {
                 return nested;
             }
@@ -3059,6 +3092,7 @@ final class ClaimToolDispatcher
     private void clearShapedSubdivisionSession(@NotNull PlayerData playerData)
     {
         playerData.claimSubdividing = null;
+        playerData.shapedSubdivisionAnchorY = null;
         playerData.setClaimEditorSession(
                 ClaimEditorSession.idle(playerData.playerID).withMode(ClaimEditorMode.SHAPED, ClaimEditSource.TOOL));
     }
@@ -3090,7 +3124,7 @@ final class ClaimToolDispatcher
                 && session.activeTarget().claimId() != null) {
             Claim targetClaim = this.dataStore.getClaim(session.activeTarget().claimId());
             if (targetClaim != null && targetClaim.inDataStore) {
-                boundaries.add(new Boundary(targetClaim, VisualizationType.SUBDIVISION));
+                boundaries.add(new Boundary(targetClaim, targetClaim.is3D() ? VisualizationType.SUBDIVISION_3D : VisualizationType.SUBDIVISION));
                 selectedPolygon = targetClaim.getBoundaryPolygon();
             }
         }
@@ -3141,11 +3175,11 @@ final class ClaimToolDispatcher
     private void collectSubdivisionBoundaries(@NotNull Claim claim, @NotNull Set<Boundary> boundaries)
     {
         for (Claim child : claim.children) {
-            if (child == null || !child.inDataStore || child.is3D()) {
+            if (child == null || !child.inDataStore) {
                 continue;
             }
 
-            boundaries.add(new Boundary(child, VisualizationType.SUBDIVISION));
+            boundaries.add(new Boundary(child, child.is3D() ? VisualizationType.SUBDIVISION_3D : VisualizationType.SUBDIVISION));
             collectSubdivisionBoundaries(child, boundaries);
         }
     }
@@ -4030,7 +4064,9 @@ final class ClaimToolDispatcher
                 if (!world.equals(current.getLesserBoundaryCorner().getWorld()))
                     continue;
 
-                if (current.is3D()) {
+                // The cuboid's eight extrema are not necessarily corners of a polygon.
+                // Shaped subdivisions use boundary editing or /scrollresize.
+                if (current.is3D() && !current.isShaped()) {
                     Location lesser = current.getLesserBoundaryCorner();
                     Location greater = current.getGreaterBoundaryCorner();
 

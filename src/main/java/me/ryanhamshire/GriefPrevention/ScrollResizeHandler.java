@@ -1,5 +1,6 @@
 package me.ryanhamshire.GriefPrevention;
 
+import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.claims.editor.ScrollResizeGeometry;
 import com.griefprevention.claims.editor.ScrollResizeGeometry.Face;
 import com.griefprevention.events.BoundaryVisualizationEvent;
@@ -144,7 +145,6 @@ public class ScrollResizeHandler implements Listener
         // where they stand, so claims too small to stand in, like a 1x1x1 subdivision, are easy to target.
         Claim lookingAt = claimAtTargetBlock(player, playerData);
         if (lookingAt != null
-                && !lookingAt.isShaped()
                 && depth(lookingAt) > depth(selected)
                 && depth(lookingAt) > depth(standingIn))
         {
@@ -174,6 +174,8 @@ public class ScrollResizeHandler implements Listener
         playerData.claimResizing = null;
         playerData.claimSelectionActive = false;
         playerData.lastShovelLocation = null;
+        playerData.claimSubdividing = null;
+        playerData.setClaimEditorSession(null);
 
         long now = System.currentTimeMillis();
         Session session = new Session(claim, player.getInventory().getHeldItemSlot(), now);
@@ -328,30 +330,19 @@ public class ScrollResizeHandler implements Listener
         Vector look = player.getLocation().getDirection();
         if (session.shaped)
         {
-            // The segment the player stands in front of, as /expandclaim; otherwise the one they aim at from afar.
-            Location location = player.getLocation();
-            Integer edgeIndex = this.plugin.resolveShapedSegmentForPlayer(session.polygon, location);
-            if (edgeIndex == null)
-            {
-                edgeIndex = ScrollResizeGeometry.rayEdge(
-                        session.polygon, location.getX(), location.getZ(), look.getX(), look.getZ());
-            }
-            if (edgeIndex == null)
-            {
-                sendStatus(player, session, TextMode.Err, message(player, Messages.ScrollResizeNoSegment), true);
-                return;
-            }
-
-            int[] outward = ScrollResizeGeometry.outwardNormal(session.polygon, edgeIndex);
-            int amount = ScrollResizeGeometry.directedStep(scroll, outward[0] * look.getX() + outward[1] * look.getZ());
-            OrthogonalPolygon next = this.plugin.expandShapedSegment(session.claim, session.polygon, edgeIndex, amount);
-            if (next == null)
+            Location eye = player.getEyeLocation();
+            ClaimBounds outline = ClaimBounds.shaped(session.polygon, session.bounds[MIN_Y], session.bounds[MAX_Y]);
+            ClaimBounds next = ScrollResizeGeometry.shapedStep(outline, session.claim.is3D(),
+                    eye.getX(), eye.getY(), eye.getZ(), look.getX(), look.getY(), look.getZ(), scroll);
+            if (next == null || (session.claim.is3D() && (next.minY() < GriefPrevention.getWorldMinY(player.getWorld())
+                    || next.maxY() >= GriefPrevention.getWorldMaxY(player.getWorld()))))
             {
                 sendStatus(player, session, TextMode.Err, message(player, Messages.ScrollResizeLimit), true);
                 return;
             }
-
-            session.polygon = next;
+            session.polygon = next.polygon();
+            session.bounds[MIN_Y] = next.minY();
+            session.bounds[MAX_Y] = next.maxY();
         }
         else
         {
@@ -415,7 +406,10 @@ public class ScrollResizeHandler implements Listener
         PlayerData playerData = this.dataStore.getPlayerData(playerId);
         if (session.shaped)
         {
-            CreateClaimResult result = this.dataStore.updateShapedClaim(player, playerData, claim, session.polygon);
+            CreateClaimResult result = claim.is3D()
+                    ? this.dataStore.updateShapedClaim(player, playerData, claim, session.polygon,
+                            session.bounds[MIN_Y], session.bounds[MAX_Y])
+                    : this.dataStore.updateShapedClaim(player, playerData, claim, session.polygon);
             if (!result.succeeded || result.claim == null)
             {
                 if (result.denialMessage != null)
@@ -587,6 +581,7 @@ public class ScrollResizeHandler implements Listener
         if (session.shaped)
         {
             size = message(player, Messages.ScrollResizeSizeShaped, String.valueOf(preview.getArea()));
+            if (preview.is3D()) size += " (Y " + preview.getMinY() + "–" + preview.getMaxY() + ")";
         }
         else if (preview.is3D())
         {
@@ -795,13 +790,8 @@ public class ScrollResizeHandler implements Listener
 
     static boolean containsFootprint(@NotNull Claim outer, @NotNull Claim inner)
     {
-        World world = outer.getLesserBoundaryCorner().getWorld();
-        int y = outer.getLesserBoundaryCorner().getBlockY();
-        for (OrthogonalPoint2i corner : footprintCorners(inner))
-        {
-            if (!outer.contains(new Location(world, corner.x(), y, corner.z()), true, false)) return false;
-        }
-        return true;
+        return Objects.equals(outer.getLesserBoundaryCorner().getWorld(), inner.getLesserBoundaryCorner().getWorld())
+                && DataStore.containsChild(outer, inner);
     }
 
     // A rectangular claim one block wide isn't a valid outline polygon, so only shaped claims use their outline.
@@ -888,7 +878,7 @@ public class ScrollResizeHandler implements Listener
 
         private boolean hasChanges()
         {
-            if (this.shaped) return !Objects.equals(this.polygon, this.originalPolygon);
+            if (this.shaped && !Objects.equals(this.polygon, this.originalPolygon)) return true;
             return !Arrays.equals(this.bounds, this.originalBounds);
         }
     }

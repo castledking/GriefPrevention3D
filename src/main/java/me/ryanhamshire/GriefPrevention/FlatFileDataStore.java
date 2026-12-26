@@ -69,6 +69,7 @@ public class FlatFileDataStore extends DataStore
     private static final PlayerDataDocumentCodec PLAYER_DATA_DOCUMENT_CODEC = new PlayerDataDocumentCodec();
 
     private final Set<Long> claimsNeedingRewrite = new HashSet<>();
+    private final boolean rewriteOnLoad;
 
     // Documents decoded from disk retain fields which are not part of Bukkit's mutable Claim API.
     // They are merged back whenever Paper writes the claim, preserving addon-owned data.
@@ -108,6 +109,7 @@ public class FlatFileDataStore extends DataStore
     // plugins/GriefPreventionData directory.
     FlatFileDataStore(boolean initializeStorage) throws Exception
     {
+        this.rewriteOnLoad = initializeStorage;
         if (initializeStorage)
         {
             this.initialize();
@@ -403,7 +405,12 @@ public class FlatFileDataStore extends DataStore
         claim.restorePvpToggle(pvpEnabled, yaml.getBoolean(PVP_TOGGLE_SET_FIELD, false));
         claim.alertsEnabled = yaml.getBoolean("Alerts Enabled", true);
         claim.setInheritNothingForNewSubdivisions(inheritNothingForNewSubdivisions);
-        claim.setShapedCorners(parseShapeCorners(yaml.getStringList("Shape Corners")));
+        // Legacy files may store subdivisions separately and attach them by ID after loading.
+        // Ignore stale shape data on 3D roots, even when its polygon would not parse.
+        if (!is3D || yaml.getLong("Parent Claim ID", -1L) != -1L)
+        {
+            claim.setShapedCorners(parseShapeCorners(yaml.getStringList("Shape Corners")));
+        }
         claim.restoreDeniedPermissions(yaml.getStringList("Denied"));
         for (String neighbor : yaml.getStringList("Neighbors"))
         {
@@ -520,7 +527,7 @@ public class FlatFileDataStore extends DataStore
         }
         child.allowAllNeighbors = section.getBoolean("allowAllNeighbors", false);
 
-        if (!child.getSubclaimRestrictions())
+        if (this.rewriteOnLoad && !child.getSubclaimRestrictions())
         {
             Claim root = parent;
             while (root != null && root.parent != null)

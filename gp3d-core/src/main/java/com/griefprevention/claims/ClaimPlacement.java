@@ -76,11 +76,7 @@ public final class ClaimPlacement
         return null;
     }
 
-    /**
-     * Whether every column of {@code inner} is a column of {@code outer}. A shaped claim has no holes,
-     * so a rectangle whose edge lies inside it lies inside it completely; a shaped inner claim may bend
-     * inwards, so each of its columns is checked.
-     */
+    /** Compare complete footprints, including concave notches, without walking every block. */
     public static boolean containsColumns(@NotNull ClaimBounds outer, @NotNull ClaimBounds inner)
     {
         if (inner.minX() < outer.minX() || inner.maxX() > outer.maxX()
@@ -88,44 +84,6 @@ public final class ClaimPlacement
         {
             return false;
         }
-        if (!outer.isShaped())
-        {
-            return true;
-        }
-        if (inner.isShaped())
-        {
-            for (int x = inner.minX(); x <= inner.maxX(); x++)
-            {
-                for (int z = inner.minZ(); z <= inner.maxZ(); z++)
-                {
-                    if (!inColumns(outer, inner, x, z))
-                    {
-                        return false;
-                    }
-                }
-            }
-            return true;
-        }
-        for (int x = inner.minX(); x <= inner.maxX(); x++)
-        {
-            if (!inColumns(outer, inner, x, inner.minZ()) || !inColumns(outer, inner, x, inner.maxZ()))
-            {
-                return false;
-            }
-        }
-        for (int z = inner.minZ(); z <= inner.maxZ(); z++)
-        {
-            if (!inColumns(outer, inner, inner.minX(), z) || !inColumns(outer, inner, inner.maxX(), z))
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /** A column the inner claim does not cover cannot leave the outer one. */
-    private static boolean inColumns(@NotNull ClaimBounds outer, @NotNull ClaimBounds inner, int x, int z)
-    {
-        return !inner.containsColumn(x, z) || outer.containsColumn(x, z);
+        return !outer.isShaped() || outer.columns().containsAll(inner.columns());
     }
 }

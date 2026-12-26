@@ -89,6 +89,11 @@ commands:
     usage: /<command>
     aliases: [shapedsubdivideclaim, ssc, shapedsubdivide]
     permission: griefprevention.shapedsubdivideclaims
+  3dshapedsubdivideclaims:
+    description: Draw a subdivision outline, then choose its height with the golden shovel.
+    usage: /<command>
+    aliases: [3dssc]
+    permission: griefprevention.3dshapedsubdivideclaims
   scrollresize:
     description: Resize a claim or subdivision with the mouse wheel. Right-click applies; left-click or Q cancels.
     usage: /<command>
@@ -533,6 +538,7 @@ permissions:
       griefprevention.transferclaim: true
       griefprevention.3dsubdivideclaims: true
       griefprevention.shapedsubdivideclaims: true
+      griefprevention.3dshapedsubdivideclaims: true
       griefprevention.scrollresize: true
       griefprevention.buysellclaimblocks: true
       griefprevention.witherexplosions: true
@@ -622,6 +628,9 @@ permissions:
     default: true
   griefprevention.shapedsubdivideclaims:
     description: Grants permission to use /shapedsubdivideclaims and /claim mode shapedsubdivide.
+    default: true
+  griefprevention.3dshapedsubdivideclaims:
+    description: Grants access to /3dssc and /claim mode 3dshaped with the existing 3D and shaped subdivision permissions.
     default: true
   griefprevention.scrollresize:
     description: Grants permission to use /scrollresize and /claim scrollresize.

@@ -87,6 +87,8 @@ Messages:
   ScrollResizeTimedOut: "Scroll resize cancelled after a minute without scrolling."
   ScrollResizeUnchanged: "Scroll resize closed without changes."
   ScrollResizeClaimGone: "That claim no longer exists."
+  ShapedSubdivisionMode3D: 3D shaped subdivision mode. Place corners with the shovel. Click the first corner again to close the outline, then choose the height. Use /basicclaims to exit.
+  ShapedSubdivisionHeight: Outline closed at Y={0}. Click a block above or below that level to set the other face. Both levels are included.
   ShapedSubdivisionMode: Shaped subdivision mode. Right-click inside one of your claims to place corners, then click your first corner again to close the subdivision. Click an existing shaped subdivision's boundary to reshape it. Use /basicclaims to exit.
   ShapedSubdivisionNoParent: Right-click inside a claim you can edit to start a shaped subdivision.
   ShapedSubdivisionOn3DClaim: Shaped subdivisions only work inside top-level 2D claims.
@@ -348,7 +350,7 @@ Messages:
   AClaimHelpPagination: Type /aclaim help {0} for the next page.
   CommandNotFound: 'Unknown subcommand: {0}'
   CommandNotImplementedYet: This command is not implemented yet.
-  CommandInvalidMode: 'Invalid mode. Valid options: basic, 2d, 3d, shaped'
+  CommandInvalidMode: 'Choose a mode from basic, 2d, 3d, shaped, shapedsubdivide or 3dshaped.'
   RestoreNatureActivate: Ready to restore nature!  Right-click on a block to restore an area.  Use /basicclaims to exit.
   RestoreNatureAggressiveActivate: Aggressive restore nature mode activated.  Right-click on a block to restore an area.  Use /basicclaims to exit.
   FillModeActive: Fill mode activated with radius {0}.  Right-click on a block to fill in an area.  Use /basicclaims to exit.

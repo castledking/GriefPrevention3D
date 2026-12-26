@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.griefprevention.geometry.OrthogonalPolygon;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -87,6 +88,20 @@ class ClaimSnapshotIndexTest {
         assertSame(child3dNarrow, index.findAt("world", 5, 6, 5, false, false));
         assertSame(child3dWide, index.findAt("world", 5, 20, 5, false, false));
         assertSame(child2d, index.findAt("world", 5, 100, 5, false, false));
+    }
+
+    @Test
+    void equalShapedVolumesSelectTheDeepestNestedClaimOnlyOnItsOwnFloors() {
+        ClaimSnapshotIndex index = new ClaimSnapshotIndex();
+        ClaimSnapshot parent = claim(1L, "world", null, false, ClaimBounds.rectangle(0, -64, 0, 20, 320, 20));
+        ClaimBounds bounds = ClaimBounds.shaped(OrthogonalPolygon.fromRectangle(2, 2, 8, 8), 2, 6);
+        ClaimSnapshot outer = claim(2L, "world", 1L, true, bounds);
+        ClaimSnapshot inner = claim(3L, "world", 2L, true, bounds);
+        index.rebuild(Arrays.asList(inner, parent, outer));
+        assertSame(inner, index.findAt("world", 4, 6, 4, false, false));
+        assertSame(inner, index.findAt("world", 4, 2, 4, true, false));
+        assertSame(parent, index.findAt("world", 4, 7, 4, true, false));
+        assertSame(parent, index.findAt("world", 4, 1, 4, false, false));
     }
 
     @Test

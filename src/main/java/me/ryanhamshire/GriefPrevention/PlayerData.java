@@ -96,6 +96,9 @@ public class PlayerData
     //the claim this player is currently subdividing
     public Claim claimSubdividing = null;
 
+    // Only the first corner sets the Y plane. Subsequent outline clicks supply X/Z only.
+    transient @Nullable Integer shapedSubdivisionAnchorY;
+
     //the claim this player is currently merging (first claim in merge operation)
     public Claim claimMerging = null;
 
@@ -267,6 +270,7 @@ public boolean isIgnoringClaims()
     {
         this.claimEditorSession = claimEditorSession;
         if (claimEditorSession == null) {
+            this.shapedSubdivisionAnchorY = null;
             this.ephemeralBasicShapedSegmentPreview = false;
             this.clearCrossClaimBoundaryMarkers();
         }

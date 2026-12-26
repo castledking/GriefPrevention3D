@@ -31,5 +31,6 @@ public enum ShovelMode
     Subdivide3D,
     RestoreNature,
     RestoreNatureAggressive,
-    RestoreNatureFill
+    RestoreNatureFill,
+    ShapedSubdivide3D
 }

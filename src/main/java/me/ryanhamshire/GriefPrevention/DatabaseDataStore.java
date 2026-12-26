@@ -592,7 +592,8 @@ public class DatabaseDataStore extends DataStore
                     claim.restorePvpToggle(pvpEnabled, pvpToggleSet);
                     claim.alertsEnabled = alertsEnabled;
                     claim.setInheritNothingForNewSubdivisions(inheritNothingForNewSubdivisions);
-                    claim.setShapedCorners(parseCornersFromDb(shapeCornersStr));
+                    // The shape column was never authoritative for 3D roots.
+                    if (!is3d || parentId != -1) claim.setShapedCorners(parseCornersFromDb(shapeCornersStr));
                     claim.setAdminSubdivision(adminSubdivision);
                     claim.restoreDeniedPermissions(deniedIdentifiers);
                     for (String identifier : pvpTrusted)
@@ -658,10 +659,12 @@ public class DatabaseDataStore extends DataStore
                 parentClaim.children.add(childClaim);
             }
             childClaim.inDataStore = true;
-            if (childClaim.id != null)
-            {
-                this.claimIDMap.put(childClaim.id, childClaim);
-            }
+        }
+
+        // Parent rows can follow their children. Index only after the full hierarchy is linked.
+        for (Claim root : this.claims)
+        {
+            for (Claim child : root.children) this.registerSubdivisionTree(child);
         }
 
         return new ClaimLoadResult(claimsToRemove, maxObservedId);

@@ -60,6 +60,7 @@ class EquipShovelProcessingTask implements Runnable
         if (playerData.shovelMode != ShovelMode.Basic
                 && playerData.shovelMode != ShovelMode.Shaped
                 && playerData.shovelMode != ShovelMode.ShapedSubdivide
+                && playerData.shovelMode != ShovelMode.ShapedSubdivide3D
                 && playerData.shovelMode != ShovelMode.Merge)
         {
             playerData.shovelMode = ShovelMode.Basic;

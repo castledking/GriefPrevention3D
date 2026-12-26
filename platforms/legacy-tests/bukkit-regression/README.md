@@ -54,6 +54,16 @@ Add `--glow` to the Paper 26.4.1 command to test live changes and persistence. O
 
 The owner gets the shovel and stick from `/claimkit`. The default one-day cooldown must also apply to `/claim kit` and survive restart. With one slot free, the guest must receive neither item and incur no cooldown. The test reloads invalid, empty and custom kits in the disposable world, then checks that a zero delay permits both commands back to back.
 
+### Shaped 3D subdivisions
+
+Add `--volume` to the Paper 26.4.1 command for a separate two-player run. The disposable server enables shaped subdivisions and starts each player with 1,000 claim blocks. The guest first opens chests at the future denial positions to prove they are within reach.
+
+On 2026-12-26 the development JAR with SHA-256 `d7ebe2a94567ad2d339782f354502ba032576e407418e2b214d9419e260f9059` passed on Paper 26.4.1 build 91 with Java 25. The owner used `/3dssc` and a golden shovel to close an L at Y −61. Clicking outside the outline at Y −58 set the ceiling. One held-slot change during `/sr` raised it to −57. The owner received 12 corner and 28 side markers at the expected coordinates both times. The guest received none of those markers. These checks inspect packets and do not verify graphical rendering.
+
+Subdivision-only container trust opened chests on both faces and inside the volume. The notch and blocks immediately above and below stayed protected. The same decisions held after restart, and revocation denied access again. The owner then used `/claim mode 3dshaped` to draw a single layer at Y −56 with the same outline. Granting container trust there opened its chest while the chest one block below stayed protected.
+
+The same development JAR also passed the standard two-player restart suites on PaperSpigot 1.7.10 and Spigot 1.8.8, and both Folia 1.21.11 region suites in the offline setup above. Those regression runs cover existing gameplay. The shaped-volume scenario itself ran on Paper 26.4.1.
+
 ## Folia region changes
 
 First run the ordinary test with Folia and GP3D alone. Keep its printed temporary directory for the second run. Use the same Folia build and a full Java 21 JDK with `java`, `javac` and `jar` in the same directory.

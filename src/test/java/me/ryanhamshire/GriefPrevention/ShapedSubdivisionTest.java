@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.UUID;
 import org.bukkit.Location;
 import org.bukkit.World;
-import java.lang.reflect.Method;
 import static org.mockito.Mockito.*;
 import org.junit.jupiter.api.Test;
 
@@ -42,14 +41,25 @@ class ShapedSubdivisionTest {
     }
 
     @Test
-    void a3DSubdivisionNeverBecomesShaped() {
+    void only3DSubdivisionsUseStoredShapesAndBothYFacesAreInclusive() {
         Claim parent = claim(5L, OWNER, 0, 0, 20, 20);
         Claim subdivision = subdivision(parent, 6L, 0, 0, 10, 10);
         subdivision.set3D(true);
+        subdivision.greaterBoundaryCorner.setY(70);
         subdivision.setShapedCorners(lShape());
 
-        assertFalse(subdivision.isShaped());
-        assertFalse(subdivision.isShapedSubdivision());
+        assertTrue(subdivision.isShapedSubdivision());
+        assertTrue(subdivision.contains(new Location(null, 1, 64, 1), false, false));
+        assertTrue(subdivision.contains(new Location(null, 1, 70.99, 1), false, false));
+        assertFalse(subdivision.contains(new Location(null, 1, 63.99, 1), false, false));
+        assertFalse(subdivision.contains(new Location(null, 1, 71, 1), false, false));
+        assertFalse(subdivision.contains(new Location(null, 8, 64, 1), false, false));
+        assertEquals(subdivision.getClaimBounds(), new Claim(subdivision).getClaimBounds());
+
+        parent.set3D(true);
+        parent.setShapedCorners(lShape());
+        assertFalse(parent.isShaped());
+        assertTrue(parent.contains(new Location(null, 8, 64, 1), false, false));
     }
 
     @Test
@@ -94,7 +104,7 @@ class ShapedSubdivisionTest {
     }
 
     @Test
-    void singleColumnSubdivisionsStillUseExactShapedParentContainment() throws Exception {
+    void singleColumnSubdivisionsStillUseExactShapedParentContainment() {
         Claim parent = claim(13L, OWNER, 0, 0, 10, 10);
         parent.setShapedCorners(lShape());
         World world = mock(World.class);
@@ -102,16 +112,12 @@ class ShapedSubdivisionTest {
         Claim outside = subdivision(parent, 15L, 8, 1, 8, 2);
         inside.lesserBoundaryCorner.setWorld(world);
         outside.lesserBoundaryCorner.setWorld(world);
-        DataStore store = mock(DataStore.class, CALLS_REAL_METHODS);
-        Method contains = DataStore.class.getDeclaredMethod("containsChild", Claim.class, Claim.class);
-        contains.setAccessible(true);
-
-        assertTrue((Boolean) contains.invoke(store, parent, inside));
-        assertFalse((Boolean) contains.invoke(store, parent, outside));
+        assertTrue(DataStore.containsChild(parent, inside));
+        assertFalse(DataStore.containsChild(parent, outside));
     }
 
     /** An L covering x 0..4 for all z, plus z 4..10 for all x. */
-    private static List<OrthogonalPoint2i> lShape() {
+    static List<OrthogonalPoint2i> lShape() {
         return Arrays.asList(
             new OrthogonalPoint2i(0, 0),
             new OrthogonalPoint2i(4, 0),

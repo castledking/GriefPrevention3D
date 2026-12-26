@@ -2,6 +2,9 @@ package com.griefprevention.visualization.impl;
 
 import com.griefprevention.compat.ClientVersionCompat;
 import com.griefprevention.compat.MaterialTagCompat;
+import com.griefprevention.geometry.OrthogonalEdge2i;
+import com.griefprevention.geometry.OrthogonalPoint2i;
+import com.griefprevention.geometry.OrthogonalPolygon;
 import com.griefprevention.util.IntVector;
 import com.griefprevention.visualization.BlockBoundaryRenderer;
 import com.griefprevention.visualization.BlockBoundaryVisualization;
@@ -288,7 +291,11 @@ public class FakeBlockVisualization extends BlockBoundaryVisualization {
 
         Set<IntVector> corners = new LinkedHashSet<>();
         Set<IntVector> sides = new LinkedHashSet<>();
-        plan3DMarkers(area, GriefPrevention.getWorldMinY(world), GriefPrevention.getWorldMaxY(world), corners, sides);
+        if (claim.isShapedSubdivision()) {
+            planShaped3DMarkers(area, claim.getBoundaryPolygon(), corners, sides);
+        } else {
+            plan3DMarkers(area, worldMinY, worldMaxY, corners, sides);
+        }
 
         for (IntVector sideVector : sides) {
             addDisplayed3D(displayZone, sideVector, addSide);
@@ -296,6 +303,30 @@ public class FakeBlockVisualization extends BlockBoundaryVisualization {
         for (IntVector cornerVector : corners) {
             addDisplayed3D(displayZone, cornerVector, addCorner);
         }
+    }
+
+    /** Mark both faces of the actual outline, including the inward turns of concave shapes. */
+    static void planShaped3DMarkers(@NotNull BoundingBox area, @NotNull OrthogonalPolygon polygon,
+            @NotNull Set<IntVector> corners, @NotNull Set<IntVector> sides) {
+        int minY = area.getMinY();
+        int maxY = area.getMaxY();
+        for (int y : minY == maxY ? new int[] {minY} : new int[] {minY, maxY}) {
+            for (OrthogonalEdge2i edge : polygon.edges()) {
+                OrthogonalPoint2i start = edge.start();
+                OrthogonalPoint2i end = edge.end();
+                corners.add(new IntVector(start.x(), y, start.z()));
+                if (maxY - minY >= 2) {
+                    sides.add(new IntVector(start.x(), y == minY ? y + 1 : y - 1, start.z()));
+                }
+                if (edge.length() > 1) {
+                    int dx = Integer.compare(end.x(), start.x());
+                    int dz = Integer.compare(end.z(), start.z());
+                    sides.add(new IntVector(start.x() + dx, y, start.z() + dz));
+                    sides.add(new IntVector(end.x() - dx, y, end.z() - dz));
+                }
+            }
+        }
+        sides.removeAll(corners);
     }
 
     /**

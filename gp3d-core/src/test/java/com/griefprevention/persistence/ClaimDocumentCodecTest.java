@@ -99,6 +99,28 @@ class ClaimDocumentCodecTest
     }
 
     @Test
+    void persistsHeightAndCutoutOfNestedVolumeWithoutReinterpretingLegacyRoots() throws Exception
+    {
+        String outline = "Shape Corners:\n- 0,0\n- 8,0\n- 8,3\n- 3,3\n- 3,8\n- 0,8\n";
+        String volume = minimalClaim(2L).replace("Is3D: false", "Is3D: true")
+                .replace("world;0;0;0", "world;0;-3;0").replace("world;1;1;1", "world;8;7;8") + outline;
+        assertFalse(codec.decodeTree(volume, 2L, 0L).get(0).snapshot().bounds().isShaped());
+        String tree = minimalClaim(1L).replace("world;0;0;0", "world;0;-64;0")
+                .replace("world;1;1;1", "world;8;319;8") + "Children:\n  '2':\n"
+                + indent(volume.replace("Parent Claim ID: -1", "Parent Claim ID: 1"), 4);
+        List<ClaimDocument> docs = codec.decodeTree(tree, 1L, 0L);
+        String saved = codec.encodeTree(byId(docs).get(1L), docs);
+        ClaimSnapshot child = byId(codec.decodeTree(saved, 1L, 0L)).get(2L).snapshot();
+        assertTrue(child.threeDimensional());
+        assertTrue(child.bounds().isShaped());
+        assertTrue(child.contains("world", 3, -3, 8, false));
+        assertTrue(child.contains("world", 8, 7, 3, false));
+        assertFalse(child.contains("world", 8, 7, 4, false));
+        assertFalse(child.contains("world", 3, 8, 8, false));
+        assertFalse(child.contains("world", 3, -4, 8, false));
+    }
+
+    @Test
     void rejectsConflictingNestedParentIds()
     {
         String yaml = minimalClaim(1L)

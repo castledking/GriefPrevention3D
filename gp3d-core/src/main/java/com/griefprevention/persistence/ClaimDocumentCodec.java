@@ -293,8 +293,9 @@ public final class ClaimDocumentCodec
                 greater.z
         );
         ClaimBounds bounds = rectangle;
-        // A 2D claim or 2D subdivision may be shaped; Paper loads Shape Corners for both.
-        if (!threeDimensional && !shapeCorners.isEmpty())
+        // Subdivision outlines and their vertical range are independent. Keep the legacy
+        // interpretation of top-level 3D records, which may contain unused corner data.
+        if ((!threeDimensional || effectiveParentId != null) && !shapeCorners.isEmpty())
         {
             List<OrthogonalPoint2i> closedPath = new ArrayList<>(shapeCorners);
             if (!closedPath.get(0).equals(closedPath.get(closedPath.size() - 1)))

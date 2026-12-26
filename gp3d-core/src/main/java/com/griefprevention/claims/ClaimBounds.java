@@ -189,7 +189,7 @@ public final class ClaimBounds
         return columns().intersects(other.columns());
     }
 
-    private CellRegion columns()
+    CellRegion columns()
     {
         return polygon == null ? CellRegion.rectangle(minX, minZ, maxX, maxZ) : polygon.cellRegion();
     }

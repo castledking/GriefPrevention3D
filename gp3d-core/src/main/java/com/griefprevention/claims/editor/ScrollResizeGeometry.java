@@ -1,5 +1,7 @@
 package com.griefprevention.claims.editor;
 
+import com.griefprevention.claims.ClaimBounds;
+import com.griefprevention.geometry.OrthogonalDirection;
 import com.griefprevention.geometry.OrthogonalEdge2i;
 import com.griefprevention.geometry.OrthogonalPoint2i;
 import com.griefprevention.geometry.OrthogonalPolygon;
@@ -254,6 +256,47 @@ public final class ScrollResizeGeometry
         int dx = Integer.compare(edge.end().x(), edge.start().x());
         int dz = Integer.compare(edge.end().z(), edge.start().z());
         return area2 > 0 ? new int[] {dz, -dx} : new int[] {-dz, dx};
+    }
+
+    /**
+     * Move one side of a shaped preview. Aim at a corner from the front of the intended
+     * wall to choose between its two edges. A steep look at a filled column can instead
+     * move the floor or ceiling of a volume. The parent and siblings are checked on commit.
+     */
+    public static @Nullable ClaimBounds shapedStep(
+            @NotNull ClaimBounds bounds, boolean volume, double eyeX, double eyeY, double eyeZ,
+            double lookX, double lookY, double lookZ, int scroll)
+    {
+        OrthogonalPolygon polygon = bounds.polygon();
+        if (polygon == null || (scroll != -1 && scroll != 1)) return null;
+        if (volume && Math.abs(lookY) > VERTICAL_LOOK_THRESHOLD)
+        {
+            Face face = sideOnAxis(eyeY, lookY, bounds.minY(), bounds.maxY() + 1.0, Face.DOWN, Face.UP);
+            double plane = face == Face.UP ? bounds.maxY() + 1.0 : bounds.minY();
+            double distance = (plane - eyeY) / lookY;
+            if (distance >= 0 && bounds.containsColumn((int) Math.floor(eyeX + distance * lookX),
+                    (int) Math.floor(eyeZ + distance * lookZ)))
+            {
+                int amount = directedStep(scroll, face.dy * lookY);
+                int min = bounds.minY() - (face == Face.DOWN ? amount : 0);
+                int max = bounds.maxY() + (face == Face.UP ? amount : 0);
+                if (min > max) return null;
+                return ClaimBounds.shaped(polygon, min, max);
+            }
+        }
+        if (Math.abs(lookX) + Math.abs(lookZ) < 1.0E-9) return null;
+        Integer edge = rayEdge(polygon, eyeX, eyeZ, lookX, lookZ);
+        if (edge == null) edge = ClaimExtension.facedSegment(polygon, eyeX, eyeZ, lookX, lookZ);
+        if (edge == null) return null;
+        int[] normal = outwardNormal(polygon, edge);
+        OrthogonalDirection direction = normal[0] != 0
+                ? (normal[0] > 0 ? OrthogonalDirection.EAST : OrthogonalDirection.WEST)
+                : (normal[1] > 0 ? OrthogonalDirection.SOUTH : OrthogonalDirection.NORTH);
+        int amount = directedStep(scroll, normal[0] * lookX + normal[1] * lookZ);
+        // Editing a temporary polygon requires no persisted claim or player identity.
+        ClaimEditResult result = ClaimExtension.expandSegment(0L, true, polygon, edge, direction, amount);
+        OrthogonalPolygon next = result.success() ? result.preview().polygon() : null;
+        return next == null ? null : ClaimBounds.shaped(next, bounds.minY(), bounds.maxY());
     }
 
     /**

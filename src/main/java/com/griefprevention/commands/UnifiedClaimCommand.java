@@ -366,6 +366,12 @@ public class UnifiedClaimCommand extends UnifiedCommandHandler {
                     }
                     if (plugin.config_claims_allowShapedSubClaims) {
                         modes = java.util.stream.Stream.concat(modes, java.util.stream.Stream.of("shapedsubdivide"));
+                        if (plugin.config_claims_allow3DSubdivisions
+                                && sender.hasPermission("griefprevention.3dshapedsubdivideclaims")
+                                && sender.hasPermission("griefprevention.shapedsubdivideclaims")
+                                && sender.hasPermission("griefprevention.3dsubdivideclaims")) {
+                            modes = java.util.stream.Stream.concat(modes, java.util.stream.Stream.of("3dshaped"));
+                        }
                     }
                     return modes
                             .filter(mode -> mode.toLowerCase().startsWith(prefix))

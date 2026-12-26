@@ -61,10 +61,18 @@ Keep GP3D's combat timeout above zero. Both combatants use that timer, even when
   AllowShapedClaims: false
   AllowShapedSubClaims: false
   ```
-  Set to **true** to enable non-rectangular claims & subdivisions.
-  `/shapedclaims`
-  `/shapedsubdivideclaims`
-  Use this command to switch to the shaped claims mode.
+  Enable `AllowShapedClaims` for `/shapedclaims` and `AllowShapedSubClaims` for shaped subdivisions.
+  Use `/ssc` for an ordinary shaped subdivision. To give it a floor and ceiling, enable
+  `Allow3DSubdivisions` as well and use `/3dssc`, `/3dshapedsubdivideclaims` or `/claim mode 3dshaped`.
+
+  1. Right-click the first corner inside your claim with a golden shovel. Its Y sets the starting level.
+  2. Trace the outline along X and Z, then click the first column again. The outline stays flat on uneven terrain.
+  3. Click any block at the other height in the same world. For example, starting at Y=70 and ending at
+     Y=66 includes all five layers from 66 through 70. The same Y creates a single layer.
+
+  Both heights must fit the parent claim. Volumes can stack in the same columns if they share no layers.
+  The Paper permission is `griefprevention.3dshapedsubdivideclaims`. The ordinary 3D and shaped subdivision
+  permissions must also be available. Use `/bc` to return to basic mode.
 ####
 - **Merge Claims**
   Merge two of your claims into a single larger claim.
@@ -111,11 +119,11 @@ Keep GP3D's combat timeout above zero. Both combatants use that timer, even when
   - Existing nearby claims auto-grant neighbor trust to each other, cleaned up automatically when claims are abandoned.
 ####
 - **Scroll Resize**
-  `/scrollresize`
-  Resize a claim or subdivision with your mouse wheel while holding the claim tool, with a live preview of the new
-  boundary. Scrolling up pushes the side you are facing away from you, scrolling down pulls it toward you. Right-click
-  applies the resize; left-click, drop, or swapping hands cancels it. Works on 3D subdivisions and shaped claims, down
-  to a single block.
+  Hold the shovel and use `/scrollresize` or `/sr`. Aim at a wall and scroll to preview a change.
+  At a corner, face the wall you want to move. The tool selects one adjoining edge automatically.
+  Look straight up or down through the footprint to move a 3D ceiling or floor. Scroll up to push the
+  selected face away and down to pull it closer. Right-click to apply. On Paper, left-click, drop
+  or swap hands to cancel.
 ####
 - **Wither Explosion Toggle**
   `/witherexplosions`

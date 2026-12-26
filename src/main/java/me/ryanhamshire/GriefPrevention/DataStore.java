@@ -23,6 +23,7 @@ import com.griefprevention.geometry.CellRegion;
 import com.griefprevention.persistence.ClaimDataSchema;
 
 import com.google.common.io.Files;
+import com.griefprevention.claims.ClaimPlacement;
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.claims.ClaimSnapshotIndex;
 import com.griefprevention.claims.ShapedClaimSettings;
@@ -597,14 +598,7 @@ public abstract class DataStore {
                 newClaim.parent.children.add(newClaim);
             }
 
-            // 3D subdivisions need to be added to chunk claims map so getClaimAt can find
-            // them
-            if (newClaim.is3D()) {
-                addToChunkClaimMap(newClaim);
-            }
-
-            newClaim.inDataStore = true;
-            this.indexClaimSnapshot(newClaim);
+            registerSubdivisionTree(newClaim);
             if (writeToStorage) {
                 this.saveClaim(newClaim);
             }
@@ -614,18 +608,11 @@ public abstract class DataStore {
         // add it and mark it as added
         this.claims.add(newClaim);
         this.claimIDMap.put(newClaim.id, newClaim);
-        for (Claim child : newClaim.children) {
-            this.claimIDMap.put(child.id, child);
-            child.inDataStore = true;
-            // 3D subdivisions need to be in chunk claim map so getClaimAt can find them
-            if (child.is3D()) {
-                addToChunkClaimMap(child);
-            }
-        }
+        for (Claim child : newClaim.children) registerSubdivisionTree(child);
         addToChunkClaimMap(newClaim);
 
         newClaim.inDataStore = true;
-        this.indexClaimTree(newClaim);
+        this.indexClaimSnapshot(newClaim);
 
         // except for administrative claims (which have no owner), update the owner's
         // playerData with the new claim
@@ -641,6 +628,16 @@ public abstract class DataStore {
         if (writeToStorage) {
             this.saveClaim(newClaim);
         }
+    }
+
+    // SQL links children after loading all roots, while YAML already has a full tree. In both
+    // cases cached queries must see nested 3D children in the same chunks as freshly created ones.
+    void registerSubdivisionTree(Claim child) {
+        child.inDataStore = true;
+        if (child.id != null) this.claimIDMap.put(child.id, child);
+        addToChunkClaimMap(child);
+        indexClaimSnapshot(child);
+        for (Claim descendant : child.children) registerSubdivisionTree(descendant);
     }
 
     private void addToChunkClaimMap(Claim claim) {
@@ -799,43 +796,13 @@ public abstract class DataStore {
                 : () -> this.getMessage(Messages.ResizeClaimInsufficientArea, minimum);
     }
 
-    private boolean containsChild(@NotNull Claim parentCandidate, @NotNull Claim child) {
-        Location lesser = child.getLesserBoundaryCorner();
-        Location greater = child.getGreaterBoundaryCorner();
-        World world = Objects.requireNonNull(lesser.getWorld());
-        int minX = Math.min(lesser.getBlockX(), greater.getBlockX());
-        int maxX = Math.max(lesser.getBlockX(), greater.getBlockX());
-        int minZ = Math.min(lesser.getBlockZ(), greater.getBlockZ());
-        int maxZ = Math.max(lesser.getBlockZ(), greater.getBlockZ());
-        int childMinY = Math.min(lesser.getBlockY(), greater.getBlockY());
-        int childMaxY = Math.max(lesser.getBlockY(), greater.getBlockY());
+    static boolean containsChild(@NotNull Claim parent, @NotNull Claim child) {
+        return ClaimPlacement.fitsInParent(parent.getSnapshot(), child.getClaimBounds(), child.is3D());
+    }
 
-        // Shaped parents need exact X/Z containment checks for each occupied child column.
-        // A simple corner check can miss concave boundary escapes.
-        if (parentCandidate.isShaped()) {
-            CellRegion childColumns = child.isShaped()
-                    ? child.getBoundaryPolygon().cellRegion()
-                    : CellRegion.rectangle(minX, minZ, maxX, maxZ);
-            return parentCandidate.getBoundaryPolygon().cellRegion().containsAll(childColumns);
-        }
-
-        boolean cornersInside = parentCandidate.contains(new Location(world, minX, childMinY, minZ), true, false)
-                && parentCandidate.contains(new Location(world, minX, childMinY, maxZ), true, false)
-                && parentCandidate.contains(new Location(world, maxX, childMinY, minZ), true, false)
-                && parentCandidate.contains(new Location(world, maxX, childMinY, maxZ), true, false);
-        if (!cornersInside) {
-            return false;
-        }
-
-        if (parentCandidate.is3D()) {
-            Location parentLesser = parentCandidate.getLesserBoundaryCorner();
-            Location parentGreater = parentCandidate.getGreaterBoundaryCorner();
-            int parentMinY = Math.min(parentLesser.getBlockY(), parentGreater.getBlockY());
-            int parentMaxY = Math.max(parentLesser.getBlockY(), parentGreater.getBlockY());
-            return childMinY >= parentMinY && childMaxY <= parentMaxY;
-        }
-
-        return true;
+    private static boolean validShapedHeight(@NotNull World world, int minY, int maxY) {
+        // Bukkit's build ceiling is exclusive. A single occupied layer is a valid subdivision.
+        return minY >= GriefPrevention.getWorldMinY(world) && maxY < GriefPrevention.getWorldMaxY(world);
     }
 
     // turns a location into a string, useful in data storage
@@ -1166,22 +1133,7 @@ public abstract class DataStore {
                             continue;
                         if (!claim.is3D())
                             continue;
-                        // Prefer smallest Y-range, then area
-                        if (better3D == null) {
-                            better3D = claim;
-                        } else {
-                            int currentYRange = claim.getGreaterBoundaryCorner().getBlockY()
-                                    - claim.getLesserBoundaryCorner().getBlockY();
-                            int bestYRange = better3D.getGreaterBoundaryCorner().getBlockY()
-                                    - better3D.getLesserBoundaryCorner().getBlockY();
-
-                            // Prefer the claim with smaller Y-range (more specific), or smaller area if
-                            // Y-ranges are equal
-                            if (currentYRange < bestYRange ||
-                                    (currentYRange == bestYRange && claim.getArea() < better3D.getArea())) {
-                                better3D = claim;
-                            }
-                        }
+                        if (moreSpecificVolume(claim, better3D)) better3D = claim;
                     }
                     if (better3D != null) {
                         return better3D;
@@ -1270,26 +1222,10 @@ public abstract class DataStore {
             // For 3D claims, verify Y coordinate
             if (claim.is3D()) {
                 if (claim.containsY(location.getBlockY())) {
-                    // If we don't have a 3D claim yet, or this one is more specific (smaller
-                    // Y-range), take it
-                    if (smallest3DClaim == null) {
-                        smallest3DClaim = claim;
-                    } else {
-                        // Calculate Y-range for both claims
-                        int currentYRange = claim.getGreaterBoundaryCorner().getBlockY()
-                                - claim.getLesserBoundaryCorner().getBlockY();
-                        int smallestYRange = smallest3DClaim.getGreaterBoundaryCorner().getBlockY()
-                                - smallest3DClaim.getLesserBoundaryCorner().getBlockY();
-
-                        // Prefer the claim with smaller Y-range (more specific), or smaller area if
-                        // Y-ranges are equal
-                        if (currentYRange < smallestYRange ||
-                                (currentYRange == smallestYRange && claim.getArea() < smallest3DClaim.getArea())) {
-                            smallest3DClaim = claim;
-                        }
-                    }
-                } else {
-                    // 3D claim doesn't contain Y coordinate, treat it as a regular claim fallback
+                    if (moreSpecificVolume(claim, smallest3DClaim)) smallest3DClaim = claim;
+                } else if (!claim.isShapedSubdivision()) {
+                    // Legacy rectangular claims may be a fallback for height-agnostic lookups.
+                    // A shaped volume outside this layer must leave the parent's permissions intact.
                     if (smallestClaim == null || claim.getArea() < smallestClaim.getArea()) {
                         smallestClaim = claim;
                     }
@@ -1393,6 +1329,17 @@ public abstract class DataStore {
 
         // Return the most specific claim found at this location
         return result;
+    }
+
+    private static boolean moreSpecificVolume(Claim candidate, @Nullable Claim current) {
+        if (current == null) return true;
+        if (candidate.getYHeight() != current.getYHeight()) return candidate.getYHeight() < current.getYHeight();
+        if (candidate.getArea() != current.getArea()) return candidate.getArea() < current.getArea();
+        // A child can share both faces and the full outline with its parent.
+        for (Claim ancestor = candidate.parent; ancestor != null; ancestor = ancestor.parent) {
+            if (ancestor == current) return true;
+        }
+        return false;
     }
 
     private void collectClaimsContaining(Claim claim, Location location, boolean ignoreHeight, boolean ignoreSubclaims,
@@ -1673,9 +1620,34 @@ public abstract class DataStore {
             @NotNull Claim parent,
             @Nullable Player creatingPlayer)
     {
+        return createShapedSubdivision(world, polygon, parent, creatingPlayer,
+                parent.getLesserBoundaryCorner().getBlockY(), GriefPrevention.getWorldMaxY(world), false);
+    }
+
+    /** Extrude the outline between two inclusive block levels. Either face may be selected first. */
+    synchronized public CreateClaimResult createShapedSubdivision(
+            @NotNull World world, @NotNull OrthogonalPolygon polygon, @NotNull Claim parent,
+            @Nullable Player creatingPlayer, int firstY, int secondY)
+    {
+        return createShapedSubdivision(world, polygon, parent, creatingPlayer,
+                Math.min(firstY, secondY), Math.max(firstY, secondY), true);
+    }
+
+    private CreateClaimResult createShapedSubdivision(
+            @NotNull World world, @NotNull OrthogonalPolygon polygon, @NotNull Claim parent,
+            @Nullable Player creatingPlayer, int minY, int maxY, boolean threeDimensional)
+    {
         CreateClaimResult result = new CreateClaimResult();
 
-        if (parent.is3D())
+        if (!world.equals(parent.getLesserBoundaryCorner().getWorld())
+                || (threeDimensional && !validShapedHeight(world, minY, maxY)))
+        {
+            result.claim = parent;
+            result.denialMessage = () -> this.getMessage(Messages.ShapedSubdivisionOutsideParent);
+            return result;
+        }
+
+        if (!threeDimensional && parent.is3D())
         {
             result.succeeded = false;
             result.denialMessage = () -> this.getMessage(Messages.ShapedSubdivisionOn3DClaim);
@@ -1691,8 +1663,6 @@ public abstract class DataStore {
 
         // Subdivisions carve up land the owner already paid for, so claim size minimums don't apply.
 
-        int minY = parent.getLesserBoundaryCorner().getBlockY();
-        int maxY = GriefPrevention.getWorldMaxY(world);
         Location lesserBoundaryCorner = new Location(world, polygon.minX(), minY, polygon.minZ());
         Location greaterBoundaryCorner = new Location(world, polygon.maxX(), maxY, polygon.maxZ());
 
@@ -1706,7 +1676,7 @@ public abstract class DataStore {
                 new ArrayList<>(),
                 false,
                 null,
-                false);
+                threeDimensional);
         newClaim.parent = parent;
         newClaim.setShapedCorners(polygon.corners());
 
@@ -1749,8 +1719,6 @@ public abstract class DataStore {
             return result;
         }
 
-        this.addClaim(newClaim, true);
-
         // First-child subdivisions persist a copy of the parent's trust, matching createClaim().
         if (parent.parent == null)
         {
@@ -1772,6 +1740,8 @@ public abstract class DataStore {
             newClaim.addManager(creatingPlayer.getUniqueId().toString());
         }
 
+        // Persist the final inherited trust in the same write as the geometry.
+        this.addClaim(newClaim, true);
         result.succeeded = true;
         result.claim = newClaim;
         return result;
@@ -2819,6 +2789,16 @@ public abstract class DataStore {
     // see CreateClaim() for details on return value
     synchronized public CreateClaimResult resizeClaim(Claim claim, int newx1, int newx2, int newy1, int newy2,
             int newz1, int newz2, Player resizingPlayer) {
+        if (claim.is3D() && claim.isShapedSubdivision()) {
+            OrthogonalPolygon outline = claim.getBoundaryPolygon();
+            // A pair of corners can move the faces, but cannot describe an edited polygon.
+            if (Math.min(newx1, newx2) != outline.minX() || Math.max(newx1, newx2) != outline.maxX()
+                    || Math.min(newz1, newz2) != outline.minZ() || Math.max(newz1, newz2) != outline.maxZ()) {
+                return new CreateClaimResult();
+            }
+            return applyShapedGeometry(claim, outline, newy1, newy2);
+        }
+
         // Allow 3D single-layer subdivisions to expand vertically when resizing.
         // PlayerEventHandler computes newy1/newy2 based on the drag direction,
         // including the
@@ -2833,6 +2813,14 @@ public abstract class DataStore {
 
         // if succeeded
         if (result.succeeded) {
+            for (Claim child : claim.children) {
+                if (child.inDataStore && child.is3D() && child.isShapedSubdivision() && !containsChild(result.claim, child)) {
+                    result.succeeded = false;
+                    result.claim = child;
+                    result.denialMessage = () -> this.getMessage(Messages.ResizeFailOverlapSubdivision);
+                    return result;
+                }
+            }
             removeFromChunkClaimMap(claim); // remove the old boundary from the chunk cache
             // copy the boundary from the claim created in the dry run of createClaim() to
             // our existing claim
@@ -2864,11 +2852,18 @@ public abstract class DataStore {
             @NotNull PlayerData playerData,
             @NotNull Claim claim,
             @NotNull OrthogonalPolygon polygon) {
+        return updateShapedClaim(player, playerData, claim, polygon,
+                claim.getLesserBoundaryCorner().getBlockY(), claim.getGreaterBoundaryCorner().getBlockY());
+    }
+
+    /** Update the footprint and both faces atomically. A 2D claim keeps its original depth. */
+    synchronized public CreateClaimResult updateShapedClaim(
+            @NotNull Player player, @NotNull PlayerData playerData, @NotNull Claim claim,
+            @NotNull OrthogonalPolygon polygon, int firstY, int secondY) {
         CreateClaimResult result = new CreateClaimResult();
 
-        if (claim.is3D()) {
-            result.succeeded = false;
-            result.denialMessage = () -> "Shaped editing only works on 2D claims.";
+        if (claim.is3D() && !claim.isShapedSubdivision()) {
+            result.denialMessage = () -> this.getMessage(Messages.ShapedSubdivisionOutsideParent);
             return result;
         }
 
@@ -2883,13 +2878,6 @@ public abstract class DataStore {
             result.denialMessage = minimumFailure;
             return result;
         }
-
-        int newx1 = polygon.minX();
-        int newx2 = polygon.maxX();
-        int newz1 = polygon.minZ();
-        int newz2 = polygon.maxZ();
-        int newy1 = claim.getLesserBoundaryCorner().getBlockY();
-        int newy2 = claim.getGreaterBoundaryCorner().getBlockY();
 
         // Subdivisions carve up land the owner already paid for, so they never move claim blocks.
         if (!isSubdivision) {
@@ -2911,6 +2899,24 @@ public abstract class DataStore {
                     return result;
                 }
             }
+        }
+
+        return applyShapedGeometry(claim, polygon, firstY, secondY);
+    }
+
+    private CreateClaimResult applyShapedGeometry(Claim claim, OrthogonalPolygon polygon, int firstY, int secondY) {
+        CreateClaimResult result = new CreateClaimResult();
+        World world = Objects.requireNonNull(claim.getLesserBoundaryCorner().getWorld());
+        int newx1 = polygon.minX();
+        int newx2 = polygon.maxX();
+        int newz1 = polygon.minZ();
+        int newz2 = polygon.maxZ();
+        int newy1 = claim.is3D() ? Math.min(firstY, secondY) : claim.getLesserBoundaryCorner().getBlockY();
+        int newy2 = claim.is3D() ? Math.max(firstY, secondY) : claim.getGreaterBoundaryCorner().getBlockY();
+        if (claim.is3D() && !validShapedHeight(world, newy1, newy2)) {
+            result.claim = claim.parent;
+            result.denialMessage = () -> this.getMessage(Messages.ShapedSubdivisionOutsideParent);
+            return result;
         }
 
         Claim candidate = new Claim(claim);
@@ -2937,8 +2943,8 @@ public abstract class DataStore {
             }
         }
 
-        if (isSubdivision) {
-            Claim parent = Objects.requireNonNull(claim.parent);
+        if (claim.parent != null) {
+            Claim parent = claim.parent;
             if (!containsChild(parent, candidate)) {
                 result.succeeded = false;
                 result.claim = parent;
@@ -2967,13 +2973,7 @@ public abstract class DataStore {
                 }
 
                 if (candidate.overlaps(otherClaim)) {
-                    // Check if overlapping claim is owned by the same player - if so, return it for merging
-                    if (!claim.isAdminClaim() && player.getUniqueId().equals(claim.getOwnerID())
-                            && player.getUniqueId().equals(otherClaim.getOwnerID())) {
-                        result.succeeded = false;
-                        result.claim = otherClaim;
-                        return result;
-                    }
+                    // The caller can offer a merge when both claims have the same owner.
                     result.succeeded = false;
                     result.claim = otherClaim;
                     return result;
@@ -3134,6 +3134,9 @@ public abstract class DataStore {
                         continue;
                     }
 
+                    // A rectangular resize may fit into the unclaimed notch of a shaped sibling.
+                    if (sibling.isShaped() && !newClaim.overlaps(sibling)) continue;
+
                     BoundingBox siblingBox = new BoundingBox(sibling);
 
                     boolean xOverlap = newMinX <= siblingBox.getMaxX() && newMaxX >= siblingBox.getMinX();
@@ -3195,7 +3198,12 @@ public abstract class DataStore {
                 int childMinZ = childMin.getBlockZ();
                 int childMaxZ = childMax.getBlockZ();
 
-                if (isSubdivision) {
+                if (child.is3D() && child.isShapedSubdivision()) {
+                    if (!containsChild(newClaim, child)) {
+                        GriefPrevention.sendMessage(player, TextMode.Err, Messages.ResizeFailSubdivision);
+                        return;
+                    }
+                } else if (isSubdivision) {
                     // Nested children require 1-block inset from parent bounds on all sides
                     boolean violatesInsetX = childMinX < newMinX + inset || childMaxX > newMaxX - inset;
                     boolean violatesInsetZ = childMinZ < newMinZ + inset || childMaxZ > newMaxZ - inset;

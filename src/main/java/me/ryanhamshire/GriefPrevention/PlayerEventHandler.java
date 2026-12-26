@@ -1070,6 +1070,18 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
     }
 
     // when a player dies...
+    @EventHandler
+    public void onShapedVolumeWorldChange(org.bukkit.event.player.PlayerChangedWorldEvent event) {
+        clearShapedVolume(this.dataStore.getPlayerData(event.getPlayer().getUniqueId()));
+    }
+
+    private static void clearShapedVolume(PlayerData data) {
+        if (data.shovelMode != ShovelMode.ShapedSubdivide3D) return;
+        data.shovelMode = ShovelMode.Basic;
+        data.claimSubdividing = null;
+        data.setClaimEditorSession(null);
+    }
+
     private final HashMap<UUID, Long> deathTimestamps = new HashMap<>();
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -1077,6 +1089,7 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
         // FEATURE: prevent death message spam by implementing a "cooldown period" for
         // death messages
         Player player = event.getEntity();
+        clearShapedVolume(this.dataStore.getPlayerData(player.getUniqueId()));
         Long lastDeathTime = this.deathTimestamps.get(player.getUniqueId());
         long now = Calendar.getInstance().getTimeInMillis();
         if (
@@ -1115,6 +1128,7 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
         UUID playerID = player.getUniqueId();
         GriefPrevention.clearErrorMessageCooldowns(playerID);
         PlayerData playerData = this.dataStore.getPlayerData(playerID);
+        clearShapedVolume(playerData);
         boolean isBanned;
 
         // If player is not trapped in a portal and has a pending rescue task, remove
@@ -1963,6 +1977,7 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
             if (
                 playerData.shovelMode == ShovelMode.Shaped ||
                 playerData.shovelMode == ShovelMode.ShapedSubdivide ||
+                playerData.shovelMode == ShovelMode.ShapedSubdivide3D ||
                 playerData.shovelMode == ShovelMode.Merge
             ) {
                 playerData.shovelMode = ShovelMode.Basic;

@@ -221,7 +221,11 @@ public final class ClaimSnapshotIndex
         }
 
         // contains() implies the column intersection candidates() filters on for a single point.
-        if (!snapshot.contains(worldKey, x, y, z, ignoreHeight))
+        // A shaped subdivision does not extend through another floor when an inspection
+        // ignores the depth of a surface claim.
+        boolean ignoreY = ignoreHeight && !(snapshot.subdivision() && snapshot.threeDimensional()
+                && snapshot.bounds().isShaped());
+        if (!snapshot.contains(worldKey, x, y, z, ignoreY))
         {
             return best;
         }
@@ -229,7 +233,7 @@ public final class ClaimSnapshotIndex
         return best == null || compareAt(snapshot, best, y) < 0 ? snapshot : best;
     }
 
-    private static int compareAt(@NotNull ClaimSnapshot first, @NotNull ClaimSnapshot second, int y)
+    private int compareAt(@NotNull ClaimSnapshot first, @NotNull ClaimSnapshot second, int y)
     {
         boolean firstContainsY3D = first.threeDimensional() && first.bounds().containsY(y);
         boolean secondContainsY3D = second.threeDimensional() && second.bounds().containsY(y);
@@ -247,7 +251,27 @@ public final class ClaimSnapshotIndex
             }
         }
 
+        // A nested shaped volume can exactly match its parent's dimensions. Prefer
+        // its own trust list without changing legacy rectangular tie breaking.
+        if (firstContainsY3D && first.subdivision() && second.subdivision()
+                && (first.bounds().isShaped() || second.bounds().isShaped())
+                && first.bounds().area() == second.bounds().area())
+        {
+            int depthCompare = Integer.compare(depth(second), depth(first));
+            if (depthCompare != 0) return depthCompare;
+        }
         return compareBySpecificity(first, second);
+    }
+
+    private int depth(ClaimSnapshot claim)
+    {
+        int depth = 0;
+        while (claim != null && claim.parentId() != null && depth < snapshotsById.size())
+        {
+            claim = snapshotsById.get(claim.parentId());
+            depth++;
+        }
+        return depth;
     }
 
     private static int compareBySpecificity(@NotNull ClaimSnapshot first, @NotNull ClaimSnapshot second)

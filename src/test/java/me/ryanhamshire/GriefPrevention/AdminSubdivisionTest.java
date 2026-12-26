@@ -54,6 +54,24 @@ class AdminSubdivisionTest {
     }
 
     @Test
+    void nestedShapedVolumesInheritOwnershipButRespectExplicitStaffControl() {
+        Claim root = claim(21L, OWNER_ID, 0, 0, 20, 20);
+        Claim parent = subdivision(root, 22L, 0, 0, 15, 15);
+        Claim inner = subdivision(parent, 23L, 0, 0, 10, 10);
+        inner.set3D(true);
+        inner.setShapedCorners(ShapedSubdivisionTest.lShape());
+        Player owner = player(OWNER_ID);
+        assertEquals(OWNER_ID, inner.getOwnerID());
+        assertFalse(inner.isAdminClaim());
+        assertNull(inner.checkPermission(owner, ClaimPermission.Edit, null));
+        inner.setAdminSubdivision(true);
+        assertNotNull(inner.checkPermission(owner, ClaimPermission.Edit, null));
+        assertNotNull(inner.checkPermission(owner, ClaimPermission.Manage, null));
+        root.ownerID = null;
+        assertTrue(inner.isAdminClaim());
+    }
+
+    @Test
     void ownerLosesEditAndManageInsideAnAdministrativeSubdivision() {
         Claim parent = claim(1L, OWNER_ID, 0, 0, 20, 20);
         Claim subdivision = subdivision(parent, 2L, 4, 4, 8, 8);

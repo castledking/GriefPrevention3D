@@ -233,7 +233,7 @@ subcommands:
       enable: true
       commands: [mode]
       standalone: [basicclaims, shapedclaims, shapedclaim]
-      usage: "/claim mode <basic|2d|3d|shaped|shapedsubdivide|merge>"
+      usage: "/claim mode <basic|2d|3d|shaped|shapedsubdivide|3dshaped|merge>"
       description: Change your golden shovel claim mode.
       arguments:
         mode:
@@ -243,6 +243,7 @@ subcommands:
             3d: [3d]
             shaped: [shaped]
             shapedsubdivide: [shapedsubdivide, shapedsub]
+            3dshaped: [3dshaped]
             merge: [merge]
 
     # ------------------------------------------------------------------------
