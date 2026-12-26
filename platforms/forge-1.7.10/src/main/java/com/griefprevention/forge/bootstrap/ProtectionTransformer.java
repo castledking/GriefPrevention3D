@@ -46,7 +46,8 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
         final boolean players = type.equals("net.minecraft.server.management.ServerConfigurationManager");
         final boolean chunk = type.equals("net.minecraft.world.chunk.Chunk");
         final boolean hopper = type.equals("net.minecraft.tileentity.TileEntityHopper");
-        final boolean inventory = type.equals("net.minecraft.tileentity.TileEntityChest")
+        final boolean chest = type.equals("net.minecraft.tileentity.TileEntityChest");
+        final boolean inventory = chest
                 || hopper || type.equals("net.minecraft.inventory.InventoryLargeChest")
                 || type.equals("net.minecraft.entity.item.EntityMinecartContainer")
                 || type.equals("net.minecraft.tileentity.TileEntityDispenser")
@@ -139,6 +140,22 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
             }
             if ((inventory || custom) && slotMethod(method.access, key))
             {
+                // Track live references only for successful vanilla chest reads and writes.
+                // Extraction already transfers ownership of the returned stack.
+                if (chest && (key.equals("func_70301_a(I)" + STACK) || key.equals("func_70299_a(I" + STACK + ")V")))
+                {
+                    boolean read = key.endsWith(STACK);
+                    for (AbstractInsnNode insn : method.instructions.toArray())
+                    {
+                        if (insn.getOpcode() != (read ? ARETURN : RETURN)) continue;
+                        InsnList share = new InsnList();
+                        share.add(read ? new InsnNode(DUP) : new VarInsnNode(ALOAD, 2));
+                        share.add(new VarInsnNode(ALOAD, 0));
+                        share.add(new MethodInsnNode(INVOKESTATIC, MACHINE, "shared",
+                                "(" + STACK + "Lnet/minecraft/tileentity/TileEntityChest;)V", false));
+                        method.instructions.insertBefore(insn, share);
+                    }
+                }
                 guard(method, MACHINE, "inventory", OBJECT, 0, 0, key.endsWith("V") ? RETURN : ARETURN);
                 changes++;
             }

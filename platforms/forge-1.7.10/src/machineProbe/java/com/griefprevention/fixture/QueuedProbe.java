@@ -43,6 +43,13 @@ final class QueuedProbe
         return (restart ? 64 : 52) + (x - EDGE);
     }
 
+    // X=34 and the edge start in one claim. After shrinking, X=38 and the
+    // edge start in wilderness. A resize separates the two inventories each time.
+    private static boolean initiallyTogether(int x, boolean restart)
+    {
+        return restart ? x > EDGE : x < EDGE;
+    }
+
     static void start(World world, Block machine, boolean restart)
     {
         for (int x : new int[]{EDGE - 2, EDGE + 2})
@@ -54,6 +61,14 @@ final class QueuedProbe
             world.func_147449_b(EDGE, y + 1, Z, Blocks.field_150486_ae);
             IInventory chest = (IInventory) world.func_147438_o(EDGE, y + 1, Z);
             chest.func_70299_a(0, new ItemStack(Items.field_151045_i, 2));
+            if (initiallyTogether(x, restart))
+            {
+                world.func_147449_b(x, y + 2, Z, Blocks.field_150486_ae);
+                IInventory local = (IInventory) world.func_147438_o(x, y + 2, Z);
+                local.func_70299_a(1, new ItemStack(Items.field_151045_i, 5));
+                chest.func_70299_a(1, new ItemStack(Items.field_151045_i, 5));
+                chest.func_70299_a(3, new ItemStack(Items.field_151045_i, 2));
+            }
             ((Source) world.func_147438_o(x, 4, Z)).queueLevel = y;
         }
     }
@@ -61,10 +76,38 @@ final class QueuedProbe
     static class Source extends TileEntity
     {
         private int queueLevel;
+        private int chestY;
+        private ItemStack remote, local, inserted, extracted;
 
         @Override public void func_145845_h()
         {
+            if (remote != null && func_145831_w().func_147438_o(EDGE, chestY, Z) == null)
+            {
+                // The resize now prevents finding the remote tile. Use only references
+                // retained from the earlier tick, without calling any inventory methods.
+                remote.field_77994_a--;
+                local.field_77994_a--;
+                extracted.field_77994_a--;
+                inserted.field_77994_a--;
+                inserted.func_151001_c("Changed");
+                remote = local = extracted = inserted = null;
+                System.out.println("GP3D retained references exercised x=" + field_145851_c);
+            }
             if (queueLevel == 0) return;
+            if (initiallyTogether(field_145851_c, queueLevel == level(field_145851_c, true)))
+            {
+                chestY = queueLevel + 1;
+                IInventory chest = (IInventory) func_145831_w().func_147438_o(EDGE, chestY, Z);
+                IInventory own = (IInventory) func_145831_w().func_147438_o(field_145851_c, queueLevel + 2, Z);
+                local = own.func_70301_a(1);
+                remote = chest.func_70301_a(1);
+                inserted = new ItemStack(Items.field_151045_i, 7).func_151001_c("Original");
+                chest.func_70299_a(2, inserted);
+                extracted = chest.func_70298_a(3, 2);
+                own.func_70299_a(3, extracted);
+                remote.field_77994_a--;
+                local.field_77994_a--;
+            }
             func_145831_w().func_147464_a(field_145851_c, queueLevel, Z, delayed, 60);
             System.out.println("GP3D machine queued x=" + field_145851_c + " y=" + queueLevel);
             queueLevel = 0;
@@ -93,6 +136,17 @@ final class QueuedProbe
             ItemStack stack = ((IInventory) world.func_147438_o(EDGE, y + 1, Z)).func_70301_a(0);
             check(stack != null && stack.func_77973_b() == Items.field_151045_i && stack.field_77994_a == (allowed ? 1 : 2),
                     "remote stack from " + x + "," + y);
+            if (!pending && initiallyTogether(x, restart))
+            {
+                IInventory remote = (IInventory) world.func_147438_o(EDGE, y + 1, Z);
+                IInventory own = (IInventory) world.func_147438_o(x, y + 2, Z);
+                check(own.func_70301_a(1).field_77994_a == 3, "permitted retained stack after resize");
+                check(remote.func_70301_a(1).field_77994_a == 4, "protected retained stack after resize");
+                ItemStack inserted = remote.func_70301_a(2);
+                check(inserted.field_77994_a == 7 && "Original".equals(inserted.func_82833_r()), "inserted stack after resize");
+                check(remote.func_70301_a(3) == null && own.func_70301_a(3).field_77994_a == 1, "extracted stack after resize");
+                System.out.println("GP3D retained stack count, name and extraction checks passed x=" + x);
+            }
         }
     }
 }

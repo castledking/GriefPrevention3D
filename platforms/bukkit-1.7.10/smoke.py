@@ -201,6 +201,9 @@ def exercise(owner, guest, console, restart, machine):
                 console(None, "GP3D queued callback ran")
                 console(None, "GP3D queued callback ran")
                 probe("completedLive")
+            else:
+                # The newly enclosed chest must lose its shared stacks before shutdown.
+                console(None, "GP3D retained references exercised x=38")
 
 
 def run(java, root, port, restart):

@@ -1,16 +1,23 @@
 package com.griefprevention.forge.runtime;
 
+import com.google.common.collect.MapMaker;
 import cpw.mods.fml.relauncher.ReflectionHelper;
 import net.minecraft.block.Block;
 import net.minecraft.entity.Entity;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.inventory.InventoryLargeChest;
+import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.tileentity.TileEntityChest;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 
 import java.lang.reflect.Field;
+import java.util.Collections;
+import java.util.Map;
 import java.util.Random;
+import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.function.Predicate;
 
 /** Scope a tile or scheduled block update to its source. The platform supplies the claim lookup. */
@@ -32,6 +39,7 @@ public final class MachineHooks
         final World world;
         final int x, y, z;
         private final Origin previous;
+        private TileEntity machine;
 
         private Origin(World world, int x, int y, int z)
         {
@@ -52,9 +60,72 @@ public final class MachineHooks
 
     public static void tick(TileEntity tile)
     {
-        try (Origin ignored = new Origin(tile.func_145831_w(), tile.field_145851_c, tile.field_145848_d, tile.field_145849_e))
+        try (Origin origin = new Origin(tile.func_145831_w(), tile.field_145851_c, tile.field_145848_d, tile.field_145849_e))
         {
+            if (!tile.getClass().getName().startsWith("net.minecraft."))
+            {
+                origin.machine = tile;
+                ChestReferences.revalidate(tile);
+            }
             tile.func_145845_h();
+        }
+    }
+
+    public static void shared(ItemStack item, TileEntityChest chest)
+    {
+        Origin origin = MACHINE.get();
+        if (item == null || origin == null || origin.machine == null || chest.getClass() != TileEntityChest.class) return;
+        ChestReferences.remember(origin.machine, chest, item);
+    }
+
+    // Vanilla exposes live ItemStacks. A mod may legitimately edit one without another slot call.
+    // Recheck before that same tile runs again, detaching only stacks still in a now-inaccessible
+    // chest. Weak keys keep this bookkeeping from retaining unloaded tiles, worlds or stacks.
+    private static final class ChestReferences
+    {
+        private static final Field CONTENTS = ReflectionHelper.findField(TileEntityChest.class, "field_145985_p");
+        private static final Map<TileEntity, Map<TileEntityChest, Set<ItemStack>>> shared =
+                new MapMaker().weakKeys().makeMap();
+
+        static void remember(TileEntity machine, TileEntityChest chest, ItemStack item)
+        {
+            shared.computeIfAbsent(machine, key -> new WeakHashMap<>())
+                    .computeIfAbsent(chest, key -> Collections.newSetFromMap(new WeakHashMap<>()))
+                    .add(item);
+        }
+
+        static void revalidate(TileEntity machine)
+        {
+            Map<TileEntityChest, Set<ItemStack>> targets = shared.get(machine);
+            if (targets == null) return;
+            targets.entrySet().removeIf(entry -> {
+                TileEntityChest chest = entry.getKey();
+                Set<ItemStack> items = entry.getValue();
+                if (items.isEmpty()) return true;
+                // The normal chest permission check reads neighboring blocks. Never
+                // reload an unloaded target just to recheck an old reference.
+                World world = chest.func_145831_w();
+                if (!chest.func_145837_r() && world != null
+                        && world.func_72899_e(chest.field_145851_c, chest.field_145848_d, chest.field_145849_e)
+                        && inventory(chest)) return false;
+                try
+                {
+                    // Replace in place without notifying neighbors, clamping counts or
+                    // calling a guarded setter under the machine's revoked permissions.
+                    ItemStack[] contents = (ItemStack[]) CONTENTS.get(chest);
+                    for (int i = 0; i < contents.length; i++)
+                    {
+                        ItemStack item = contents[i];
+                        if (item != null && items.contains(item)) contents[i] = item.func_77946_l();
+                    }
+                }
+                catch (IllegalAccessException failure)
+                {
+                    throw new IllegalStateException("Cannot detach retained chest items", failure);
+                }
+                return true;
+            });
+            if (targets.isEmpty()) shared.remove(machine);
         }
     }
 
