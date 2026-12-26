@@ -8,6 +8,10 @@ from tempfile import TemporaryDirectory
 
 from split import ROOT, require
 
+# Modrinth can filter by Minecraft version and loader, but not by mapping generation.
+# Use a single listing per game. Stock Beta Quilt needs Gen1 server mappings.
+ORNITHE_FILES = {"b1.7.3": ("Gen1", "Gen2"), "1.7.10": ("Gen2", "Gen1")}
+
 
 def report(file, version):
     data = json.loads((ROOT / file).read_text(encoding="utf-8"))
@@ -46,6 +50,14 @@ def stage(version):
         ("quilt", "Quilt", quilt),
         ("legacy-fabric", "LegacyFabric", one(legacy, "legacy-fabric")),
     ]
+    for game, generations in ORNITHE_FILES.items():
+        for generation in generations:
+            # Gen2 uses the unqualified name in the historical build.
+            source = "OrnitheGen1" if generation == "Gen1" else "Ornithe"
+            filename = f"GriefPrevention3D-{source}-{game}.jar"
+            row, = [item for item in legacy if Path(item["path"]).name == filename]
+            require(row["modrinth"]["game_versions"] == [game], f"Wrong game for {filename}")
+            candidates.append(("ornithe", f"Ornithe{generation}-{game}", row))
     output = ROOT / "build/release-assets"
     manifest = f"GriefPrevention3D-{version}.json"
     artifacts = []
@@ -69,10 +81,16 @@ def stage(version):
                 require(loaders == [suffix], f"Wrong loader for {name}")
             require(targets and len(set(targets)) == len(targets), f"Invalid game versions for {name}")
             require(not set(row.get("held_versions", ())).intersection(targets), f"On hold: {name}")
-            title = f"{version}+{suffix}"
-            artifacts.append({"name": name, "bytes": size, "sha256": digest, "modrinth": {
-                "name": title, "version_number": title, "loaders": loaders, "game_versions": targets,
-            }})
+            number = title = f"{version}+{suffix}"
+            metadata = {"loaders": loaders, "game_versions": targets}
+            if suffix == "ornithe":
+                game, = targets
+                primary, alternate = ORNITHE_FILES[game]
+                number += f"-{game}"
+                title = f"{number} ({primary} default, {alternate} alternate)"
+                metadata["primary"] = label == f"Ornithe{primary}-{game}"
+            metadata.update(name=title, version_number=number)
+            artifacts.append({"name": name, "bytes": size, "sha256": digest, "modrinth": metadata})
             (temp / name).write_bytes(data)
             print(f"{title}  {len(targets)} game versions  {size:,} bytes  {name}")
         result = {"version": version, "publish": False, "artifacts": artifacts}
@@ -83,7 +101,8 @@ def stage(version):
         for path in old:
             require(path.is_file() and not path.is_symlink() and re.fullmatch(
                 r"GriefPrevention3D(?:\.jar|-\d+\.\d+\.\d+\.json|"
-                r"-(?:Fabric|NeoForge|Quilt|Babric|LegacyFabric)-\d+\.\d+\.\d+\.jar)", path.name),
+                r"-(?:Fabric|NeoForge|Quilt|Babric|LegacyFabric|OrnitheGen[12]-(?:b1\.7\.3|1\.7\.10))"
+                r"-\d+\.\d+\.\d+\.jar)", path.name),
                 f"Unexpected file in staging directory: {path}")
         staged = {path.name for path in temp.iterdir()}
         for row in artifacts:

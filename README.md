@@ -125,7 +125,7 @@ Keep GP3D's combat timeout above zero. Both combatants use that timer, even when
   Use `/claimkit` or `/claim kit` to receive a golden shovel and a stick once per day by default. Administrators can [change the items and delay](platforms/LEGACY-PLATFORMS.md#claim-kits).
 ####
 - **Server downloads**
-  19.x uses the Universal JAR. The [20.0.0 candidates](platforms/LEGACY-PLATFORMS.md#packaging-and-release-policy) provide separate server JARs for the Bukkit family, Fabric, NeoForge, Babric, Quilt and Legacy Fabric. Install one matching file.
+  19.x uses the Universal JAR. The [20.0.0 candidates](platforms/LEGACY-PLATFORMS.md#packaging-and-release-policy) provide separate server JARs for the Bukkit family, Fabric, NeoForge, Babric, Quilt, Legacy Fabric and Ornithe. Install one matching file. On Ornithe, match both the Minecraft version and your server’s mapping generation.
 ####
 ### Subtle Changes
   - **Per-Player Locale**: Enabled by default. Players receive messages in their client language when a translation is available, falling back to English. See [Supported Languages](#supported-languages) for the full list. Disable with `PerPlayerLocale: false` in config.yml.

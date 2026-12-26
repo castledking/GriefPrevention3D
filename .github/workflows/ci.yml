@@ -22,7 +22,7 @@ jobs:
           cache: gradle
       - name: "Test"
         run: ./gradlew test
-      - name: "Verify the six release candidates and experimental adapters"
+      - name: "Verify the release candidates and experimental adapters"
         run: ./gradlew -PlegacyPlatforms=true :stageReleaseAssets :quilt-26.4:check :neoforge-26.4-compat:check
 
   legacy:
