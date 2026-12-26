@@ -17,7 +17,9 @@ abstract class DamageMixin
     private void gp3d$damage(DamageSource source, float amount, CallbackInfoReturnable<Boolean> ci)
     {
         Entity attacker = source.getAttacker();
-        if (attacker instanceof PlayerEntity && !HistoricalServer.mayHit(attacker, (Entity) (Object) this))
+        // Instant splash damage reaches this second check. A player's own hit is never PvP.
+        Entity target = (Entity) (Object) this;
+        if (attacker instanceof PlayerEntity && attacker != target && !HistoricalServer.mayHit(attacker, target))
             ci.setReturnValue(false);
     }
 }

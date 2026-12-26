@@ -1,6 +1,6 @@
 package com.griefprevention.fixture.mixin;
 
-import com.griefprevention.fixture.ActivationProbe;
+import com.griefprevention.fixture.NetworkProbe;
 import net.minecraft.server.network.ConnectionListener;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -13,6 +13,6 @@ abstract class NetworkTickMixin
     @Inject(method = "tick()V", at = @At("TAIL"))
     private void gp3dTest$tick(CallbackInfo ci)
     {
-        ActivationProbe.tick();
+        NetworkProbe.tick();
     }
 }

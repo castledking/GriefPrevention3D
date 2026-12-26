@@ -27,10 +27,11 @@ public final class TestWorld
     public static void run(ServerPlayerEntity player, String action)
     {
         World world = player.world;
+        Blocks.splash(player, action);
         switch (action)
         {
             case "disconnect":
-                player.networkHandler.disconnect("Fixture complete");
+                Blocks.disconnect(player);
                 return;
             case "prepare":
                 // A known surface with a dip, a raised step, a pond and dyed wool.
@@ -118,7 +119,7 @@ public final class TestWorld
                 check(cart.interact(player), "storage cart menu");
                 break;
             case "moveCart":
-                check(cart.x >= 12 && cart.x < 12.5, "cart outside");
+                check(cart.x >= 12 && cart.x < 12.5, "cart outside at " + cart.x);
                 // Keep the three blocks returned when chest trust was revoked.
                 // Vanilla may have put them in any slot, including a partial stack.
                 verifyWindow(player, (Inventory) cart, 63, 3, action);
@@ -126,7 +127,7 @@ public final class TestWorld
                 cart.setPosition(11.75, cart.y, cart.z);
                 break;
             case "movedCart":
-                check(cart.x >= 11.5 && cart.x < 12, "cart inside");
+                check(cart.x >= 11.5 && cart.x < 12, "cart inside at " + cart.x);
                 verifyWindow(player, (Inventory) cart, 0, 6, action);
                 ((Inventory) cart).setItem(1, null);
                 cart.remove();
@@ -271,17 +272,35 @@ public final class TestWorld
             put(world, i, 120, 108, 87, 0);
             put(world, i, 121, 108, 0, 0);
         }
+        int first = world.entities.size();
         Blocks.bolt(world, x + 1).tick();
         int west = get(world, x, 121, 108);
+        // The wilderness conversion otherwise leaves a wandering pigman that can
+        // intercept later projectiles or attack the clients during the PvP test.
+        int pigmen = 0;
+        for (int i = first; i < world.entities.size(); i++)
+        {
+            Entity entity = (Entity) world.entities.get(i);
+            if (!Blocks.PIGMAN.isInstance(entity)) continue;
+            entity.remove();
+            pigmen++;
+        }
+        check(pigmen == (protectedTarget ? 0 : 1), "converted pigmen " + pigmen);
         boolean converted = pig.removed;
+        // Removal is deferred until the next world tick. Move the hitbox clear
+        // first so later flashes cannot convert the same pig again.
+        pig.setPosition(pig.x, 80, pig.z);
         pig.remove();
 
+        int beforeFlashes = world.entities.size();
         for (int i = x; i <= x + 1; i++) put(world, i, 121, 108, 0, 0);
         LightningBoltEntity bolt = Blocks.bolt(world, x);
         int initial = get(world, x, 121, 108);
         int east = get(world, x + 1, 121, 108);
         put(world, x, 121, 108, 0, 0);
         for (int i = 0; i < 64 && !bolt.removed; i++) bolt.tick();
+        for (int i = beforeFlashes; i < world.entities.size(); i++)
+            check(!Blocks.PIGMAN.isInstance(world.entities.get(i)), "repeat pig conversion at " + x);
         int later = get(world, x, 121, 108);
         int expected = protectedTarget ? 0 : 51;
         check(bolt.removed && converted != protectedTarget && initial == expected && later == expected
@@ -371,6 +390,12 @@ public final class TestWorld
         put(world, x, 120, 108, 8, 0);
         byId(8).tick(world, x, 120, 108, new Random(1));
         check(world.isAir(target, 120, 108) == protectedTarget, "water at " + target);
+
+        // Remove the source and its first tick of flow before it can reach the cart test below.
+        for (int i = x - 1; i <= x + 1; i++)
+            for (int z = 107; z <= 109; z++)
+                if (get(world, i, 120, z) == 8 || get(world, i, 120, z) == 9)
+                    put(world, i, 120, z, 0, 0);
 
         // West-facing piston. The torch powers the base during the queued event.
         put(world, target - 1, 113, 108, 0, 0);

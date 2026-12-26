@@ -1,6 +1,6 @@
 package com.griefprevention.fixture.mixin;
 
-import com.griefprevention.fixture.ActivationProbe;
+import com.griefprevention.fixture.NetworkProbe;
 import net.minecraft.network.Connection;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -13,6 +13,6 @@ abstract class ActivationMixin
     @Inject(method = "channelActive(Lio/netty/channel/ChannelHandlerContext;)V", at = @At("HEAD"), remap = false)
     private void gp3dTest$activate(CallbackInfo ci) throws InterruptedException
     {
-        if (Boolean.getBoolean("gp3d.delayReleaseActivation")) ActivationProbe.pause();
+        if (Boolean.getBoolean("gp3d.delayReleaseActivation")) NetworkProbe.pause();
     }
 }

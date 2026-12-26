@@ -472,6 +472,14 @@ def check(args, loader, platform, game):
         check_server_log(contents, log)
         if contents.count("[GP3D test] Retained chest reads and insertions verified after creation and shrink") != 1:
             raise AssertionError(f"Missing or repeated retained chest check, see {log}")
+        if not beta:
+            if contents.count("[GP3D test] end-of-tick disconnect") != 3 + attempt:
+                raise AssertionError(f"Unexpected end-of-tick disconnect count, see {log}")
+            expected = (["environment", "denied", "denied", "allowed", "safe", "pvp"] if not attempt else
+                        ["allowed", "denied", "volume", "shape", "allowed", "denied"])
+            splashes = re.findall(r"\[GP3D test\] verified splash (\w+)", contents)
+            if splashes != expected:
+                raise AssertionError(f"Unexpected splash checks {splashes}, see {log}")
         if process.returncode:
             raise AssertionError(f"Server exited with {process.returncode}, see {log}")
     print(f"PASS {loader} {target} including restart", flush=True)

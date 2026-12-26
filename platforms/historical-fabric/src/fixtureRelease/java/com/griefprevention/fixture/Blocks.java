@@ -8,6 +8,7 @@ import net.minecraft.block.entity.DropperBlockEntity;
 import net.minecraft.block.entity.HopperBlockEntity;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.global.LightningBoltEntity;
+import net.minecraft.entity.living.mob.monster.ZombiePigmanEntity;
 import net.minecraft.entity.living.mob.passive.animal.ChickenEntity;
 import net.minecraft.entity.living.mob.passive.animal.PigEntity;
 import net.minecraft.entity.projectile.ArrowEntity;
@@ -214,6 +215,7 @@ final class Blocks
     }
 
     static final Class<?> CHICKEN = ChickenEntity.class;
+    static final Class<?> PIGMAN = ZombiePigmanEntity.class;
     static final int MIN_LAVA_STEPS = 0;
 
     static void smallFireball(ImpactProbe test, World world, ServerPlayerEntity shooter, int x, boolean allowed)
@@ -235,6 +237,9 @@ final class Blocks
         put(world, x - 1, 115, 111, 0, 0);
         put(world, x, 114, 111, 0, 0);
     }
+
+    static void disconnect(ServerPlayerEntity player) { NetworkProbe.disconnect(player); }
+    static void splash(ServerPlayerEntity player, String action) { SplashProbe.run(player, action); }
 
     static PigEntity pig(World world) { return new PigEntity(world); }
 

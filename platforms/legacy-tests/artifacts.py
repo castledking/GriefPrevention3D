@@ -76,7 +76,7 @@ def verify(path, platform, game, version=None):
             mixin = json.loads(archive.read("gp3d.historical.mixins.json"))
             required = {"MiningMixin", "LightningMixin", "ProjectileMixin", "EggMixin", "LavaMixin",
                         "MachineReferencesMixin", "ChestReferencesMixin"}
-            release = {"FireballMixin", "FireballIgnitionMixin", "RemoteChannelMixin", "ConnectionMixin"}
+            release = {"FireballMixin", "FireballIgnitionMixin", "PotionMixin", "RemoteChannelMixin", "ConnectionMixin"}
             enabled = set(mixin["server"])
             require(mixin["required"] and required <= enabled, "missing required mixins")
             require((enabled & release) == (release if game == "1.7.10" else set()), "wrong 1.7.10 mixins")

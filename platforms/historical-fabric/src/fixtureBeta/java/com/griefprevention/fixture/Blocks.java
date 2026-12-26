@@ -3,6 +3,7 @@ package com.griefprevention.fixture;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.global.LightningBoltEntity;
+import net.minecraft.entity.mob.monster.ZombiePigmanEntity;
 import net.minecraft.entity.mob.animal.ChickenEntity;
 import net.minecraft.entity.mob.animal.PigEntity;
 import net.minecraft.entity.projectile.ArrowEntity;
@@ -68,12 +69,16 @@ final class Blocks
     }
 
     static final Class<?> CHICKEN = ChickenEntity.class;
+    static final Class<?> PIGMAN = ZombiePigmanEntity.class;
     static final int MIN_LAVA_STEPS = 1;
 
     static void smallFireball(ImpactProbe test, World world, ServerPlayerEntity shooter, int x, boolean allowed)
     {
         // Beta has no blaze fireballs.
     }
+
+    static void disconnect(ServerPlayerEntity player) { player.networkHandler.disconnect("Fixture complete"); }
+    static void splash(ServerPlayerEntity player, String action) {} // No potions in Beta.
 
     static PigEntity pig(World world) { return new PigEntity(world); }
 
