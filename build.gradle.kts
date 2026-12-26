@@ -449,7 +449,7 @@ configurations.named("compatModernCompileClasspath") {
 }
 
 apply(from = "platforms/bukkit-1.7.10/verification.gradle.kts")
-if (findProject(":legacy-common") != null) {
+if (findProject(":historical-fabric") != null) {
     tasks.register<Exec>("checkLegacyPlatforms") {
         group = "verification"
         description = "Test shared legacy behavior and verify isolated server artifacts and candidate metadata."

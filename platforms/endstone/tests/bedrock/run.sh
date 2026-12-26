@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Build before entering the isolated network. Never enable offline mode on the input server.
+set -euo pipefail
+if [[ $# != 2 ]]; then
+  echo "Usage: bash $0 <stock Endstone server directory> <GP3D wheel>" >&2
+  exit 2
+fi
+
+base=$(realpath "$1")
+wheel=$(realpath "$2")
+fixture=$(cd "$(dirname "$0")" && pwd)
+out=$(mktemp -d "${TMPDIR:-/tmp}/gp3d-bedrock.XXXXXXXX")
+echo "Evidence directory $out"
+grep -qx '26.71' "$base/version.txt"
+[[ "$wheel" == */endstone_griefprevention3d-*.whl ]]
+(cd "$fixture" && go build -mod=readonly -o "$out/probe" .)
+cd "$out"
+mkdir -p server/plugins
+cp -r --reflink=auto "$base"/{bedrock_server,behavior_packs,config,data,definitions,resource_packs,version.txt,profanity_filter.wlist,packetlimitconfig.json} server/
+cp "$wheel" server/plugins/
+sha256sum server/bedrock_server server/plugins/*.whl probe | tee checksums.txt
+printf '[]\n' > server/allowlist.json
+printf '[]\n' > server/permissions.json
+cat > server/endstone.toml <<'EOF'
+[settings]
+connection-throttle = 0
+[network]
+stun-servers = []
+EOF
+cat > server/server.properties <<'EOF'
+server-ip=127.0.0.1
+server-public-ip=192.0.2.1
+server-port=19132
+enable-lan-visibility=false
+online-mode=false
+allow-list=false
+allow-cheats=true
+gamemode=survival
+difficulty=peaceful
+level-name=Bedrock level
+level-seed=555
+level-type=FLAT
+max-threads=2
+view-distance=5
+tick-distance=4
+EOF
+
+# NetherNet's ICE negotiation needs a non-loopback candidate. Both clients and the
+# server share only this dummy interface and loopback, with no route off the host.
+unshare --user --map-root-user --net --pid --fork --kill-child bash -ec '
+  ip link set lo up
+  ip link add local0 type dummy
+  ip addr add 192.0.2.1/24 dev local0
+  ip link set local0 up
+  export GP3D_ENDSTONE_OFFLINE_TEST=1 PIP_NO_INDEX=1
+  exec "$@"
+' fixture "${PYTHON:-python3}" -u "$fixture/smoke.py" server 2>&1 | tee test.log
+if grep -E 'ERROR\]|Traceback|Exception' test.log; then
+  echo 'Unexpected runtime error in server log' >&2
+  exit 1
+fi

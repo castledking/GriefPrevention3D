@@ -1,0 +1,229 @@
+"""Translate native, cancellable events into GP3D decisions."""
+from functools import wraps
+from time import monotonic
+
+from endstone import Player
+from endstone.event import (
+    ActorDamageEvent, ActorExplodeEvent, BlockBreakEvent, BlockExplodeEvent, BlockFromToEvent,
+    BlockPistonExtendEvent, BlockPistonRetractEvent, BlockPlaceEvent, EventPriority,
+    PacketSendEvent, PlayerInteractActorEvent, PlayerInteractEvent, PlayerItemHeldEvent, event_handler,
+)
+from endstone.level import Dimension
+
+from .engine import EngineError
+
+
+def world(dimension):
+    # Keep level changes and the three vanilla dimensions separate, including negative Bedrock Y.
+    names = {Dimension.Type.OVERWORLD: "overworld", Dimension.Type.NETHER: "nether",
+             Dimension.Type.THE_END: "end"}
+    if dimension.type not in names:
+        raise ValueError("Unmapped Bedrock dimension")
+    return "bedrock:" + dimension.level.name.encode().hex() + ":" + names[dimension.type]
+
+
+def point(loc):
+    return loc.block_x, loc.block_y, loc.block_z
+
+
+def guard(method):
+    @event_handler(priority=EventPriority.HIGHEST, ignore_cancelled=True)
+    @wraps(method)
+    def check(self, event):
+        try:
+            if not method(self, event):
+                event.cancel()
+        except EngineError as error:
+            event.cancel()
+            self.plugin.fail(error)
+        except Exception as error:
+            event.cancel()
+            self.plugin.logger.error(f"Cancelled {method.__name__} because the event could not be verified. {error}")
+    return check
+
+
+CHESTS = {"minecraft:chest", "minecraft:trapped_chest"}
+CONTAINERS = CHESTS | {
+    "minecraft:barrel", "minecraft:furnace", "minecraft:lit_furnace", "minecraft:blast_furnace",
+    "minecraft:lit_blast_furnace", "minecraft:smoker", "minecraft:lit_smoker", "minecraft:brewing_stand",
+    "minecraft:hopper", "minecraft:dispenser", "minecraft:dropper", "minecraft:crafter",
+    "minecraft:shulker_box", "minecraft:undyed_shulker_box",
+}
+
+
+def item_name(stack):
+    return stack.type if isinstance(stack.type, str) else stack.type.id
+
+
+class Protection:
+    def __init__(self, plugin):
+        self.plugin = plugin
+        self.pending = {}
+        self.viewers = {}
+        self.denied = {}
+
+    def forget(self, token):
+        self.pending.pop(token, None)
+        self.viewers.pop(token, None)
+        self.denied.pop(token, None)
+
+    @event_handler(priority=EventPriority.MONITOR, ignore_cancelled=True)
+    def window(self, event: PacketSendEvent):
+        # Bedrock 26.71 ContainerOpen and ContainerClose start with the window ID.
+        # Only the server confirms a window. A client close request is not proof of closure.
+        if event.packet_id not in (46, 47) or not event.player or not event.payload:
+            return
+        token = str(event.player.runtime_id)
+        window = event.payload[0]
+        if event.packet_id == 46:
+            origin = self.pending.pop(token, None)
+            if origin:
+                self.viewers[token] = (window, *origin)
+        elif token in self.viewers and self.viewers[token][0] == window:
+            self.forget(token)
+
+    def recheck(self):
+        if not self.viewers:
+            return
+        for player in self.plugin.server.online_players:
+            token = str(player.runtime_id)
+            if token not in self.viewers:
+                continue
+            _, dimension, pos, neighbors = self.viewers[token]
+            allowed = self.plugin.request("use", player, world=dimension, point=pos)["allowed"]
+            if neighbors and allowed:
+                allowed = self.plugin.request("cross", world=dimension, point=pos, targets=neighbors)["allowed"]
+            if not allowed:
+                # Endstone 0.11 has no server-side inventory close. A client-only close
+                # leaves the server accepting item transfers against the previous menu.
+                self.forget(token)
+                player.kick("Container access changed. Reconnect to continue playing.")
+
+    def allowed(self, op, loc, player=None, targets=()):
+        result = self.plugin.request(op, player, loc, targets=targets)
+        if not result["allowed"] and player and result["messages"]:
+            token = str(player.runtime_id)
+            now = monotonic()
+            if now - self.denied.get(token, -1) >= 1:
+                self.denied[token] = now
+                self.plugin.show(player, result)
+        return result["allowed"]
+
+    @staticmethod
+    def adjacent_chests(block, kind):
+        if kind not in CHESTS:
+            return []
+        neighbors = []
+        for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            other = block.get_relative(dx, 0, dz)
+            if other.type == kind:
+                neighbors.append(point(other.location))
+        return neighbors
+
+    @guard
+    def broken(self, event: BlockBreakEvent):
+        return self.allowed("build", event.block.location, event.player)
+
+    @guard
+    def placed(self, event: BlockPlaceEvent):
+        block = event.block_replaced
+        if not self.allowed("build", block.location, event.player):
+            return False
+        neighbors = self.adjacent_chests(block, event.block_placed_state.type)
+        return not neighbors or self.allowed("cross", block.location, targets=neighbors)
+
+    @guard
+    def interact(self, event: PlayerInteractEvent):
+        if not event.has_block:
+            return True
+        player, block = event.player, event.block
+        if event.action != PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK:
+            return self.allowed("build", block.location, player)
+        item = item_name(event.item) if event.has_item and event.item else None
+        token = str(player.runtime_id)
+        self.pending.pop(token, None)
+        if item in ("minecraft:stick", "minecraft:golden_shovel"):
+            if item == "minecraft:golden_shovel":
+                result = self.plugin.request("shovel", player, block.location)
+            elif player.is_sneaking:
+                result = self.plugin.request("nearby", player, player.location)
+            else:
+                result = self.plugin.request("command", player, block.location, label="claim", args=["show"])
+            self.plugin.show(player, result)
+            if item == "minecraft:golden_shovel":
+                self.recheck()
+            return False
+        kind = block.type
+        neighbors = self.adjacent_chests(block, kind)
+        if neighbors and not self.allowed("cross", block.location, targets=neighbors):
+            return False
+        if kind in CONTAINERS or kind.endswith("_shulker_box"):
+            if not player.is_sneaking or not item:
+                if not self.allowed("use", block.location, player):
+                    return False
+                self.pending[token] = (world(block.dimension), point(block.location), neighbors)
+                return True
+        if kind == "minecraft:lever" or kind.endswith(("_button", "_door", "_trapdoor", "_fence_gate")):
+            if not player.is_sneaking or not item:
+                return self.allowed("access", block.location, player)
+        if not self.allowed("build", block.location, player):
+            return False
+        # Buckets, flint and other items can change the adjoining block before a place event.
+        return not item or self.allowed("build", block.get_relative(event.block_face).location, player)
+
+    @event_handler(ignore_cancelled=True)
+    def held(self, event: PlayerItemHeldEvent):
+        try:
+            self.plugin.request("reset", event.player)
+        except EngineError as error:
+            self.plugin.fail(error)
+
+    @guard
+    def entity(self, event: PlayerInteractActorEvent):
+        return self.allowed("build", event.actor.location, event.player)
+
+    @guard
+    def damage(self, event: ActorDamageEvent):
+        victim, source = event.actor, event.damage_source.actor
+        if isinstance(victim, Player):
+            if not isinstance(source, Player) or source.runtime_id == victim.runtime_id:
+                return True
+            return self.allowed("pvp", victim.location) and self.allowed("pvp", source.location)
+        if isinstance(source, Player):
+            return self.allowed("build", victim.location, source)
+        if event.damage_source.is_indirect or "explosion" in event.damage_source.type:
+            return self.allowed("build", victim.location)
+        return True
+
+    @guard
+    def flow(self, event: BlockFromToEvent):
+        return self.allowed("flow", event.block.location, targets=[point(event.to_block.location)])
+
+    @guard
+    def actor_blast(self, event: ActorExplodeEvent):
+        return self.allowed("blast", event.location, targets=[point(b.location) for b in event.block_list])
+
+    @guard
+    def block_blast(self, event: BlockExplodeEvent):
+        return self.allowed("blast", event.block.location, targets=[point(b.location) for b in event.block_list])
+
+    def piston(self, event, length):
+        # Check the destination of the last pushed block too. Slime and honey can pull
+        # neighboring blocks off this line, so check the larger area in the claim index.
+        targets = []
+        for i in range(1, length + 1):
+            block = event.block.get_relative(event.direction, i)
+            if block.type in ("minecraft:slime", "minecraft:slime_block", "minecraft:honey_block"):
+                return self.allowed("sticky", event.block.location)
+            targets.append(point(block.location))
+            if length == 13 and block.type == "minecraft:air":
+                break
+        return self.allowed("cross", event.block.location, targets=targets)
+
+    @guard
+    def extend(self, event: BlockPistonExtendEvent):
+        return self.piston(event, 13)
+
+    @guard
+    def retract(self, event: BlockPistonRetractEvent):
+        return self.piston(event, 2)

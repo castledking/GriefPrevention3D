@@ -1,0 +1,4 @@
+build>=1.2
+setuptools>=77
+wheel>=0.45
+endstone==0.11.18

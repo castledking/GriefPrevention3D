@@ -62,10 +62,22 @@ if (providers.gradleProperty("jitpack").orElse("false").get() != "true") {
     project(":legacy-adapters").projectDir = file("platforms/legacy-adapters")
 }
 
+// The Bedrock plugin embeds the shared claim engine, without building any Java Edition servers.
+val endstone = providers.gradleProperty("endstone").orNull == "true"
+val legacyPlatforms = providers.gradleProperty("legacyPlatforms").orNull == "true"
+if (endstone || legacyPlatforms) {
+    include("legacy-common")
+    project(":legacy-common").projectDir = file("platforms/legacy-common")
+}
+if (endstone) {
+    include("endstone")
+    project(":endstone").projectDir = file("platforms/endstone")
+}
+
 // Historical loaders have incompatible mappings and runtime dependencies. Keep their repositories,
 // toolchains and artifacts out of ordinary builds, including the universal distribution.
-if (providers.gradleProperty("legacyPlatforms").orNull == "true") {
-    for (module in listOf("legacy-common", "poseidon", "historical-fabric", "forge-1.7.10", "forge-1.7.10-compat", "thermos")) {
+if (legacyPlatforms) {
+    for (module in listOf("poseidon", "historical-fabric", "forge-1.7.10", "forge-1.7.10-compat", "thermos")) {
         include(module)
         project(":$module").projectDir = file("platforms/$module")
     }
