@@ -175,8 +175,10 @@ class Client:
                     return
             elif packet_id == wire.open_screen:
                 window = number(frame)
-                if event != "chest" or b"container.chest" not in frame.read():
+                if event not in ("chest", "hold chest") or b"container.chest" not in frame.read():
                     raise RuntimeError(f"Unexpected screen for {self.name} while waiting for {event}")
+                if event == "hold chest":
+                    return window
                 self.send(19, varint(window))  # close container
                 return
             elif packet_id == wire.block_ack:
@@ -193,11 +195,13 @@ class Client:
         self.send(7, string(command))
         self.wait("chat", expected)
 
-    def chest(self, allowed, rate_limited=False):
+    def chest(self, allowed, rate_limited=False, hold=False):
         # Main hand, packed BlockPos, west face, local hit coordinates, two flags, sequence.
         self.sequence += 1
         hit = block_position(102, -60, 100) + struct.pack(">Bfff??", 4, 0, 0.5, 0.5, False, False)
         self.send(66, varint(0) + hit + varint(self.sequence))
+        if hold:
+            return self.wait("hold chest")
         if allowed:
             self.wait("chest")
         else:
@@ -208,6 +212,12 @@ class Client:
             # Flush any screen queued after the denial with another server round trip.
             self.command("claimslist", b"1000 total")
         print(f"Verified chest {'open' if allowed else 'denied'} for {self.name}", flush=True)
+
+    def shift_click(self, window, slot):
+        # Quick move, no predicted slot changes and an empty carried stack.
+        # A state ID of zero requests a full resync if the server is ahead.
+        self.send(18, varint(window) + varint(0) + struct.pack(">hbBBB", slot, 0, 1, 0, 0))
+        self.command("claimslist", b"1000 total")  # barrier on the same connection
 
     def break_torch(self, console, allowed):
         # START_DESTROY_BLOCK against an instant-break block. Never infer a denial from silence.
@@ -320,6 +330,22 @@ def protection(wire, port, phase, console):
     def place_torch():
         console("setblock 102 -60 102 minecraft:torch", "Changed the block at 102, -60, 102")
 
+    def change_access(command, reply):
+        pos = "102 -60 100"
+        for slot, count in enumerate((3, 5)):
+            console(f"item replace block {pos} container.{slot} with minecraft:diamond {count}")
+        console(f"execute if items block {pos} container.1 minecraft:diamond", "Test passed")
+        window = guest.chest(True, hold=True)
+        guest.shift_click(window, 0)
+        console(f"execute unless items block {pos} container.0 *", "Test passed")
+        owner.command(command, reply)
+        guest.shift_click(window, 1)
+        guest.send(19, varint(window))
+        console(f'execute if data block {pos} Items[{{Slot:1b,id:"minecraft:diamond",count:5}}]', "Test passed")
+        console("clear LegacyGuest minecraft:diamond", "Removed 3 item")
+        console(f"item replace block {pos} container.1 with air")
+        print("Verified open chest transfers across " + command, flush=True)
+
     # Entity ticking can lag behind a teleport in a freshly generated flat world.
     if phase == "create":
         console("forceload add 80 80 127 127", "Marked 9 chunks")
@@ -337,8 +363,8 @@ def protection(wire, port, phase, console):
             guest.break_torch(console, True)
             place_torch()
             console("execute unless items entity LegacyGuest weapon.mainhand *", "Test passed")
-            owner.command("claim create 5", b"claim created!")
-            guest.chest(False)
+            change_access("claim create 5", b"claim created!")
+            guest.chest(False, rate_limited=True)  # the rejected transfer already generated feedback
             owner.chest(True)
             if wire.protocol >= 778:
                 console("summon minecraft:cow 99.5 -60 102.5 {NoAI:1b,Tags:[\"gp3d_test\"]}", "Summoned")
@@ -364,7 +390,7 @@ def protection(wire, port, phase, console):
                 guest.take_boots(console, True)
             guest.break_torch(console, True)
             place_torch()
-            owner.command("untrust LegacyGuest", b"revoked legacyguest")
+            change_access("untrust LegacyGuest", b"revoked legacyguest")
             guest.chest(False, rate_limited=True)  # the earlier block denial suppresses repeated chat
             guest.break_torch(console, False)
             owner.chest(True)

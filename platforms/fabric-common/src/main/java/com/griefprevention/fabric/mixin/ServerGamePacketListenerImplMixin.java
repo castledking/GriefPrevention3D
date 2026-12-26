@@ -3,6 +3,7 @@ package com.griefprevention.fabric.mixin;
 import com.griefprevention.fabric.FabricScrollResize;
 import com.griefprevention.fabric.FabricCombatBorder;
 import com.griefprevention.fabric.FabricBlockPlaceClimbProtection;
+import com.griefprevention.fabric.FabricWorldProtection;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
@@ -23,6 +24,19 @@ abstract class ServerGamePacketListenerImplMixin
 {
     @Shadow
     public ServerPlayer player;
+
+    // The first menu ID comparison is on the server thread, before vanilla can
+    // apply a click or suppress updates. A HEAD injection can run on Netty.
+    @Inject(method = "handleContainerClick", at = @At(value = "FIELD", ordinal = 0,
+            target = "Lnet/minecraft/world/inventory/AbstractContainerMenu;containerId:I"), cancellable = true)
+    private void griefPrevention$checkOpenMenu(CallbackInfo callback)
+    {
+        if (!FabricWorldProtection.mayUseOpenMenu(player))
+        {
+            player.closeContainer();
+            callback.cancel();
+        }
+    }
 
     @Inject(method = "handleMovePlayer", at = @At("HEAD"), cancellable = true)
     private void griefPrevention$denyRejectedBlockSteps(ServerboundMovePlayerPacket packet, CallbackInfo callback)

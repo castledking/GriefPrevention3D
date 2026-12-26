@@ -8,6 +8,7 @@ import com.griefprevention.fabric.mixin.EntityAccessor;
 import com.griefprevention.messages.MessageKey;
 import com.griefprevention.persistence.ClaimDocument;
 import com.griefprevention.protection.BlockPoint;
+import com.griefprevention.protection.BlockUseKind;
 import com.griefprevention.protection.BoundaryViolationAlerts;
 import com.griefprevention.protection.ClaimLookup;
 import com.griefprevention.protection.EnderPearlSettings;
@@ -24,6 +25,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.CompoundContainer;
+import net.minecraft.world.Container;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.AreaEffectCloud;
@@ -40,6 +43,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.vehicle.VehicleEntity;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
@@ -1199,6 +1203,45 @@ public final class FabricWorldProtection
             return new ContainerLocation(((ServerLevel) ((com.griefprevention.fabric.mixin.EntityAccessor)((Entity) container)).griefPrevention$getLevel()), ((Entity) container).blockPosition());
         return null;
     }
+    /** A claim can be created or trust revoked while the player still has the menu open. */
+    public static boolean mayUseOpenMenu(@NotNull ServerPlayer player)
+    {
+        FabricWorldProtection protection = active;
+        AbstractContainerMenu menu = player.containerMenu;
+        if (protection == null || menu == player.inventoryMenu) return true;
+        ClaimTrustLevel trust = protection.settings.blockUse().requiredTrust(BlockUseKind.CONTAINER);
+        if (trust == null) return true;
+
+        // A shift-click or drag can affect a different inventory from the clicked
+        // slot. Check all backing blocks once per contiguous group of slots.
+        Container last = null;
+        for (Slot slot : FabricInventories.slots(menu))
+        {
+            if (slot.container == last) continue;
+            last = slot.container;
+            if (!protection.mayUseMenuInventory(player, last, trust)) return false;
+        }
+        return true;
+    }
+
+    private boolean mayUseMenuInventory(ServerPlayer player, Container inventory, ClaimTrustLevel trust)
+    {
+        if (inventory instanceof CompoundContainer)
+        {
+            com.griefprevention.fabric.mixin.CompoundContainerAccessor halves =
+                    (com.griefprevention.fabric.mixin.CompoundContainerAccessor) inventory;
+            return mayUseMenuInventory(player, halves.griefPrevention$first(), trust)
+                    && mayUseMenuInventory(player, halves.griefPrevention$second(), trust);
+        }
+        if (!(inventory instanceof net.minecraft.world.level.block.entity.BlockEntity)) return true;
+        ContainerLocation at = containerLocation(inventory);
+        if (at == null || !applies(at.level)) return true;
+        ClaimSnapshot claim = claims.findClaimAt(at.level, at.pos);
+        if (claim == null || claims.allows(claim, player, trust)) return true;
+        feedback.denied(player, claim, trust);
+        return false;
+    }
+
     public static boolean mayTransferItems(net.minecraft.world.Container source, net.minecraft.world.Container destination) {
         FabricWorldProtection protection = active;
         if (protection == null || source == null || !protection.settings.hoppersRequireBuildTrust()) return true;

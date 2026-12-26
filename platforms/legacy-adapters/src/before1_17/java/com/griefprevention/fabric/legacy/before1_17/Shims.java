@@ -23,6 +23,7 @@ import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
@@ -30,6 +31,8 @@ import net.minecraft.world.level.block.AbstractCauldronBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.piston.PistonStructureResolver;
 import net.minecraft.world.phys.Vec3;
+
+import java.util.List;
 
 @Absent({
         "net.minecraft.world.level.block.CandleCakeBlock as net.minecraft.world.level.block.Block",
@@ -78,6 +81,12 @@ final class Shims
         static void resend(ServerPlayer player, AbstractContainerMenu menu)
         {
             player.refreshContainer(menu);
+        }
+
+        // The field is a List here and a NonNullList on 1.17 and later.
+        static List<Slot> slots(AbstractContainerMenu menu)
+        {
+            return menu.slots;
         }
     }
 
