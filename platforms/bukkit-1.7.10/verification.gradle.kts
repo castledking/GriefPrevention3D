@@ -40,7 +40,12 @@ tasks.register<Exec>("testBukkit1710Server") {
     val eula = providers.gradleProperty("bukkit1710Eula").orElse(providers.gradleProperty("legacyEula"))
     val server = providers.gradleProperty("bukkit1710Server").map { file(it) }.orElse(bukkit1710)
     val libraries = providers.gradleProperty("bukkit1710Libraries")
-    val testJar = providers.gradleProperty("bukkit1710Plugin").map { file(it) }.orElse(pluginJar.map { it.asFile })
+    val thermos = providers.gradleProperty("bukkit1710Thermos").orNull == "true"
+    val candidate = if (thermos) {
+        dependsOn(":thermos:jar")
+        project(":thermos").layout.buildDirectory.file("libs/GriefPrevention3D-Thermos-1.7.10-${project.version}.jar")
+    } else pluginJar
+    val testJar = providers.gradleProperty("bukkit1710Plugin").map { file(it) }.orElse(candidate.map { it.asFile })
     val machine = providers.gradleProperty("bukkit1710Machine").orNull == "true"
     val bridge = providers.gradleProperty("bukkit1710Bridge").orNull == "true"
     if (machine || bridge) dependsOn(":forge-1.7.10:hybridProbeJar")

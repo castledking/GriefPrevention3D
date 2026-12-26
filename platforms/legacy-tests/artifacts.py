@@ -25,7 +25,8 @@ TARGETS = [
     ("Ornithe", "1.7.10", "ornithe", "Ornithe Gen2, Fabric or Quilt Loader"),
     ("LegacyFabric", "1.7.10", "legacy-fabric", "Legacy Fabric"),
     ("Forge", "1.7.10", "forge", "Native Forge 1614"),
-    ("Crucible", "1.7.10", None, "Crucible 5.4 companion, requires the GP3D Bukkit plugin"),
+    ("Crucible", "1.7.10", None, "Crucible 5.4 or Thermos 57/58 companion, requires the matching GP3D plugin"),
+    ("Thermos", "1.7.10", None, "Thermos 57/58 Bukkit plugin, requires the Crucible companion for machines"),
 ]
 
 
@@ -42,12 +43,23 @@ def verify(path, platform, game, version=None):
             require(not name.endswith(".jar") and not name.startswith(("gp3d.fixture.", GP + "fixture/")),
                     f"test or nested payload {name}")
             if name.endswith(".class"):
-                require(name.startswith(GP) or name == "me/ryanhamshire/GriefPrevention/Alias.class",
+                require(name.startswith(GP) or name == "me/ryanhamshire/GriefPrevention/Alias.class"
+                        or (platform == "Thermos" and name.startswith("me/ryanhamshire/GriefPrevention/")),
                         f"bundled dependency or game class {name}")
                 require("Fixture" not in name and "Probe" not in name, f"test class {name}")
                 data = archive.read(name)
                 require(data[:4] == b"\xca\xfe\xba\xbe" and int.from_bytes(data[6:8], "big") <= 52,
                         f"invalid Java 8 class {name}")
+        if platform == "Thermos":
+            plugin = archive.read("plugin.yml").decode()
+            require(f'version: "{version}"' in plugin and "main: me.ryanhamshire.GriefPrevention.GriefPrevention" in plugin,
+                    "wrong Thermos plugin")
+            require(GP + "thermos/InterfaceCalls.class" in names and GP + "thermos/AdaptPlugin.class" not in names,
+                    "wrong Thermos adapter")
+            require("me/ryanhamshire/GriefPrevention/GriefPrevention.class" in names
+                    and not {"gp3d-crucible.marker", "fabric.mod.json", "gp3d-legacy.properties"}.intersection(names),
+                    "wrong Thermos payload")
+            return
         bridge = platform == "Crucible"
         for entry in ("gp3d-legacy.properties", GP + "legacy/LegacyClaims.class",
                       GP + "persistence/ClaimFileStore.class", GP + "internal/lib/snakeyaml/Yaml.class"):
@@ -73,6 +85,8 @@ def verify(path, platform, game, version=None):
             require("FMLCorePlugin: com.griefprevention.forge.bootstrap.ProtectionPlugin" in manifest
                     and "FMLCorePluginContainsFMLMod: true" in manifest, "missing coremod")
             runtime = GP + "forge/runtime/"
+            require(all(runtime + name + ".class" in names for name in ("BlockGuards", "MachineHooks")),
+                    "missing Forge event or tick protection")
             require((runtime + "ForgeProtection.class" in names) != bridge
                     and (runtime + "CrucibleBridge.class" in names) == bridge, "wrong Forge entrypoint")
             require(version.encode() in archive.read(runtime + "Version.class"), "wrong Forge version")
@@ -81,8 +95,13 @@ def verify(path, platform, game, version=None):
 def report(version):
     artifacts = []
     for platform, game, tag, label in TARGETS:
-        module = "historical-fabric" if platform in MAPPINGS else "poseidon" if platform == "Poseidon" else "forge-1.7.10"
-        suffix = "-" + version if module == "forge-1.7.10" else ""
+        if platform in MAPPINGS:
+            module = "historical-fabric"
+        elif platform in ("Thermos", "Poseidon"):
+            module = platform.lower()
+        else:
+            module = "forge-1.7.10"
+        suffix = "-" + version if module in ("forge-1.7.10", "thermos") else ""
         path = ROOT / "platforms" / module / "build/libs" / f"GriefPrevention3D-{platform}-{game}{suffix}.jar"
         verify(path, platform, game, version)
         artifacts.append({

@@ -65,7 +65,7 @@ if (providers.gradleProperty("jitpack").orElse("false").get() != "true") {
 // Historical loaders have incompatible mappings and runtime dependencies. Keep their repositories,
 // toolchains and artifacts out of ordinary builds, including the universal distribution.
 if (providers.gradleProperty("legacyPlatforms").orNull == "true") {
-    for (module in listOf("legacy-common", "poseidon", "historical-fabric", "forge-1.7.10")) {
+    for (module in listOf("legacy-common", "poseidon", "historical-fabric", "forge-1.7.10", "thermos")) {
         include(module)
         project(":$module").projectDir = file("platforms/$module")
     }

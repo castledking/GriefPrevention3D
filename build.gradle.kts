@@ -449,7 +449,8 @@ if (findProject(":legacy-common") != null) {
         group = "verification"
         description = "Test shared legacy behavior and verify isolated server artifacts and candidate metadata."
         dependsOn(":legacy-common:check", ":poseidon:check", ":poseidon:jar", ":historical-fabric:assemble",
-            ":forge-1.7.10:jar", ":forge-1.7.10:crucibleJar")
+            ":forge-1.7.10:jar", ":forge-1.7.10:crucibleJar", ":thermos:jar",
+            ":forge-1.7.10:probeJar", ":forge-1.7.10:hybridProbeJar")
         commandLine("python3", "-B", "platforms/legacy-tests/artifacts.py", project.version.toString())
     }
     tasks.register("checkLegacyServers") {

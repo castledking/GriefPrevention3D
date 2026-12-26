@@ -1,6 +1,6 @@
 # Bukkit 1.7.10 compatibility tests
 
-This target uses the existing Bukkit implementation in the normal plugin and universal JARs.
+CraftBukkit, Spigot and Crucible use the existing Bukkit implementation in the normal plugin and Universal JARs. Stock Thermos needs the separate build of that same plugin described below.
 It requires Java 8 on the server. Claim files, UUIDs, public claim APIs, and the shared
 geometry and accounting code stay unchanged. A client needs no GP3D installation.
 These tests cover selected features. Production readiness and full protection coverage
@@ -14,15 +14,16 @@ remain unverified.
 | CraftBukkit b3108jnks, Minecraft 1.7.10 | Dedicated startup, two clients, event checks and restart passed. |
 | [Spigot 1649](https://www.spigotmc.org/threads/our-dmca-response.28772/), Minecraft 1.7.10 | Dedicated startup, two clients, event checks and restart passed. |
 | [Crucible 5.4](https://github.com/CrucibleMC/Crucible/releases/tag/v5.4) | Two FML connections, Bukkit checks and Forge fake-player block events passed on a clean server. Modpack compatibility is open. |
-| [Thermos 57](https://github.com/CyberdyneCC/Thermos/releases/tag/57) and [58 alpha](https://github.com/CyberdyneCC/Thermos/releases/tag/58), Forge 1614 | Both stock distributions rejected GP3D before enable. The bundled SpecialSource 1.7-SNAPSHOT remapper failed at ASM `FieldVisitor.visitTypeAnnotation`. |
-| Original Cauldron | Untested. The original repository was unavailable and no original binary was verified. Both hybrids above identify themselves as Cauldron in their Bukkit banner. |
+| [Thermos 57](https://github.com/CyberdyneCC/Thermos/releases/tag/57) and [58 alpha](https://github.com/CyberdyneCC/Thermos/releases/tag/58), Forge 1614 | Stock servers passed with the Thermos plugin and the Crucible companion. Universal alone fails before enable. |
+| Original Cauldron | Untested. No verified original binary. The [archived project site](https://web.archive.org/web/20150305030039/http://cauldron.minecraftforge.net:80/) announced removal of the downloads. The server artifact for 1.1207.01.198 was unavailable from Forge Maven. Both hybrids above identify themselves as Cauldron in their Bukkit banner. |
 
-For diagnosis, a disposable Thermos 58 instance used SpecialSource 1.7.4 from Crucible in
-place of its bundled remapper. This configuration passed the client, restart and fake-player
-checks. The stock distribution remains incompatible. No replacement library is distributed.
-Disabling the custom class loader for the plugin and its probe on 57 and 58 also failed.
-The loader returned before instantiating the plugin and CraftServer stopped in `loadPlugins`.
-Removing type-use annotations alone still failed on Java 8 static interface calls.
+### Stock Thermos
+
+The bundled SpecialSource 1.7-SNAPSHOT visitor cannot process Java 8 type annotations, parameter names or static interface calls. The opt-in [Thermos build](../thermos/build.gradle.kts) removes that metadata, preserves listener annotations and converts static interface instructions to constant call sites with the original caller and descriptor. The build checks each transformed class against the ASM 4 visitor API. The Java 17 metrics dependency is omitted. The Bukkit implementation, public claim types, commands and storage are unchanged. No server library replacement or class loader override is needed.
+
+Build with `./gradlew -Pjitpack=true -PlegacyPlatforms=true :thermos:jar :forge-1.7.10:crucibleJar`. For isolated testing put only `GriefPrevention3D-Thermos-1.7.10-<version>.jar` in `plugins/` and `GriefPrevention3D-Crucible-1.7.10-<version>.jar` in `mods/`. Leave out Universal and the native Forge adapter. This pair was exercised on Thermos 57 and 58 alpha with their original Forge 1614 libraries.
+
+### Legacy Bukkit API
 
 On 1.7.10 the server supplies Guava 10. The name cache uses its expiring `MapMaker` on
 that version. The plugin registers the ordinary player listeners without resolving the
@@ -85,14 +86,16 @@ checkers may log failed outbound lookups. Never install the probe on a live serv
 
 ## Crucible machine test
 
-The extra mod registers a block and ticks a custom tile just outside a live claim. It tries to change stone to gold at two locations and count the diamonds in two chests. The test validates both target claims and the unclaimed control before dispatch. It deliberately fails when the claimed operations succeed.
+The same test runs on Crucible and Thermos. The extra mod registers a block and ticks a custom tile just outside a live claim. It tries to change stone to gold at two locations and count the diamonds in two chests. The test validates both target claims and the unclaimed control before dispatch. It deliberately fails when the claimed operations succeed.
 
 | Crucible 5.4 with Universal | Claimed block after tick | Claimed chest | Unclaimed control |
 | --- | --- | --- | --- |
 | Plugin alone | Gold, **failed** | Read three diamonds, **failed** | Gold and one diamond |
 | Plugin plus GP3D Crucible companion | Stone, passed | No tile returned, passed | Gold and one diamond |
 
-Only the companion configuration passed this machine test. Both loaded the plugin and passed the vanilla stone fake-player events. Reproduce the positive case with the same inputs as above and the additional flags below. Omit `-Pbukkit1710Bridge=true` while retaining `-Pbukkit1710Machine=true` to reproduce the expected failing control.
+The table records the initial world-access probe. Both configurations loaded the plugin and passed the vanilla stone fake-player events. The expanded suite also exercises direct chunk writes, metadata changes and tile lookup. A chest reference obtained before the tick is used to read, extract, insert and remove stacks. The probe checks the resulting stone and both inventories through Bukkit after the tick. All three hybrid builds passed with their matching plugin and companion.
+
+A separate test posts break, placement, right-click and multi-placement events for a Forge fake player carrying the online owner’s profile. Crucible initially allowed all four inside the claim. With the shared Forge event guards, every protected operation was denied and every wilderness control succeeded on all three builds. Omit `-Pbukkit1710Bridge=true` while retaining `-Pbukkit1710Machine=true` for an expected failing control. It may stop at the owner-profile check before testing the tile.
 
 ```sh
 ./gradlew -Pjitpack=true -PlegacyPlatforms=true :testBukkit1710Server \
@@ -101,5 +104,9 @@ Only the companion configuration passed this machine test. Both loaded the plugi
   -Pbukkit1710Libraries=/path/to/libraries -PlegacyEula=/path/to/accepted/eula.txt \
   -Pbukkit1710Machine=true -Pbukkit1710Bridge=true
 ```
+
+For Thermos use the stock Thermos server and its matching libraries in that command, and add `-Pbukkit1710Thermos=true`. This selects the adapted plugin. `-Pbukkit1710Plugin` takes precedence when supplied explicitly.
+
+During initial test development a hybrid sometimes printed the startup message before the login handshake completed. An intermittent first-login timeout was also seen after restart. The probe now waits for a scheduled server response, verifies a protocol 5 server-list reply and gives the old Netty pipeline time to switch handlers before login. Two subsequent two-boot runs on each Thermos version passed. The cause of the earlier timeouts is unconfirmed. No failed connections are retried by the test.
 
 The [companion](../forge-1.7.10/README.md) shares the native Forge tile hooks and uses Bukkit for the actual claim lookup. Never install the native Forge protection mod at the same time. The companion remains experimental. More machines, inventory wrappers and modpacks need individual tests.
