@@ -18,6 +18,13 @@ from client26 import VERSIONS, connect, protection
 INSTALLER = "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-installer/0.15.1/quilt-installer-0.15.1.jar"
 SHA256 = "0a229138caa1b87fd8f5622038410696f98bb85871a279640e7002404c4d0dc2"
 CLIENT = Path(__file__).resolve().with_name("client.cjs")
+SERVER_ERRORS = (
+    "Mixin apply failed", "VerifyError", "NoSuchMethodError", "NoClassDefFoundError",
+    "NoSuchFieldError", "InvalidInjectionException",
+    "Duplicate handler name: neoforge:vanilla_filter",
+    "NoSuchElementException: neoforge:vanilla_filter",
+    "NoSuchElementException: net.neoforged.neoforge.network.filters.VanillaConnectionNetworkFilter",
+)
 
 
 def run(args, directory, port, phase, launch):
@@ -32,8 +39,7 @@ def run(args, directory, port, phase, launch):
         for line in process.stdout:
             print(line.rstrip(), flush=True)
             # Netty's optional BSD native transport is probed by the NeoForge log appender on Linux.
-            if "io.netty.channel.kqueue" not in line and any(word in line for word in ("Mixin apply failed", "VerifyError", "NoSuchMethodError",
-                                             "NoClassDefFoundError", "NoSuchFieldError", "InvalidInjectionException")):
+            if "io.netty.channel.kqueue" not in line and any(word in line for word in SERVER_ERRORS):
                 errors.append(line)
             output.put(line)
         output.put(None)
@@ -41,22 +47,25 @@ def run(args, directory, port, phase, launch):
     thread = threading.Thread(target=read, daemon=True)
     thread.start()
 
+    def wait_for(command, *expected):
+        pending = set(expected)
+        deadline = time.monotonic() + 15
+        while pending:
+            try:
+                line = output.get(timeout=max(0, deadline - time.monotonic()))
+            except queue.Empty as timeout:
+                raise TimeoutError(f"Missing {pending} after {command}") from timeout
+            if line is None or errors:
+                raise RuntimeError(f"Server failed during {command}: {errors}")
+            if "Test failed" in line:
+                raise RuntimeError(f"World state mismatch for {command}")
+            pending = {text for text in pending if text not in line}
+
     def console(command, expected=None):
         process.stdin.write(command + "\n")
         process.stdin.flush()
         if expected:
-            deadline = time.monotonic() + 15
-            while True:
-                try:
-                    line = output.get(timeout=max(0, deadline - time.monotonic()))
-                except queue.Empty as timeout:
-                    raise TimeoutError(f"No {expected!r} after {command}") from timeout
-                if line is None or errors:
-                    raise RuntimeError(f"Server failed during {command}")
-                if "Test failed" in line:
-                    raise RuntimeError(f"World state mismatch for {command}")
-                if expected in line:
-                    return
+            wait_for(command, expected)
 
     try:
         deadline = time.monotonic() + 180
@@ -78,6 +87,8 @@ def run(args, directory, port, phase, launch):
             for attempt in range(1, 11):
                 with connect(wire, port), connect(wire, port, "LegacyGuest"):
                     console("list", "There are 2 of a max of")
+                # A closed socket can precede removal from the server's player list.
+                wait_for("disconnect", "LegacyQA left the game", "LegacyGuest left the game")
                 console("list", "There are 0 of a max of")
                 print(f"Verified paired login {attempt} without GP3D", flush=True)
         else:
@@ -134,12 +145,14 @@ def main():
     parser.add_argument("--platform", choices=("fabric", "quilt", "neoforge"), default="quilt")
     parser.add_argument("--server-dir", type=Path)
     parser.add_argument("--nio", action="store_true", help="Set use-native-transport=false on this disposable server")
+    parser.add_argument("--no-compression", action="store_true", help="Disable the server's default packet compression")
     parser.add_argument("--quilt-standalone", action="store_true",
                         help="Use the dedicated Quilt 26.4 adapter without Fabric API")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--boot-only", action="store_true")
     mode.add_argument("--login-control", action="store_true", help="Check repeated vanilla logins without installing GP3D")
-    mode.add_argument("--protection", action="store_true", help="Check two players, blocks, chests and (on 26.4+) entities")
+    mode.add_argument("--protection", action="store_true",
+                      help="Check players, blocks, chests, pistons, water, TNT and (on 26.4+) entities")
     args = parser.parse_args()
     if args.login_control:
         if args.jar or args.platform != "neoforge" or args.minecraft not in VERSIONS:
@@ -163,7 +176,8 @@ def main():
     if "eula=true" not in (base / "eula.txt").read_text().splitlines():
         raise RuntimeError("Requires the corresponding test server's eula.txt")
     print(f"Testing {args.platform} {args.minecraft} with "
-          f"{'Java NIO' if args.nio else 'default transport'} and "
+          f"{'Java NIO' if args.nio else 'default transport'}, "
+          f"{'no compression' if args.no_compression else 'default compression'} and "
           f"{args.jar.name if args.jar else 'no mods'}", flush=True)
     build = Path("build/modern-client-test").resolve()
     build.mkdir(parents=True, exist_ok=True)
@@ -201,7 +215,10 @@ def main():
             shutil.copy(args.jar, server / "mods")
             config = server / "plugins/GriefPreventionData/config.yml"
             config.parent.mkdir(parents=True)
-            config.write_text("GriefPrevention:\n  Claims:\n    InitialBlocks: 1000\n")
+            # The flat world's sea level is -63. Allow unclaimed surface TNT damage
+            # so the explosion control must succeed independently of claim protection.
+            surface = "  BlockSurfaceOtherExplosions: false\n" if args.protection else ""
+            config.write_text(f"GriefPrevention:\n{surface}  Claims:\n    InitialBlocks: 1000\n")
             metrics = server / "config/faststats/config.properties"
             metrics.parent.mkdir(parents=True)
             metrics.write_text("enabled=false\n")
@@ -212,7 +229,8 @@ def main():
             f"server-ip=127.0.0.1\nserver-port={port}\nlevel-type=flat\nview-distance=3\n"
             "generate-structures=false\nspawn-protection=0\nonline-mode=false\nallow-flight=true\n"
             + ("use-native-transport=false\n" if args.nio else "")
-            + ('network-compression-threshold=-1\nwhite-list=false\n'
+            + ("network-compression-threshold=-1\n" if args.no_compression else "")
+            + ('white-list=false\n'
                'generator-settings={"layers":[{"block":"minecraft:stone","height":4}],"biome":"minecraft:plains"}\n'
                if args.minecraft in VERSIONS and not args.boot_only else ""))
         run(args, server, port, "create", launch)

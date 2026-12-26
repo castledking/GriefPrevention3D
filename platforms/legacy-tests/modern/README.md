@@ -2,7 +2,7 @@
 
 For 26.2 through 26.4.1 `smoke.py` uses [client26.py](client26.py), a minimal Python standard-library client. Earlier releases still use [client.cjs](client.cjs) and minecraft-protocol. The Python client handles login, configuration, teleports, commands, system chat and the chest and block interactions in the protection test. It requires no player account or client installation.
 
-Use JDK 25, a built Universal JAR and an existing local Gradle dedicated server cache with its accepted `eula.txt`. Pass the matching Fabric cache to Quilt. The harness creates a temporary world under `build/modern-client-test/` and binds the offline server and client to `127.0.0.1`. For client checks on these releases it turns off compression and the whitelist only in that disposable server. The Quilt path can download the pinned installer and loader dependencies.
+Use JDK 25, a built Universal JAR and an existing local Gradle dedicated server cache with its accepted `eula.txt`. Pass the matching Fabric cache to Quilt. The harness creates a temporary world under `build/modern-client-test/` and binds the offline server and client to `127.0.0.1`. It disables the whitelist in this disposable server for the Python client checks. The server uses its normal compression threshold unless you pass `--no-compression`. The Quilt path can download the pinned installer and loader dependencies.
 
 From the repository root, adjust these paths to match your build and installed server versions.
 
@@ -46,6 +46,14 @@ The clients use normal protocol actions and GP3D commands. The console prepares 
 
 On 26.4 and 26.4.1 the guest also attacks a cow and tries to take boots from an armor stand. The test client acknowledges chunk batches, reads the server's entity IDs at the fixture locations and sends normal attack and interact packets. The cow must retain full health without trust and take damage with container trust. Boots must stay on the stand with container trust, including after restart. After build trust, the boots must leave the stand and appear in the guest's hand. All checks use server state.
 
+The disposable protection world disables block drops. A dropped torch can end up in the guest's hand and turn a chest click into a build attempt. The harness verifies an empty main hand after the first torch break and again on restart.
+
+The protection run also checks the eastern edge of the 11×11 claim at x=105 before and after restart. It keeps the test chunks loaded and waits for a completed 50-tick sprint before sampling the world.
+
+- One powered piston must move stone from x=104 to x=105. A second must remain retracted with its stone at x=105 and air at x=106 under the default claims-only rule.
+- In a three-block channel, water at x=106 must flow to x=107 and stop at the claim. Once the owner abandons the claim, it must also flow to x=105.
+- Primed TNT above the boundary must appear, detonate and destroy glass at x=106. The adjacent glass at x=105 must survive until the test repeats after abandonment. The flat world's sea level is −63. The disposable protection config sets `BlockSurfaceOtherExplosions: false` so global surface protection cannot mask a missing claim check.
+
 For example, this runs the two-player check against NeoForge 26.4.1.
 
 ```sh
@@ -64,7 +72,7 @@ On 2026-12-25 all ten combinations with loader versions below passed both phases
 | 26.4 | 0.20.1 | 26.4.0.4-beta | [Blocked](../../LEGACY-PLATFORMS.md#modern-regressions-and-quilt) | 0.169.3+26.4 |
 | 26.4.1 | 0.20.1 | 26.4.1.5-beta | [Blocked](../../LEGACY-PLATFORMS.md#modern-regressions-and-quilt) | 0.170.1+26.4.1 |
 
-The expanded entity checks passed on 26.4 and 26.4.1 using Fabric, NeoForge with `--nio`, and [standalone Quilt](../../quilt-26.4/README.md). For this pair of releases the blocked Quilt entries above apply to Universal plus Fabric API. Standalone Quilt 0.31.0-beta.9 loads GP3D without Fabric API. The two additional [matrix rows](results.csv) record client evidence separately. Static member linkage remains untested on Quilt. These tests do not exercise automation, modded inventories or environmental damage.
+The expanded entity checks passed on 26.4 and 26.4.1 using Fabric, NeoForge with `--nio`, and [standalone Quilt](../../quilt-26.4/README.md). For this pair of releases the blocked Quilt entries above apply to Universal plus Fabric API. Standalone Quilt 0.31.0-beta.9 loads GP3D without Fabric API. The two additional [matrix rows](results.csv) record client evidence separately. Static member linkage remains untested on Quilt.
 
 ```sh
 ./gradlew -PlegacyPlatforms=true :quilt-26.4:checkQuiltServers
@@ -73,11 +81,47 @@ python3 -B "$test" 26.4.1 platforms/quilt-26.4/build/libs/GriefPrevention3D-Quil
   --server-dir "$cache/fabric-servers/26.4.1-loader0.20.1"
 ```
 
+### Boundary checks on 2026-12-25–26
+
+These follow-up runs used Java 25.0.5.1, the loaders above and an isolated copy of Universal 19.3.9 (SHA-256 `c3c5df5cb2a805cad92b8330f1ed529c8d20b45610441fc167edf04f99850da2`). Each pass includes two boots, two players, the piston, water and TNT checks, then water and TNT again after abandonment.
+
+| Minecraft | Fabric | NeoForge |
+| --- | --- | --- |
+| 26.2 | Passed | Passed |
+| 26.3 | Passed after isolating the empty-hand check | Passed |
+| 26.4 | Passed | Passed with `--no-compression`. With default compression both transports passed the first boot and failed during restart login. |
+| 26.4.1 | Passed | Passed with default transport and with `--nio`. Separate login controls still failed. |
+
+An earlier Fabric 26.3 restart received a build denial when the guest expected a chest screen. The empty-hand check isolates container permissions from held-item placement rules. After adding it, Fabric 26.3, Fabric 26.4.1 and NeoForge 26.2 passed again or completed the previously blocked run. The other results predate that fixture change. This round did not exercise Quilt, fire spread, automation or modded inventories. Successful gameplay runs leave NeoForge login stability open.
+
+### Separate artifacts on 2026-12-26
+
+Two more passes used the [separate candidates](../../LEGACY-PLATFORMS.md#packaging-and-release-policy). The first used JDK 25 for Gradle, the second used JDK 21. All servers ran on Java 25 with default compression and transport. Each run started with a new world. Fabric used the Fabric candidate and NeoForge used the NeoForge candidate. Quilt used the Fabric candidate with Fabric API through 26.3 and the standalone Quilt build for 26.4 and 26.4.1.
+
+| Host | Minecraft | First pass | Second pass |
+| --- | --- | --- | --- |
+| Fabric, Quilt | 26.2, 26.3, 26.4, 26.4.1 | All eight passed | All eight passed |
+| NeoForge | 26.2, 26.3 | Both passed | Both passed |
+| NeoForge | 26.4 | Passed | Login failed on restart |
+| NeoForge | 26.4.1 | Login failed on initial boot | Passed |
+
+Each of the 22 completed sessions verified both sets of claimed boundary checks plus water and TNT after abandonment. Both failures logged a duplicate `neoforge:vanilla_filter` handler. A separate 26.4.1 run with compression disabled passed the first boot's gameplay and failed on restart with the same error. These runs do not establish a relationship between the Gradle JVM and the login failure. The empty-mod controls below also failed.
+
+The second pass used the following SHA-256 hashes. The [verification task](../split.py) writes fresh hashes for each build.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Fabric | `af87c18edcfaf3aafeac743232e9fe297cd7db5bcebe86ad610d0e4852491c8d` |
+| NeoForge | `98970e8c6d894181addf532c972bf81eeab248730165d27d5bb1c07750a69e3c` |
+| Standalone Quilt | `8bc529fd2e21930c3f6862fe6d7e0d7e28c4143de0bfea2ba1ee8d2061171106` |
+
 ### NeoForge login control
 
 Both NeoForge betas intermittently failed during vanilla client configuration with duplicate or missing `neoforge:vanilla_filter` handlers. On 26.4.1.5-beta the failure reproduced with an empty mods directory on both the default transport and Java NIO. The latter completed a full protection run, then failed during a separate repeated-login control. Changing transport does not reliably resolve this. The Linux debug appender also reports an unrelated optional BSD `kqueue` probe. Keep login stability open.
 
-Use the two commands below to distinguish gameplay from connection stability. The control runs up to ten pairs of logins with no GP3D JAR, checks the online count and stops at the first failure. Omit `--nio` to use the server's default transport.
+In the follow-up control the Python client selected the matching vanilla core pack and used the default compression threshold. With no mods installed, 26.2 and 26.3 completed all ten pairs each. Both 26.4 and 26.4.1 failed on pair two, with a missing filter on 26.4 and a duplicate on 26.4.1. On 26.4.1 the `--nio --no-compression` control failed on pair eight. These are offline protocol-client observations. A stock graphical client remains untested here.
+
+Use the two commands below to distinguish gameplay from connection stability. The control runs up to ten pairs of logins with no GP3D JAR, checks the online count and stops at the first failure. It waits for both logout messages before querying the empty player list because the server can close a socket before removing the player. Omit `--nio` to use the server's default transport.
 
 ```sh
 python3 -B "$test" 26.4.1 "$jar" --platform neoforge --java "$java" --protection --nio
@@ -86,4 +130,4 @@ python3 -B "$test" 26.4.1 --platform neoforge --java "$java" --login-control --n
 
 ## Protocol maintenance
 
-When adding a release, check its server's `version.json` protocol number and the packet registrations in `ConfigurationProtocols` and `GameProtocols`. Check the teleport acknowledgement structure too. Starting with 26.3 it carries the absolute position and rotation as well as the teleport ID.
+When adding a release, check its server's `version.json` protocol number and the packet registrations in `LoginProtocols`, `ConfigurationProtocols` and `GameProtocols`. For 26.2–26.3 the client switches framing immediately after receiving the compression threshold. For 26.4–26.4.1 it verifies the options byte in login finished and switches after sending the login acknowledgement. The client accepts only the matching Minecraft core pack and leaves loader packs to the server. Check the teleport acknowledgement structure too. Starting with 26.3 it carries the absolute position and rotation as well as the teleport ID.

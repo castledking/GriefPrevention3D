@@ -6,6 +6,7 @@ import struct
 import sys
 import time
 import uuid
+import zlib
 from typing import NamedTuple
 
 
@@ -67,12 +68,19 @@ class Client:
         self.sock = sock
         self.stream = stream
         self.state = "login"
+        self.compression = None
+        self.pending_compression = None
         self.sequence = 0
         self.entities = {}
         self.last_position = None
 
     def send(self, packet_id, payload=b""):
         packet = varint(packet_id) + payload
+        if self.compression is not None:
+            if len(packet) >= self.compression:
+                packet = varint(len(packet)) + zlib.compress(packet)
+            else:
+                packet = b"\0" + packet
         self.sock.sendall(varint(len(packet)) + packet)
 
     def wait(self, event, expected=None):
@@ -86,15 +94,35 @@ class Client:
             if len(payload) != size:
                 raise EOFError("Truncated packet")
             frame = io.BytesIO(payload)
+            if self.compression is not None:
+                length = number(frame)
+                if length:
+                    if not self.compression <= length <= 8 << 20:
+                        raise ValueError(f"Invalid uncompressed size {length}")
+                    codec = zlib.decompressobj()
+                    decoded = codec.decompress(frame.read(), length + 1)
+                    if not codec.eof or codec.unused_data or len(decoded) != length:
+                        raise ValueError("Invalid compressed packet")
+                    frame = io.BytesIO(decoded)
             packet_id = number(frame)
             if self.state == "login":
                 if packet_id == 2:  # login finished
+                    # 26.4+ applies the compression option only after the uncompressed login ACK.
+                    if wire.protocol >= 778:
+                        expected_options = 2 if self.pending_compression is not None else 0
+                        if payload[-1] != expected_options:
+                            raise ValueError("Unexpected offline login options")
                     self.send(3)
+                    self.compression = self.pending_compression
                     self.state = "configuration"
                     if wire.protocol >= 778:
                         # Client brand and settings normally precede the known-pack reply.
-                        self.send(2, string("minecraft:brand") + string("gp3d-test"))
+                        self.send(2, string("minecraft:brand") + string("vanilla"))
                         self.send(0, string("en_us") + bytes([3, 0, 1, 127, 1, 0, 1, 0]))
+                elif packet_id == 3:
+                    self.pending_compression = number(frame)
+                    if wire.protocol < 778:
+                        self.compression = self.pending_compression
                 elif packet_id == 4:  # no client mod support
                     self.send(2, varint(number(frame)) + b"\0")
                 else:
@@ -105,7 +133,12 @@ class Client:
                 if packet_id in (4, 5):  # keep-alive and ping
                     self.send(packet_id, frame.read())
                 elif packet_id == wire.known_packs:
-                    self.send(7, varint(0))
+                    # Vanilla knows this release's core pack, never the loader's additional packs.
+                    release = next(version for version, profile in VERSIONS.items() if profile == wire)
+                    core = string("minecraft") + string("core") + string(release)
+                    if not number(frame) or frame.read(len(core)) != core:
+                        raise ValueError("Missing vanilla core pack")
+                    self.send(7, varint(1) + core)
                 elif packet_id == 3:  # finish configuration
                     self.send(3)
                     self.state = "play"
@@ -239,10 +272,60 @@ def play(wire, port, phase):
     print("Verified " + phase)
 
 
+def boundary_effects(console, claimed):
+    # The 11 x 11 claim ends at x=105. Confine the water to a three-block channel.
+    def place(x, z, block):
+        console(f"setblock {x} -60 {z} minecraft:{block}", f"Changed the block at {x}, -60, {z}")
+
+    def check(x, z, block):
+        console(f"execute if block {x} -60 {z} minecraft:{block}", "Test passed")
+
+    console("fill 104 -60 103 108 -60 105 minecraft:stone", "Successfully filled")
+    console("fill 105 -60 104 107 -60 104 minecraft:air", "Successfully filled")
+    place(106, 104, "water")
+    if claimed:
+        # Default claims-only piston policy. Both pistons and both stones start inside.
+        for x, z in [(103, 96), (104, 98)]:
+            place(x + 1, z, "stone")
+            place(x, z, "piston[facing=east]")
+            place(x - 1, z, "redstone_block")
+
+    # Blast two glass blocks high above the players, centered on the claim edge.
+    console("fill 105 -30 100 106 -30 100 minecraft:glass", "Successfully filled 2")
+    console('summon minecraft:tnt 106 -29 100.5 {fuse:40s,NoGravity:1b}', "Summoned")
+    console("execute if entity @e[type=minecraft:tnt]", "Test passed")
+    console("tick sprint 50", "Sprint completed")
+    console("execute unless entity @e[type=minecraft:tnt]", "Test passed")
+    console("execute if block 106 -30 100 minecraft:air", "Test passed")
+    inside = "glass" if claimed else "air"
+    console(f"execute if block 105 -30 100 minecraft:{inside}", "Test passed")
+    if claimed:
+        console("setblock 105 -30 100 minecraft:air", "Changed the block at 105, -30, 100")
+    check(106, 104, "water[level=0]")
+    check(107, 104, "water")
+    check(105, 104, "air" if claimed else "water")
+    console("fill 104 -60 103 108 -60 105 minecraft:air", "Successfully filled")
+    if claimed:
+        check(103, 96, "piston[extended=true]")
+        check(105, 96, "stone")
+        check(104, 98, "piston[extended=false]")
+        check(105, 98, "stone")
+        check(106, 98, "air")
+        console("fill 102 -60 96 106 -60 98 minecraft:air", "Successfully filled")
+    print("Verified " + ("piston, water and TNT boundaries" if claimed else "water and TNT after abandonment"),
+          flush=True)
+
+
 def protection(wire, port, phase, console):
     def place_torch():
         console("setblock 102 -60 102 minecraft:torch", "Changed the block at 102, -60, 102")
 
+    # Entity ticking can lag behind a teleport in a freshly generated flat world.
+    if phase == "create":
+        console("forceload add 80 80 127 127", "Marked 9 chunks")
+        # A picked-up torch would make a chest click a build attempt, even after restart.
+        console("gamerule minecraft:block_drops false", "block_drops is now set to")
+    console("tick sprint 50", "Sprint completed")
     with connect(wire, port) as owner, connect(wire, port, "LegacyGuest") as guest:
         if phase == "create":
             for player, z in [(owner, 100.5), (guest, 101.5)]:
@@ -253,11 +336,11 @@ def protection(wire, port, phase, console):
             place_torch()
             guest.break_torch(console, True)
             place_torch()
+            console("execute unless items entity LegacyGuest weapon.mainhand *", "Test passed")
             owner.command("claim create 5", b"claim created!")
             guest.chest(False)
             owner.chest(True)
             if wire.protocol >= 778:
-                console("clear LegacyGuest")
                 console("summon minecraft:cow 99.5 -60 102.5 {NoAI:1b,Tags:[\"gp3d_test\"]}", "Summoned")
                 console("summon minecraft:armor_stand 101.5 -60 101.5", "Summoned")
                 console("item replace entity @e[type=armor_stand,limit=1] armor.feet with minecraft:iron_boots")
@@ -268,8 +351,10 @@ def protection(wire, port, phase, console):
             if wire.protocol >= 778:
                 guest.hit_cow(console, True)
                 guest.take_boots(console, False)
+            boundary_effects(console, True)
         else:
             owner.command("claimslist", b" = 879 blocks")
+            console("execute unless items entity LegacyGuest weapon.mainhand *", "Test passed")
             guest.chest(True)
             guest.break_torch(console, False)
             if wire.protocol >= 778:
@@ -283,9 +368,11 @@ def protection(wire, port, phase, console):
             guest.chest(False, rate_limited=True)  # the earlier block denial suppresses repeated chat
             guest.break_torch(console, False)
             owner.chest(True)
+            boundary_effects(console, True)
             owner.command("abandonclaim", b"1000 available claim blocks")
             guest.chest(True)
             guest.break_torch(console, True)
+            boundary_effects(console, False)
     print("Verified " + phase + " protection")
 
 
