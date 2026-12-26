@@ -99,6 +99,8 @@ public class PlayerDropItemEventHandlerTest
     void resetTheftSetting()
     {
         plugin.config_claims_preventTheft = false;
+        plugin.config_pvp_allowContainerAccess = false;
+        when(dataStore.getPlayerData(PLAYER_UUID)).thenReturn(new PlayerData());
     }
 
     private static Inventory protectedChest(Claim claim)
@@ -114,6 +116,54 @@ public class PlayerDropItemEventHandlerTest
         when(top.getHolder()).thenReturn(holder);
         when(top.getSize()).thenReturn(27);
         return top;
+    }
+
+    @Test
+    void aCombatTagBlocksTrustedChestChangesOnlyInsideClaims()
+    {
+        plugin.config_claims_preventTheft = true;
+        Player player = inCombatPlayer();
+        PlayerEventHandler handler = new PlayerEventHandler(dataStore, plugin);
+        InventoryDragEvent event = mock(InventoryDragEvent.class);
+        when(event.getWhoClicked()).thenReturn(player);
+        when(event.getRawSlots()).thenReturn(new HashSet<>(Arrays.asList(0, 1)));
+        Inventory wilderness = protectedChest(null);
+        when(event.getInventory()).thenReturn(wilderness);
+        handler.onInventoryDrag(event);
+        verify(event, never()).setCancelled(true);
+
+        Inventory claimed = protectedChest(mock(Claim.class));
+        when(event.getInventory()).thenReturn(claimed);
+        handler.onInventoryDrag(event);
+        verify(event).setCancelled(true);
+        plugin.config_pvp_allowContainerAccess = true;
+        handler.onInventoryDrag(event);
+        verify(event, times(1)).setCancelled(true);
+    }
+
+    @Test
+    void aSiegeBlocksTransfersToAnAlreadyOpenWildernessChest()
+    {
+        plugin.config_claims_preventTheft = true;
+        Player player = mock(Player.class);
+        when(player.getUniqueId()).thenReturn(PLAYER_UUID);
+        PlayerData data = dataStore.getPlayerData(PLAYER_UUID);
+        Inventory chest = protectedChest(null);
+        InventoryClickEvent event = mock(InventoryClickEvent.class);
+        when(event.getWhoClicked()).thenReturn(player);
+        when(event.getInventory()).thenReturn(chest);
+        when(event.getRawSlot()).thenReturn(28);
+        when(event.getAction()).thenReturn(InventoryAction.MOVE_TO_OTHER_INVENTORY);
+        PlayerEventHandler handler = new PlayerEventHandler(dataStore, plugin);
+
+        handler.onInventoryClick(event);
+        verify(event, never()).setCancelled(true);
+        data.siegeData = new SiegeData(player, mock(Player.class), mock(Claim.class));
+        handler.onInventoryClick(event);
+        verify(event).setCancelled(true);
+        data.siegeData = null;
+        handler.onInventoryClick(event);
+        verify(event, times(1)).setCancelled(true);
     }
 
     @Test
@@ -149,6 +199,7 @@ public class PlayerDropItemEventHandlerTest
     {
         PlayerEventHandler handler = new PlayerEventHandler(dataStore, plugin);
         Player player = mock(Player.class);
+        when(player.getUniqueId()).thenReturn(PLAYER_UUID);
         Claim claim = mock(Claim.class);
         Inventory chest = protectedChest(claim);
         InventoryClickEvent event = mock(InventoryClickEvent.class);
@@ -178,6 +229,7 @@ public class PlayerDropItemEventHandlerTest
         plugin.config_claims_preventTheft = true;
         PlayerEventHandler handler = new PlayerEventHandler(dataStore, plugin);
         Player player = mock(Player.class);
+        when(player.getUniqueId()).thenReturn(PLAYER_UUID);
         Claim claim = mock(Claim.class);
         Inventory chest = protectedChest(claim);
         InventoryDragEvent event = mock(InventoryDragEvent.class);

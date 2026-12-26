@@ -6,6 +6,7 @@ import me.ryanhamshire.GriefPrevention.Claim;
 import me.ryanhamshire.GriefPrevention.DataStore;
 import me.ryanhamshire.GriefPrevention.GriefPrevention;
 import me.ryanhamshire.GriefPrevention.PistonMode;
+import me.ryanhamshire.GriefPrevention.PlayerData;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -65,7 +66,11 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
     private boolean observeHoppers;
     private Inventory window;
     private Minecart storage;
+    private HopperMinecart siegeCart;
+    private PlayerData siegeAttacker;
     private boolean cancelledClick;
+    private double previousHealth;
+    private boolean awaitingHit;
     private final java.util.Set<Integer> hopperEvents = new java.util.HashSet<>();
     private final java.util.Set<String> pickupEvents = new java.util.HashSet<>();
 
@@ -74,12 +79,27 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
+    public void onDamage(EntityDamageByEntityEvent event) {
+        if (!awaitingHit || event.getDamager() != owner || event.getEntity() != guest) return;
+        awaitingHit = false;
+        check(event.getCause() == EntityDamageEvent.DamageCause.ENTITY_ATTACK && event.getDamage() > 0,
+                "expected melee damage");
+        getLogger().info("GP3D_MELEE cancelled=" + event.isCancelled());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
     public void onWindowClick(InventoryClickEvent event) {
-        if (window == null || event.getWhoClicked() != guest) return;
-        if (storage == null) {
-            check(event.isShiftClick() && event.getInventory().getSize() == 54, "shift click double chest");
+        if (window == null || (event.getWhoClicked() != guest && siegeCart == null)) return;
+        check(event.isShiftClick(), "expected a shift click");
+        if (siegeCart != null) {
+            check(event.getWhoClicked() == owner
+                    ? event.getInventory().getHolder() == siegeCart
+                    : event.getWhoClicked() == guest && event.getInventory().getHolder() instanceof Chest,
+                    "shift click during siege");
+        } else if (storage == null) {
+            check(event.getInventory().getSize() == 54, "shift click double chest");
         } else {
-            check(event.isShiftClick() && event.getInventory().getHolder() == storage, "shift click storage cart");
+            check(event.getInventory().getHolder() == storage, "shift click storage cart");
         }
         cancelledClick = event.isCancelled();
         getLogger().info("GP3D_WINDOW_CLICK slot=" + event.getRawSlot() + " cancelled=" + cancelledClick);
@@ -163,7 +183,8 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
         owner = Bukkit.getPlayerExact("ClaimOwner");
         guest = Bukkit.getPlayerExact("GuestTester");
         world = owner.getWorld();
-        check(!owner.isOp() && !guest.isOp(), "non-operator players required");
+        check(!owner.isOp() && (guest == null || !guest.isOp()), "non-operator players required");
+        if (guest == null) check(siegeAttacker != null && siegeAttacker.siegeData == null, "unexpected logout");
         switch (args[0]) {
             case "hoppers-on":
             case "hoppers-off":
@@ -269,7 +290,8 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
                 break;
             case "window":
                 check(at(2, 4, 9) == null && at(3, 4, 9) != null, "chest spans claim");
-                guest.teleport(new Location(world, 4.5, 4, 8.5));
+                guest.teleport(new Location(world, 2.5, 4, 8.5));
+                owner.teleport(new Location(world, 1.5, 4, 8.5, -90, 0));
                 world.getBlockAt(3, 4, 9).setType(Material.CHEST);
                 world.getBlockAt(2, 4, 9).setType(Material.CHEST);
                 window = ((Chest) world.getBlockAt(2, 4, 9).getState()).getInventory();
@@ -277,6 +299,11 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
                 window.setItem(0, new ItemStack(Material.DIAMOND, 3));
                 window.setItem(1, new ItemStack(Material.DIAMOND, 5));
                 break;
+            case "window-combat":
+                checkCombat(true);
+                check(cancelledClick && diamonds(window) == 8 && diamonds(guest.getInventory()) == 0,
+                        "combat double chest, remaining=" + diamonds(window) + " guest=" + diamonds(guest.getInventory()));
+                return finishCombat(args[0]);
             case "transferred":
             case "retained":
                 int diamonds = 0;
@@ -322,22 +349,87 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
                 storageState(3, 8, true);
                 check(gp.config_claims_preventTheft && !gp.config_pvp_allowContainerAccess, "default container policy");
                 gp.config_claims_preventTheft = false;
-                gp.dataStore.getPlayerData(guest.getUniqueId()).lastPvpTimestamp = System.currentTimeMillis();
+                owner.teleport(new Location(world, 1.5, 4, 7.5, -90, 0));
+                check(at(1, 4, 7) == null && at(2, 4, 7) == null, "wilderness combat");
+                break;
+            case "melee-claimed":
+            case "melee":
+                boolean claimed = args[0].equals("melee-claimed");
+                check((gp.dataStore.getClaimAt(guest.getLocation(), false, null) != null) == claimed, "melee location");
+                owner.setItemInHand(null);
+                // Wait out vanilla login protection on the first hit. Spigot can restore
+                // ticksLived from disk, so it cannot tell us how long this login has lasted.
+                Bukkit.getScheduler().scheduleSyncDelayedTask(this, () -> {
+                    checkCombat(false);
+                    previousHealth = guest.getHealth();
+                    awaitingHit = true;
+                    getLogger().info("GP3D_MELEE_TARGET " + guest.getEntityId());
+                }, claimed ? 70L : 1L);
+                return true;
+            case "hit-claimed":
+                check(!awaitingHit && guest.getHealth() == previousHealth, "claim failed to prevent damage");
+                checkCombat(false);
+                break;
+            case "hit":
+                check(!awaitingHit && guest.getHealth() < previousHealth, "melee did not damage the guest");
+                checkCombat(true);
+                getLogger().info("GP3D_COMBAT health=" + previousHealth + " -> " + guest.getHealth());
                 break;
             case "cart-combat":
+                checkCombat(true);
                 storageState(3, 8, true);
                 gp.config_pvp_allowContainerAccess = true;
                 break;
             case "cart-unprotected":
                 storageState(3, 15, false);
-                check(gp.dataStore.getPlayerData(guest.getUniqueId()).inPvpCombat(), "combat override still active");
-                gp.dataStore.getPlayerData(guest.getUniqueId()).lastPvpTimestamp = 0;
+                checkCombat(true);
                 gp.config_pvp_allowContainerAccess = false;
                 gp.config_claims_preventTheft = true;
                 break;
             case "cart-finished":
                 storage.remove();
                 storage = null;
+                window = null;
+                return finishCombat(args[0]);
+            case "siege-window":
+                checkCombat(false);
+                owner.teleport(new Location(world, 3.5, 4, 7.5));
+                guest.teleport(new Location(world, 2.5, 4, 7.5));
+                owner.getInventory().remove(Material.DIAMOND);
+                guest.getInventory().remove(Material.DIAMOND);
+                check(at(2, 4, 6) == null && at(1, 4, 7) == null, "wilderness siege containers");
+                world.getBlockAt(1, 4, 7).setType(Material.CHEST);
+                window = ((Chest) world.getBlockAt(1, 4, 7).getState()).getInventory();
+                check(window.getSize() == 27, "single chest");
+                window.setItem(0, new ItemStack(Material.DIAMOND, 3));
+                siegeCart = world.spawn(new Location(world, 2.5, 4.1, 6.5), HopperMinecart.class);
+                siegeCart.getInventory().setItem(0, new ItemStack(Material.DIAMOND, 5));
+                getLogger().info("GP3D_SIEGE_ID " + siegeCart.getEntityId());
+                break;
+            case "siege-active":
+                checkCombat(false);
+                siegeAttacker = gp.dataStore.getPlayerData(guest.getUniqueId());
+                check(siegeAttacker.siegeData != null && siegeAttacker.siegeData.attacker == guest
+                        && siegeAttacker.siegeData.defender == owner
+                        && siegeAttacker.siegeData == at(8, 4, 8).siegeData
+                        && siegeAttacker.siegeData == gp.dataStore.getPlayerData(owner.getUniqueId()).siegeData,
+                        "siege participants and claim");
+                break;
+            case "siege-cart":
+                check(cancelledClick && diamonds(siegeCart.getInventory()) == 5 && diamonds(owner.getInventory()) == 0,
+                        "defender used the hopper cart during siege");
+                break;
+            case "siege-chest":
+                check(cancelledClick && diamonds(window) == 3 && diamonds(guest.getInventory()) == 0,
+                        "siege chest, remaining=" + diamonds(window) + " guest=" + diamonds(guest.getInventory()));
+                break;
+            case "siege-ended":
+                check(guest == null && siegeAttacker.siegeData == null && at(8, 4, 8).siegeData == null
+                        && gp.dataStore.getPlayerData(owner.getUniqueId()).siegeData == null, "siege ended on logout");
+                check(!cancelledClick && diamonds(siegeCart.getInventory()) == 0 && diamonds(owner.getInventory()) == 5
+                        && diamonds(window) == 3, "defender regained access after siege");
+                siegeCart.remove();
+                siegeCart = null;
                 window = null;
                 break;
             case "deleted":
@@ -348,6 +440,24 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
         }
         getLogger().info("GP3D_PROBE_OK " + args[0]);
         return true;
+    }
+
+    private boolean finishCombat(String phase) {
+        // Let both players leave combat through the normal timeout.
+        Bukkit.getScheduler().scheduleSyncDelayedTask(this, () -> {
+            checkCombat(false);
+            owner.teleport(new Location(world, 8.5, 4, 8.5));
+            getLogger().info("GP3D_PROBE_OK " + phase);
+        }, 20L * gp.config_pvp_combatTimeoutSeconds + 5);
+        return true;
+    }
+
+    private void checkCombat(boolean expected) {
+        PlayerData attacker = gp.dataStore.getPlayerData(owner.getUniqueId());
+        PlayerData defender = gp.dataStore.getPlayerData(guest.getUniqueId());
+        check(attacker.inPvpCombat() == expected && defender.inPvpCombat() == expected, "combat tags=" + expected);
+        if (expected) check(owner.getName().equals(defender.lastPvpPlayer)
+                && guest.getName().equals(attacker.lastPvpPlayer), "attributed combat");
     }
 
     private void storageState(int x, int transferred, boolean denied) {

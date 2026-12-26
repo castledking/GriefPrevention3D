@@ -1296,8 +1296,13 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
         if (CompatUtil.isMaterial(state.getType(), "LECTERN")) return false;
         Location location = state.getLocation();
         if (location.getWorld() == null || !instance.claimsEnabledForWorld(location.getWorld())) return false;
+        // A siege can start after opening a container, even in wilderness.
+        PlayerData data = dataStore.getPlayerData(player.getUniqueId());
+        if (data.siegeData != null) return true;
         Claim claim = this.dataStore.getClaimAt(location, false, null);
-        return claim != null && claim.checkPermission(player, ClaimPermission.Container, event) != null;
+        if (claim == null) return false;
+        if (!instance.config_pvp_allowContainerAccess && data.inPvpCombat()) return true;
+        return claim.checkPermission(player, ClaimPermission.Container, event) != null;
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)

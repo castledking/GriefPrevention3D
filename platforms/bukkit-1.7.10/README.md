@@ -68,14 +68,19 @@ checkers may log failed outbound lookups. Never install the probe on a live serv
   and abandonment commands. The guest attempts real chest opens. The owner receives
   glowstone and gold block-change packets and the guest is checked for marker leakage.
   Restart reuses the same flat files, players and world.
-* After restart the guest opens the wilderness half of a double chest that crosses
-  the claim boundary. The guest shift-clicks three diamonds out, loses trust and
-  shift-clicks five more from the same window. The control build gave the guest
-  all eight. CraftBukkit, Spigot, PaperSpigot, Crucible and both Thermos builds now leave three
-  with the guest and five in the chest. The probe checks the click result and
-  both inventories on the server. The plugin rechecks block-backed transactions
-  when theft protection is on. It does not force the client to close its screen.
-  Unit tests also cover mixed drags, player-side shift-clicks and double-click collection.
+* After restart the owner attacks the guest inside the claim. The server cancels
+  the hit, health stays unchanged and neither player enters combat. Three more
+  client attacks take place in wilderness, one for each open inventory below.
+  Each must deal damage, tag both players with each other's names and expire
+  through the configured three-second combat timeout.
+* The trusted guest opens the wilderness half of a double chest across the
+  claim boundary. After the first wilderness hit the guest tries to shift-click
+  three diamonds out. All eight must stay in the chest until combat expires.
+  The same transfer then succeeds. Revoking trust blocks a further five from
+  the same window. The probe checks the click result and both inventories.
+  With theft protection enabled, the plugin rechecks block inventories as
+  they change. Unit tests also cover mixed drags, player-side shift-clicks and
+  double-click collection.
 * On CraftBukkit, Spigot, PaperSpigot, Crucible and both Thermos builds, a guest
   opens a chest minecart in wilderness and takes three of 15 diamonds. The cart
   rolls across a claim edge on rails while the same window remains open. The
@@ -85,15 +90,22 @@ checkers may log failed outbound lookups. Never install the probe on a live serv
   allows the transfer of five. Revoking it leaves seven in the cart.
   With theft protection off, combat still blocks the last seven until the
   fixture enables `PvP.AllowContainerAccess`.
+* With both combat tags expired, the owner opens a hopper cart and the guest
+  opens a single chest, both in wilderness. The guest sends `/siege ClaimOwner`.
+  Both clients must receive the start messages and the two players and claim
+  must share the active siege. Shift-clicks leave five diamonds in the cart
+  and three in the chest. The attacker disconnects and the defender receives
+  the victory announcement. The probe checks that siege state clears and the
+  defender can take all five diamonds from the same open window.
 * Earlier CraftBukkit and PaperSpigot runs allowed the five-diamond transfer
-  after the chest cart crossed into the claim. CraftBukkit and Crucible later
-  let a guest in combat take the last seven from a hopper cart. The plugin now
-  checks the current position on each transaction and includes hopper carts
-  in the combat and siege rules. The probe also dispatches interaction and drag
-  events and sets the combat timestamp directly. A unit test checks a player
-  shift-clicking into an open hopper cart after a siege starts. Live combat and
-  siege, custom menus and other mobile inventories still need testing. The
-  hopper minecart automation checks below exercise a different path.
+  after the chest cart crossed into the claim. CraftBukkit and Crucible also
+  reproduced three separate issues before their fixes. Combat allowed transfers
+  from a hopper cart and a trusted double chest, and starting a siege left a
+  wilderness chest usable. The plugin now checks the current cart location,
+  combat and siege status on transactions. Cart interaction and drag events
+  are also dispatched by the probe. Custom menus, other mobile inventories and
+  other siege outcomes remain open. The hopper minecart automation checks below
+  exercise a different path.
 * The test plugin creates a 3D subdivision, a shaped subdivision with a nested child
   and an L-shaped top-level claim. It checks their edges, floors, ceilings and cutouts
   before and after restart.

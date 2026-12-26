@@ -37,12 +37,22 @@ def exercise(owner, guest, console, restart, machine):
         guest.wait(lambda: len(guest.opened) > windows, "trusted chest open")
         guest.send(0x0d, guest.opened[-1][:1])  # Close Window
 
-    def shift_diamonds(slot, amount, transaction=None):
+    def shift_diamonds(slot, amount, transaction=None, client=guest):
         # Protocol 5 Click Window, using the actual item stack in the source slot.
         number = slot + 1 if transaction is None else transaction
         body = struct.pack(">hbhbhbhh", slot, 0, number, 1, 264, amount, 0, -1)
-        guest.send(0x0e, guest.opened[-1][:1] + body)
+        client.send(0x0e, client.opened[-1][:1] + body)
         console(None, f"GP3D_WINDOW_CLICK slot={slot}")
+
+    def attack_guest(claimed=False):
+        suffix = "-claimed" if claimed else ""
+        owner.wait(lambda: owner.loc[0] == (8.5 if claimed else 1.5), "melee teleport")
+        target = int(console("gp3dprobe melee" + suffix, "GP3D_MELEE_TARGET ").split("GP3D_MELEE_TARGET ")[1])
+        owner.send(2, struct.pack(">iB", target, 1))  # Use Entity, attack.
+        hit = console(None, "GP3D_MELEE cancelled=", timeout=10)
+        if f"cancelled={str(claimed).lower()}" not in hit:
+            raise AssertionError(hit)
+        probe("hit" + suffix)
 
     def storage_window(kind):
         line = console(f"gp3dprobe {kind}-window", "GP3D_STORAGE_ID ")
@@ -65,12 +75,37 @@ def exercise(owner, guest, console, restart, machine):
         command("/untrust GuestTester", "Revoked")
         shift_diamonds(2, 7, 5)
         probe("cart-revoked")
+        attack_guest()
         shift_diamonds(2, 7, 6)
         probe("cart-combat")
         shift_diamonds(2, 7, 7)
         probe("cart-unprotected")
         guest.send(0x0d, guest.opened[-1][:1])
         probe("cart-finished")
+
+    def siege():
+        line = console("gp3dprobe siege-window", "GP3D_SIEGE_ID ")
+        cart = int(line.split("GP3D_SIEGE_ID ")[1])
+        owner.wait(lambda: owner.loc[0] == 3.5, "siege defender teleport")
+        windows = len(owner.opened)
+        owner.send(2, struct.pack(">iB", cart, 0))
+        owner.wait(lambda: len(owner.opened) > windows, "defender opened hopper cart")
+        windows = len(guest.opened)
+        guest.click(1, 4, 7)
+        guest.wait(lambda: len(guest.opened) > windows, "attacker opened wilderness chest")
+        guest.chat("/siege ClaimOwner")
+        guest.wait_chat("siege has begun")
+        owner.wait_chat("under siege!")
+        probe("siege-active")
+        shift_diamonds(0, 5, 1, owner)
+        probe("siege-cart")
+        shift_diamonds(0, 3, 1)
+        probe("siege-chest")
+        guest.close()
+        owner.wait_chat("defeated GuestTester in siege warfare!")
+        shift_diamonds(0, 5, 2, owner)
+        probe("siege-ended")
+        owner.send(0x0d, owner.opened[-1][:1])
 
     if machine and restart:
         # Both callbacks must come from the saved tick queue. Read these lines
@@ -90,11 +125,15 @@ def exercise(owner, guest, console, restart, machine):
             probe("reloadRails")
             probe("delayed")
         chest()
+        attack_guest(claimed=True)
         probe("window")
-        guest.wait(lambda: guest.loc[0] == 4.5, "window teleport")
+        guest.wait(lambda: guest.loc[0] == 2.5, "window teleport")
         windows = len(guest.opened)
         guest.click(2, 4, 9)
         guest.wait(lambda: len(guest.opened) > windows, "open double chest")
+        attack_guest()
+        shift_diamonds(0, 3, 0)
+        probe("window-combat")
         shift_diamonds(0, 3)
         probe("transferred")
         command("/untrust GuestTester", "Revoked")
@@ -113,6 +152,7 @@ def exercise(owner, guest, console, restart, machine):
             raise AssertionError("Revoked guest reopened the chest")
         storage_window("cart")
         storage_window("hopper")
+        siege()
         command("/abandonclaim", "Claim abandoned")
         probe("deleted")
         return
@@ -173,12 +213,12 @@ def run(java, root, port, restart):
             lines.put(line)
         lines.put(None)
 
-    def console(command, marker=None):
+    def console(command, marker=None, timeout=90):
         if command:
             process.stdin.write(command + "\n")
             process.stdin.flush()
         if marker:
-            deadline = time.monotonic() + 90
+            deadline = time.monotonic() + timeout
             while True:
                 try:
                     line = lines.get(timeout=max(0, deadline - time.monotonic()))
@@ -254,7 +294,8 @@ def main(java, server, plugin, probe, eula, libraries=None, machine=None, bridge
         (data / "config.yml").write_text("GriefPrevention:\n  Claims:\n    InitialBlocks: 5000\n"
                                          "    AllowShapedClaims: true\n    AllowShapedSubClaims: true\n"
                                          "    AllowNestedSubClaims: true\n"
-                                         "  PvP:\n    ProtectFreshSpawns: false\n"
+                                         "  Siege:\n    Worlds: [world]\n"
+                                         "  PvP:\n    ProtectFreshSpawns: false\n    CombatTimeoutSeconds: 3\n"
                                          "    RulesEnabledInWorld:\n      world: true\n"
                                          "    ProtectPlayersInLandClaims:\n      PlayerOwnedClaims: true\n")
         (root / "plugins/bStats").mkdir()
