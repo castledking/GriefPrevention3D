@@ -77,12 +77,38 @@ def libraries(loader, target, offline):
     return map(str, pinned(("common", loader, target), offline))
 
 
+def ground_markers(corners, nibs):
+    # Each entry is the expected marker ID and the block ID and metadata to restore.
+    raised = {(9, 111), (11, 111)}
+    states = {(5, 106): (9, 0), (11, 110): (35, 4)}
+    result = {}
+    for marker, points in ((89, corners), (41, nibs)):
+        for x, z in points:
+            y = 102 if (x, z) == (6, 105) else 104 if (x, z) in raised else 103
+            result[x, y, z] = (marker, *states.get((x, z), (1, 0)))
+    return result
+
+
+# Both protocol clients use these explicit coordinates, independent of the outline algorithm.
+MARKERS = {
+    "rectangle": ground_markers(
+        [(5, 105), (11, 105), (11, 111), (5, 111)],
+        [(6, 105), (10, 105), (11, 106), (11, 110), (10, 111), (6, 111), (5, 110), (5, 106)]),
+    "shape": ground_markers(
+        [(6, 106), (11, 106), (11, 109), (9, 109), (9, 111), (6, 111)],
+        # Each two-block edge of the notch has a single shared gold midpoint.
+        [(7, 106), (10, 106), (11, 107), (11, 108), (10, 109), (9, 110), (8, 111), (7, 111), (6, 110), (6, 107)]),
+    "frame": {(x, y, z): (41, 0, 0) for x in range(6, 11) for y in range(104, 108) for z in range(106, 111)
+              if sum((x in (6, 10), y in (104, 107), z in (106, 110))) >= 2},
+}
+
+
 def release_clients(port, restart):
     with contextlib.closing(Client("ClaimOwner", port)) as owner, contextlib.closing(Client("GuestTester", port)) as guest:
         def command(player, action, expected):
             time.sleep(.4)  # Respect vanilla chat spam limits while exercising multiple edits.
             before = len(player.chats)
-            player.chat("/gp3d " + action)
+            player.chat(action)
             player.wait_chat(expected, since=before)
 
         def fixture(player, action):
@@ -91,40 +117,33 @@ def release_clients(port, restart):
             player.chat("/fixture " + action)
             player.wait_chat("verified " + action, since=before)
 
-        def perimeter():
-            result = {}
-            for x in range(5, 12):
-                for z in range(105, 112):
-                    if x in (5, 11) or z in (105, 111):
-                        y = {(7, 105): 102, (9, 111): 104}.get((x, z), 103)
-                        result[x, y, z] = {(5, 107): (9, 0), (11, 110): (35, 4)}.get((x, z), (1, 0))
-            return result
-
-        def markers(expected, stick=False):
+        def markers(case, stick=False):
+            expected = MARKERS[case]
             before, other = len(owner.blocks), len(guest.blocks)
             if stick:
                 owner.click(8, 104, 109, item=280)
             else:
-                command(owner, "show", "Claim #")
-            command(owner, "blocks", "Remaining claim blocks")
+                command(owner, "/claim show", "Claim #")
+            command(owner, "/claim blocks", "Remaining claim blocks")
             fixture(owner, "endUpdates")
             fixture(guest, "endUpdates")
-            if any(data[0] == 41 for _, data in guest.blocks[other:]):
+            if any(data[0] in (41, 89) for _, data in guest.blocks[other:]):
                 raise AssertionError("Private markers reached the guest")
-            shown = [pos for pos, data in owner.blocks[before:] if data[0] == 41]
-            if len(shown) != len(expected) or set(shown) != set(expected):
-                raise AssertionError(f"Expected {len(expected)} boundary markers, got {shown}")
-            if isinstance(expected, dict):
-                restored = dict(owner.blocks[before:])
-                for pos, state in expected.items():
-                    if restored.get(pos) != bytes(state):
-                        raise AssertionError(f"Marker restoration at {pos}, got {restored.get(pos)}")
+            updates = owner.blocks[before:]
+            shown = [(pos, data) for pos, data in updates if data[0] in (41, 89)]
+            wanted = {pos: bytes((block, 0)) for pos, (block, _, _) in expected.items()}
+            if len(shown) != len(wanted) or dict(shown) != wanted:
+                raise AssertionError(f"Expected {len(wanted)} {case} markers, got {shown}")
+            restored = dict(updates)
+            for pos, (_, block, metadata) in expected.items():
+                if restored.get(pos) != bytes((block, metadata)):
+                    raise AssertionError(f"Marker restoration at {pos}, got {restored.get(pos)}")
 
         def chest(allowed, hold=False):
             before = len(guest.opened)
             guest.click(8, 104, 109)
             # The reply establishes that the server finished processing the click.
-            command(guest, "blocks", "Remaining claim blocks")
+            command(guest, "/claim blocks", "Remaining claim blocks")
             if len(guest.opened) != before + int(allowed):
                 raise AssertionError(f"Unexpected chest access, expected {allowed}")
             if allowed and not hold:
@@ -133,25 +152,38 @@ def release_clients(port, restart):
         fixture(owner, "prepare")
         fixture(guest, "prepare")
         if not restart:
-            command(owner, "claim 4", "Created claim #")
-            command(owner, "resize 3", "Updated claim #")
+            command(guest, "/claim help", "/claim create [radius]")
+            command(guest, "/aclaim create 2", "You lack permission")
+            command(owner, "/claim 4", "Created claim #")
+            command(owner, "/extendclaim 1", "Updated claim #")
+            command(owner, "/claim resize 3", "Updated claim #")
+            command(owner, "/claimslist", "(5, 105) 49")
+            before = len(owner.blocks)
+            for ignored in ("/gp3d show", "/claimant show"):
+                time.sleep(.6)
+                owner.chat(ignored)
+            fixture(owner, "endUpdates")
+            if any(data[0] in (41, 89) for _, data in owner.blocks[before:]):
+                raise AssertionError("An unrelated command displayed claim markers")
             fixture(owner, "stick")
-            markers(perimeter(), stick=True)
+            markers("rectangle", stick=True)
             fixture(guest, "environment")
             fixture(guest, "machine")
             fixture(guest, "denied")
             chest(False)
-            command(owner, "trust GuestTester container", "Updated claim #")
+            command(owner, "/containertrust GuestTester", "Updated claim #")
+            command(owner, "/trustlist", "container - GuestTester")
+            command(guest, "/trustlist", "You lack permission")
             chest(True)
             fixture(guest, "denied")
-            command(owner, "trust GuestTester build", "Updated claim #")
+            command(owner, "/claim trust GuestTester build", "Updated claim #")
             fixture(guest, "allowed")
-            command(owner, "pvp", "Updated claim #")
+            command(owner, "/claimpvp", "Updated claim #")
             fixture(guest, "safe")
-            command(owner, "pvp", "Updated claim #")
+            command(owner, "/claim pvp", "Updated claim #")
             fixture(guest, "pvp")
         else:
-            markers(perimeter())
+            markers("rectangle")
             fixture(guest, "deferred")
             chest(True)
             fixture(guest, "allowed")
@@ -162,7 +194,7 @@ def release_clients(port, restart):
             # window ID after revocation and verify both inventories directly.
             guest.send(0x0E, window + struct.pack(">hbhbhbhh", 0, 0, 1, 0, 57, 3, 0, -1))
             fixture(guest, "carried")
-            command(owner, "untrust GuestTester", "Updated claim #")
+            command(owner, "/untrust GuestTester", "Updated claim #")
             guest.send(0x0E, window + struct.pack(">hbhbhbhh", 1, 0, 2, 0, 57, 5, 0, -1))
             fixture(guest, "retained")
             fixture(guest, "cart")
@@ -173,26 +205,24 @@ def release_clients(port, restart):
             fixture(guest, "movedCart")
             fixture(guest, "denied")
             chest(False)
-            command(owner, "delete", "Updated claim #")
+            command(owner, "/abandonclaim", "Updated claim #")
             chest(True)
-            command(owner, "3d 2 4", "Created claim #")
-            markers({(x, y, z) for x in range(6, 11) for y in range(104, 108) for z in range(106, 111)
-                     if sum((x in (6, 10), y in (104, 107), z in (106, 110))) >= 2})
+            fixture(owner, "prepare")
+            command(owner, "/claim 3d 2 4", "Created claim #")
+            markers("frame")
             fixture(guest, "volume")
             chest(False)
-            command(owner, "sub 1 2", "Created claim #")
-            command(owner, "delete", "Updated claim #")
-            command(owner, "delete", "Updated claim #")
+            command(owner, "/claim sub 1 2", "Created claim #")
+            command(owner, "/claim restrictsubclaim", "Updated claim #")
+            command(owner, "/claim abandon", "Updated claim #")
+            command(owner, "/claim abandon", "Updated claim #")
             fixture(owner, "prepare")
-            command(owner, "shape 6,106 11,106 11,109 9,109 9,111 6,111", "Created claim #")
-            outline = {(x, 106) for x in range(6, 12)} | {(6, z) for z in range(106, 112)}
-            outline |= {(11, z) for z in range(106, 110)} | {(x, 109) for x in range(9, 12)}
-            outline |= {(9, z) for z in range(109, 112)} | {(x, 111) for x in range(6, 10)}
-            markers({(x, 104 if (x, z) == (9, 111) else 103, z) for x, z in outline})
+            command(owner, "/claim shape 6,106 11,106 11,109 9,109 9,111 6,111", "Created claim #")
+            markers("shape")
             fixture(guest, "shape")
             chest(False)
-            command(owner, "delete", "Updated claim #")
-            command(owner, "show", "No claim here.")
+            command(owner, "/claim abandon", "Updated claim #")
+            command(owner, "/claim show", "No claim here.")
 
 
 def check(args, loader, platform, game):
@@ -245,7 +275,12 @@ def check(args, loader, platform, game):
         flags.append(f"-D{prefix}.gameVersion={game}")
         if platform == "Ornithe":
             flags.append(f"-D{prefix}.fixPackageAccess=true")
-    if not beta:
+    if beta:
+        # Both the ordinary Beta client and StationAPI's embedded test client run in this folder.
+        (folder / "expected-markers.txt").write_text("".join(
+            f"{case} {x},{y},{z} {marker} {block} {meta}\n"
+            for case, markers in MARKERS.items() for (x, y, z), (marker, block, meta) in markers.items()))
+    else:
         shutil.copyfile(args.eula, folder / "eula.txt")
     for attempt in (0, 1):
         with socket.socket() as listener:

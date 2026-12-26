@@ -1,6 +1,8 @@
 package com.griefprevention.historical;
 
 import com.griefprevention.legacy.LegacyClaims;
+import com.griefprevention.legacy.LegacyCommands;
+import com.griefprevention.legacy.LegacyMarker;
 import com.griefprevention.legacy.LegacySurface;
 import com.griefprevention.protection.BlockPoint;
 import net.minecraft.block.DispenserBlock;
@@ -32,6 +34,7 @@ import net.minecraft.world.explosion.Explosion;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -140,10 +143,12 @@ public final class HistoricalServer
 
     public static boolean command(ServerPlayerEntity player, String message)
     {
+        if (!message.startsWith("/")) return false;
         String[] parts = message.trim().split("\\s+");
-        if (!"/gp3d".equalsIgnoreCase(parts[0])) return false;
-        execute(player, floor(player.x), floor(player.y), floor(player.z),
-                java.util.Arrays.copyOfRange(parts, 1, parts.length));
+        String[] args = LegacyCommands.parse(parts[0].substring(1), Arrays.copyOfRange(parts, 1, parts.length),
+                player.yaw, player.pitch);
+        if (args == null) return false;
+        execute(player, floor(player.x), floor(player.y), floor(player.z), args);
         return true;
     }
 
@@ -154,10 +159,9 @@ public final class HistoricalServer
         Preview previous = previews.remove(id);
         if (previous != null) previous.restore(player);
         Preview preview = new Preview(player.world);
-        boolean success = claims.command(id, Game.admin(player), world(player.world), x, y, z, args,
-                message -> Game.message(player, message), point -> preview.show(player, point), preview);
-        if (success && !"show".equalsIgnoreCase(args[0]) && !"blocks".equalsIgnoreCase(args[0])
-                && !"pvp".equalsIgnoreCase(args[0]))
+        boolean success = claims.commandWithMarkers(id, Game.admin(player), world(player.world), x, y, z, args,
+                message -> Game.message(player, message), (point, marker) -> preview.show(player, point, marker), preview);
+        if (success && LegacyCommands.changesAccess(args))
             connected.forEach((viewer, actor) -> OpenWindows.recheck(claims, (ServerPlayerEntity) viewer, actor));
         if (!preview.points.isEmpty()) previews.put(id, preview);
     }
@@ -187,7 +191,7 @@ public final class HistoricalServer
     {
         if (claims.canBuild(actor(player), world(player.world), x, y, z)) return true;
         if (player instanceof ServerPlayerEntity && player.world.isChunkLoaded(x, y, z))
-            Game.update((ServerPlayerEntity) player, new BlockPoint(x, y, z), false);
+            Game.update((ServerPlayerEntity) player, new BlockPoint(x, y, z), null);
         return false;
     }
 
@@ -322,18 +326,18 @@ public final class HistoricalServer
             return Game.solid(world, x, y, z);
         }
 
-        void show(ServerPlayerEntity player, BlockPoint point)
+        void show(ServerPlayerEntity player, BlockPoint point, LegacyMarker marker)
         {
             if (point.y() >= 0 && point.y() <= Game.MAX_Y && points.size() < 512
                     && world.isChunkLoaded(point.x(), point.y(), point.z()) && points.add(point))
-                Game.update(player, point, true);
+                Game.update(player, point, marker);
         }
 
         void restore(ServerPlayerEntity player)
         {
             if (world != player.world) return;
             for (BlockPoint point : points)
-                if (world.isChunkLoaded(point.x(), point.y(), point.z())) Game.update(player, point, false);
+                if (world.isChunkLoaded(point.x(), point.y(), point.z())) Game.update(player, point, null);
         }
     }
 }

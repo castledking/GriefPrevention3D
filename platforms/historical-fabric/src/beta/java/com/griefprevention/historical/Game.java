@@ -1,5 +1,6 @@
 package com.griefprevention.historical;
 
+import com.griefprevention.legacy.LegacyMarker;
 import com.griefprevention.protection.BlockPoint;
 import net.minecraft.block.Block;
 import net.minecraft.block.entity.BlockEntity;
@@ -69,13 +70,14 @@ public final class Game
             player.networkHandler.sendMessage(text.substring(start, Math.min(start + 96, text.length())));
     }
 
-    static void update(ServerPlayerEntity player, BlockPoint pos, boolean preview)
+    /** A null marker resends the current block and metadata. */
+    static void update(ServerPlayerEntity player, BlockPoint pos, LegacyMarker marker)
     {
         if (player.networkHandler == null) return;
         BlockUpdatePacket packet = new BlockUpdatePacket(pos.x(), pos.y(), pos.z(), player.world);
-        if (preview)
+        if (marker != null)
         {
-            packet.block = Block.GOLD_BLOCK.id;
+            packet.block = marker.blockId(Block.GOLD_BLOCK.id);
             packet.metadata = 0;
         }
         player.networkHandler.sendPacket(packet);

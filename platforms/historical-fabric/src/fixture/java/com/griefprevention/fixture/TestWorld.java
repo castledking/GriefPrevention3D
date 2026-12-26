@@ -43,9 +43,10 @@ public final class TestWorld
                         for (int y = 104; y <= 107; y++) put(world, x, y, z, 0, 0);
                     }
                 }
-                put(world, 7, 103, 105, 0, 0);
+                put(world, 6, 103, 105, 0, 0);
                 put(world, 9, 104, 111, 1, 0);
-                put(world, 5, 103, 107, 9, 0);
+                put(world, 11, 104, 111, 1, 0);
+                put(world, 5, 103, 106, 9, 0);
                 put(world, 11, 103, 110, 35, 4);
                 put(world, 8, 103, 109, 1, 0);
                 put(world, 8, 104, 109, 54, 0);

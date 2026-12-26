@@ -2,6 +2,7 @@ package com.griefprevention.historical;
 
 import com.griefprevention.historical.mixin.BlockUpdateAccessor;
 import com.griefprevention.historical.mixin.DoubleInventoryAccessor;
+import com.griefprevention.legacy.LegacyMarker;
 import com.griefprevention.protection.BlockPoint;
 import net.minecraft.block.Block;
 import net.minecraft.block.Blocks;
@@ -82,6 +83,7 @@ public final class Game
         return player.getGameProfile() == null ? null : player.getGameProfile().getId();
     }
 
+    // Keep the existing operator permission check independent of the chat label.
     static boolean admin(ServerPlayerEntity player) { return player.canUseCommand(3, "gp3d"); }
     static boolean stick(ItemStack stack) { return stack.getItem() == Items.STICK; }
 
@@ -123,13 +125,14 @@ public final class Game
         player.sendMessage(new LiteralText(text));
     }
 
-    static void update(ServerPlayerEntity player, BlockPoint pos, boolean preview)
+    /** A null marker resends the current block and metadata. */
+    static void update(ServerPlayerEntity player, BlockPoint pos, LegacyMarker marker)
     {
         if (player.networkHandler == null) return;
         BlockUpdateS2CPacket packet = new BlockUpdateS2CPacket(pos.x(), pos.y(), pos.z(), player.world);
-        if (preview)
+        if (marker != null)
         {
-            ((BlockUpdateAccessor) packet).gp3d$block(Blocks.GOLD_BLOCK);
+            ((BlockUpdateAccessor) packet).gp3d$block(Block.byId(marker.blockId(Block.getId(Blocks.GOLD_BLOCK))));
             ((BlockUpdateAccessor) packet).gp3d$metadata(0);
         }
         player.networkHandler.sendPacket(packet);

@@ -19,8 +19,12 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.Socket;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 
@@ -113,7 +117,7 @@ public final class BetaClient implements Closeable
 
     private void command(String action, String reply) throws IOException
     {
-        send(new ChatMessagePacket("/gp3d " + action));
+        send(new ChatMessagePacket(action));
         await(packet -> packet instanceof ChatMessagePacket && ((ChatMessagePacket) packet).message.contains(reply), action);
     }
 
@@ -138,7 +142,7 @@ public final class BetaClient implements Closeable
     {
         int before = opens;
         click();
-        command("blocks", "Remaining claim blocks");
+        command("/claim blocks", "Remaining claim blocks");
         if (opens != before + (permitted ? 1 : 0)) throw new AssertionError("Chest access " + permitted);
     }
 
@@ -161,31 +165,47 @@ public final class BetaClient implements Closeable
                 && ((BlockUpdatePacket) packet).y == 100 && ((BlockUpdatePacket) packet).z == 108, "block update queue");
     }
 
-    private void outline(BetaClient guest, int expected, boolean stick) throws IOException
+    private static boolean marker(BlockUpdatePacket p)
+    {
+        return p.block == 41 || p.block == 89;
+    }
+
+    private void outline(BetaClient guest, String name, boolean stick) throws IOException
     {
         updates.clear();
         guest.updates.clear();
         if (stick) click();
-        else command("show", "Claim #");
-        command("blocks", "Remaining claim blocks");
+        else command("/claim show", "Claim #");
+        command("/claim blocks", "Remaining claim blocks");
         endUpdates();
         guest.endUpdates();
-        if (guest.updates.stream().anyMatch(p -> p.block == 41)) throw new AssertionError("Guest saw private markers");
-        if (updates.stream().filter(p -> p.block == 41).count() != expected)
-            throw new AssertionError("Expected " + expected + " boundary markers");
-        if (expected != 24) return;
-        for (int x = 5; x <= 11; x++)
-            for (int z = 105; z <= 111; z++)
+        if (guest.updates.stream().anyMatch(BetaClient::marker)) throw new AssertionError("Guest saw private markers");
+
+        Map<String, BlockUpdatePacket> shown = new HashMap<>();
+        Map<String, BlockUpdatePacket> restored = new HashMap<>();
+        for (BlockUpdatePacket p : updates)
+        {
+            String pos = p.x + "," + p.y + "," + p.z;
+            if (marker(p))
             {
-                if (x != 5 && x != 11 && z != 105 && z != 111) continue;
-                int y = x == 7 && z == 105 ? 102 : x == 9 && z == 111 ? 104 : 103;
-                int block = x == 5 && z == 107 ? 9 : x == 11 && z == 110 ? 35 : 1;
-                BlockUpdatePacket last = null;
-                for (BlockUpdatePacket p : updates)
-                    if (p.x == x && p.y == y && p.z == z && (p.block == 41 || last != null)) last = p;
-                if (last == null || last.block != block || last.metadata != (block == 35 ? 4 : 0))
-                    throw new AssertionError("Missing or unrestored marker at " + x + "," + y + "," + z);
+                if (shown.put(pos, p) != null) throw new AssertionError("Duplicate marker at " + pos);
             }
+            else if (shown.containsKey(pos)) restored.put(pos, p);
+        }
+        // Use the same expected positions, materials and terrain as protocol 5.
+        for (String row : Files.readAllLines(Paths.get("expected-markers.txt")))
+        {
+            String[] fields = row.split(" ");
+            if (!name.equals(fields[0])) continue;
+            String pos = fields[1];
+            BlockUpdatePacket mark = shown.remove(pos);
+            if (mark == null || mark.block != Integer.parseInt(fields[2]) || mark.metadata != 0)
+                throw new AssertionError("Wrong " + name + " marker at " + pos + ", expected " + fields[2]);
+            BlockUpdatePacket last = restored.get(pos);
+            if (last == null || last.block != Integer.parseInt(fields[3]) || last.metadata != Integer.parseInt(fields[4]))
+                throw new AssertionError("Unrestored " + name + " marker at " + pos);
+        }
+        if (!shown.isEmpty()) throw new AssertionError("Unexpected " + name + " markers at " + shown.keySet());
     }
 
     @Override
@@ -236,27 +256,39 @@ public final class BetaClient implements Closeable
             guest.fixture("prepare");
             if ("0".equals(args[1]))
             {
-                owner.command("claim 4", "Created claim #");
-                owner.command("resize 3", "Updated claim #");
+                guest.command("/claim help", "/claim create [radius]");
+                guest.command("/aclaim create 2", "You lack permission");
+                owner.command("/claim create 4", "Created claim #");
+                owner.command("/extendclaim 1", "Updated claim #");
+                owner.command("/claim resize 3", "Updated claim #");
+                owner.command("/claimslist", "(5, 105) 49");
+                owner.updates.clear();
+                owner.send(new ChatMessagePacket("/gp3d show"));
+                owner.send(new ChatMessagePacket("/claimant show"));
+                owner.endUpdates();
+                if (owner.updates.stream().anyMatch(BetaClient::marker))
+                    throw new AssertionError("An unrelated command displayed claim markers");
                 owner.fixture("stick");
-                owner.outline(guest, 24, true);
+                owner.outline(guest, "rectangle", true);
                 guest.fixture("environment");
                 guest.fixture("machine");
                 guest.fixture("denied");
                 guest.chest(false);
-                owner.command("trust GuestTester container", "Updated claim #");
+                owner.command("/containertrust GuestTester", "Updated claim #");
+                owner.command("/trustlist", "container - GuestTester");
+                guest.command("/trustlist", "You lack permission");
                 guest.chest(true);
                 guest.fixture("denied");
-                owner.command("trust GuestTester build", "Updated claim #");
+                owner.command("/trust GuestTester", "Updated claim #");
                 guest.fixture("allowed");
-                owner.command("pvp", "Updated claim #");
+                owner.command("/claimpvp", "Updated claim #");
                 guest.fixture("safe");
-                owner.command("pvp", "Updated claim #");
+                owner.command("/claim pvp", "Updated claim #");
                 guest.fixture("pvp");
             }
             else
             {
-                owner.outline(guest, 24, false);
+                owner.outline(guest, "rectangle", false);
                 guest.fixture("deferred");
                 guest.fixture("allowed");
                 guest.fixture("stock");
@@ -265,7 +297,7 @@ public final class BetaClient implements Closeable
                 guest.keepOpen = false;
                 guest.take(0, 3);
                 guest.fixture("carried");
-                owner.command("untrust GuestTester", "Updated claim #");
+                owner.command("/claim untrust GuestTester", "Updated claim #");
                 guest.await(packet -> packet instanceof CloseInventoryMenuPacket
                         && ((CloseInventoryMenuPacket) packet).id == guest.heldWindow, "server window close");
                 guest.take(1, 5);
@@ -279,22 +311,24 @@ public final class BetaClient implements Closeable
                 guest.fixture("movedCart");
                 guest.fixture("denied");
                 guest.chest(false);
-                owner.command("delete", "Updated claim #");
-                owner.command("3d 2 4", "Created claim #");
-                owner.outline(guest, 40, false);
+                owner.command("/abandonclaim", "Updated claim #");
+                owner.fixture("prepare");
+                owner.command("/claim 3d 2 4", "Created claim #");
+                owner.outline(guest, "frame", false);
                 guest.fixture("volume");
-                owner.command("sub 1 2", "Created claim #");
-                owner.command("delete", "Updated claim #");
-                owner.command("delete", "Updated claim #");
+                owner.command("/claim sub 1 2", "Created claim #");
+                owner.command("/restrictsubclaim", "Updated claim #");
+                owner.command("/claim abandon", "Updated claim #");
+                owner.command("/claim abandon", "Updated claim #");
                 owner.fixture("prepare");
                 int x = owner.x, z = owner.z;
-                owner.command(String.format("shape %d,%d %d,%d %d,%d %d,%d %d,%d %d,%d",
+                owner.command(String.format("/claim shape %d,%d %d,%d %d,%d %d,%d %d,%d %d,%d",
                         x - 2, z - 2, x + 3, z - 2, x + 3, z + 1, x + 1, z + 1, x + 1, z + 3, x - 2, z + 3), "Created claim #");
-                owner.outline(guest, 20, false);
+                owner.outline(guest, "shape", false);
                 guest.fixture("shape");
                 guest.chest(false);
-                owner.command("delete", "Updated claim #");
-                owner.command("show", "No claim here.");
+                owner.command("/claim abandon", "Updated claim #");
+                owner.command("/claim show", "No claim here.");
             }
         }
     }
