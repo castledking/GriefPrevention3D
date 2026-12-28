@@ -470,7 +470,7 @@ if (findProject(":historical-fabric") != null) {
         group = "verification"
         description = "Run the loopback Poseidon, historical loader and Forge suites with -PlegacyEula=..."
         dependsOn("checkLegacyPlatforms", ":poseidon:smokePoseidon", ":historical-fabric:checkHistoricalServers",
-            ":forge-1.7.10:checkForgeServer")
+            ":forge-1.7.10:checkForgeServer", ":forge-1.7.10:checkForgeTools")
     }
 }
 

@@ -138,6 +138,7 @@ class Client:
         self.completions = []
         self.blocks = []
         self.opened = []
+        self.closed_windows = []
         self.error = None
         self.disconnect_reason = None
         self.keep_alives = 0
@@ -195,6 +196,8 @@ class Client:
                         self.blocks.append((struct.unpack(">iBi", body[:9]), body[9:]))
                     elif kind == 0x2d:
                         self.opened.append(body)
+                    elif kind == 0x2e:
+                        self.closed_windows.append(body[0])
                     elif kind == 0x3a:  # Tab Complete (protocol 5 has no transaction ID).
                         data = io.BytesIO(body)
                         self.completions.append([data.read(_read_varint(data)).decode()

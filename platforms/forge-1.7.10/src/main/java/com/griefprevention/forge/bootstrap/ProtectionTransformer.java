@@ -46,6 +46,7 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
         if (bytes == null || type == null) return bytes;
         final boolean world = type.equals("net.minecraft.world.World");
         final boolean server = type.equals("net.minecraft.world.WorldServer");
+        final boolean connection = type.equals("net.minecraft.network.NetHandlerPlayServer");
         final boolean players = type.equals("net.minecraft.server.management.ServerConfigurationManager");
         final boolean chunk = type.equals("net.minecraft.world.chunk.Chunk");
         final boolean anvil = type.equals("net.minecraft.world.chunk.storage.AnvilChunkLoader");
@@ -70,7 +71,7 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
         final boolean lightning = type.equals("net.minecraft.entity.effect.EntityLightningBolt");
         final boolean lava = type.equals("net.minecraft.block.BlockStaticLiquid");
         final boolean custom = !type.startsWith("net.minecraft.");
-        if (!custom && !machine && (machinesOnly || !(players || cart || piston || fluid || fire || fireball
+        if (!custom && !machine && (machinesOnly || !(players || connection || cart || piston || fluid || fire || fireball
                 || potion || lightning || lava || dispenser))) return bytes;
 
         ClassReader reader = new ClassReader(bytes);
@@ -91,6 +92,18 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
         {
             MethodNode method = (MethodNode) entry;
             String key = method.name + method.desc;
+            if (connection && (key.equals("func_147355_a(Lnet/minecraft/network/play/client/C09PacketHeldItemChange;)V")
+                    || key.equals("func_147345_a(Lnet/minecraft/network/play/client/C07PacketPlayerDigging;)V")))
+            {
+                InsnList prefix = new InsnList();
+                prefix.add(new VarInsnNode(ALOAD, 0));
+                prefix.add(new VarInsnNode(ALOAD, 1));
+                String hook = method.name.equals("func_147355_a") ? "passSlot" : "passDig";
+                prefix.add(new MethodInsnNode(INVOKESTATIC, PROTECTION, hook,
+                        "(Lnet/minecraft/network/NetHandlerPlayServer;" + method.desc.substring(1, method.desc.length() - 1) + "Z", false));
+                insertGuard(method, prefix, RETURN);
+                changes++;
+            }
             if (players && key.equals("func_152610_b(Lcom/mojang/authlib/GameProfile;)V"))
             {
                 // A window click can be processed before the next tick after /deop.
@@ -292,7 +305,7 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                     break;
             }
         }
-        int expected = world ? 6 : server ? 5 : chunk ? 5 : inventory ? 4 : fire || lightning ? 2 : custom ? declaredSlots : 1;
+        int expected = world ? 6 : server ? 5 : chunk ? 5 : inventory ? 4 : fire || lightning || connection ? 2 : custom ? declaredSlots : 1;
         if (hopper) expected += machinesOnly ? 1 : 5; // shared insertion, native lookups, drop scan and pickup
         if (changes != expected)
             throw new IllegalStateException("GP3D did not find all required protection hooks in " + type + " (" + changes + ")");

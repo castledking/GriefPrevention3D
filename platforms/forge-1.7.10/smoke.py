@@ -96,6 +96,200 @@ def dependencies(root, offline=False):
         shutil.copyfile(target, root / relative)
 
 
+def shovel_tools(owner, visitor, send, wait, restart):
+    corners = ((-3, -3), (3, -3), (3, 0), (0, 0), (0, 3), (-3, 3))
+
+    def tp(player, x, z, y=4):
+        prev = player.loc
+        send(f"tp {player.name} {x} {y} {z}")
+        player.wait(lambda: player.loc is not prev and abs(player.loc[0] - x) < 1
+                    and abs(player.loc[1] - y) < 1 and abs(player.loc[2] - z) < 1, f"{player.name} teleport")
+
+    def slot(value):
+        owner.send(9, struct.pack(">h", value))
+
+    def look(yaw, pitch):
+        owner.send(5, struct.pack(">ff?", yaw, pitch, True))
+
+    def click(x, y, z, text):
+        start = len(owner.chats)
+        owner.click(x, y, z, 256 if restart else 284)
+        owner.wait_chat(text, since=start)
+
+    def air(item, text):
+        start = len(owner.chats)
+        owner.send(8, struct.pack(">iBiBhBhhBBB", -1, 255, -1, 255, item, 1, 0, -1, 0, 0, 0))
+        owner.wait_chat(text, since=start)
+
+    def chest(x, y, z, allowed, *, keep_open=False):
+        count = len(visitor.opened)
+        visitor.click(x, y, z)
+        if allowed:
+            visitor.wait(lambda: len(visitor.opened) == count + 1, f"trusted chest {x, y, z}")
+            if keep_open:
+                return visitor.opened[-1][0]
+            visitor.send(0x0d, visitor.opened[-1][:1])
+        else:
+            visitor.complete("/claimk")
+            if len(visitor.opened) != count:
+                raise AssertionError(f"Unexpected chest access {x, y, z}")
+
+    def scroll(command):
+        look(0, -90)
+        expect_command(owner, command, "Scroll resize:")
+        start = len(owner.chats)
+        owner.send(9, struct.pack(">h", 8))
+        owner.wait_chat("(Y 3–7)", since=start)
+
+    tp(visitor, 0, 0)
+    if restart:
+        tp(owner, -1, -1)
+        chest(-2, 4, 0, True)
+        chest(2, 4, 2, False)
+        chest(-2, 7, -1, True)
+        chest(0, 8, -2, False)
+        expect_command(owner, "untrust ForgeVisitor", REVOKED)
+        chest(-2, 7, -1, False)
+        print("Verified persisted height, notch, trust and revocation", flush=True)
+
+        # Use the changed tool names after restart and draw the same shape above the first.
+        send("clear ForgeOwner")
+        wait("Cleared the inventory of ForgeOwner")
+        expect_command(owner, "claimkit", KIT_RECEIVED)
+        slot(1)
+        time.sleep(.15)
+        look(0, 90)
+        air(345, "claimed by ForgeOwner.")
+        slot(0)
+        tp(owner, -1, -1, 10)
+        tp(visitor, 0, 0, 10)
+        for x, z in corners:
+            send(f"setblock {x} 11 {z} minecraft:stone")
+        send("setblock -1 9 0 minecraft:stone")
+        for root in ("3dshapedsubdivideclaims", "claim mode 3dshaped"):
+            expect_command(owner, root, "3D shaped subdivision mode.")
+        for x, z in corners:
+            click(x, 11, z, "Corner set.")
+        click(-3, 11, -3, "Outline closed at Y=11")
+        click(-1, 9, 0, "Shaped subdivision created.")
+        send("setblock -2 9 0 minecraft:chest")
+        send("setblock 2 10 2 minecraft:chest")
+        expect_command(owner, "containertrust ForgeVisitor", CONTAINER_GRANT)
+        chest(-2, 9, 0, True)
+        chest(2, 10, 2, False)
+        chest(0, 8, -2, False)
+        chest(-2, 7, -1, False)
+        print("Verified custom tools, downward shape, separate room trust and gap", flush=True)
+
+        # Face the very same corner from the north and west. Only the facing wall should move.
+        send("setblock -3 9 -2 minecraft:chest")
+        send("setblock -1 9 -3 minecraft:chest")
+
+        def wall(x, z, yaw, moved):
+            tp(owner, x, z, 9)
+            look(yaw, 0)
+            expect_command(owner, "sr", "Scroll resize:")
+            start = len(owner.chats)
+            before = len(owner.blocks)
+            slot(8)
+            owner.wait_chat("(Y 9–11)", since=start)
+            if (moved, b"\x59\x00") not in owner.blocks[before:]:
+                raise AssertionError(f"Expected corner at {moved} when aiming from {x, z}")
+
+        wall(-3, -5, 0, (-3, 11, -2))
+        expect_command(owner, "sr cancel", "Scroll resize cancelled.")
+        chest(-1, 9, -3, True)
+        window = chest(-3, 9, -2, True, keep_open=True)
+        wall(-5, -3, -90, (-2, 11, -3))
+        visitor.complete("/claimk")
+        if window in visitor.closed_windows:
+            raise AssertionError("Preview closed an authorized window before confirmation")
+        click(-3, 11, -3, "Claim resized.")
+        visitor.wait(lambda: window in visitor.closed_windows, "closed window on removed column")
+        chest(-3, 9, -2, False)
+        chest(-1, 9, -3, True)
+        print("Verified corner direction, unchanged preview access and immediate window closure", flush=True)
+        return
+
+    tp(owner, 0, 0)
+    expect_command(owner, "claimkit", KIT_RECEIVED)
+    owner.wait_chat("Shovel returned to basic claims mode.")
+    expect_command(visitor, "sr", "Hold your claim tool")
+    expect_command(visitor, "3dac", NO_PERMISSION)
+    expect_command(owner, "bc", "Returned to basic")
+    click(0, 3, 1, "Claim corner set!")
+    slot(1)
+    slot(0)
+    before = len(owner.blocks)
+    click(-3, 3, -3, "Claim corner set!")
+    # Use completion packets as barriers without consuming the 1.7.10 chat budget.
+    owner.complete("/claimk")
+    owner.wait(lambda: owner.blocks[before:].count(((-3, 3, -3), b"\x59\x00")) >= 2,
+               "corner after vanilla block correction")
+    corner = [block for pos, block in owner.blocks[before:] if pos == (-3, 3, -3)]
+    if not corner or corner[-1] != b"\x59\x00":
+        raise AssertionError(f"Clicked corner was overwritten: {corner!r}")
+    # The ground at (5,3,5) is outside direct block reach. The server must use the look ray.
+    look(-45, 16.7)
+    time.sleep(.15)
+    air(284, "at least 100 total claim blocks")
+    look(-45, 14.0)
+    air(284, CREATED)
+    expect_command(owner, "claimslist", claim_list(-3, -3, 100, accrued=200))
+    click(-3, 3, -3, "Resizing claim.")
+    look(135, 20.5)
+    time.sleep(.15)
+    air(284, "Claim resized.")
+    expect_command(owner, "claimslist", claim_list(-4, -4, 121, accrued=200))
+    slot(1)
+    time.sleep(.15)
+    air(280, "claimed by ForgeOwner.")
+    owner.send(0x0b, struct.pack(">iBi", 0, 1, 0))  # start sneaking
+    look(0, -90)
+    air(280, "Found 1 land claims.")
+    owner.send(0x0b, struct.pack(">iBi", 0, 2, 0))
+    slot(0)
+    print("Verified slot cancellation, far shovel create and resize, stick and nearby claims", flush=True)
+    expect_command(owner, "3dssc", "3D shaped subdivision mode.")
+    for x, z in corners:
+        click(x, 3, z, "Corner set.")
+    click(-3, 3, -3, "Outline closed at Y=3")
+    send("setblock 3 6 0 minecraft:stone")
+    owner.complete("/claimk")
+    click(3, 6, 0, "Shaped subdivision created.")
+    tp(owner, -1, -1)
+    for x, y, z in ((-2, 4, 0), (2, 4, 2), (-2, 7, -1), (0, 8, -2)):
+        send(f"setblock {x} {y} {z} minecraft:chest")
+    expect_command(owner, "containertrust ForgeVisitor", CONTAINER_GRANT)
+    chest(-2, 4, 0, True)
+    chest(2, 4, 2, False)
+    chest(-2, 7, -1, False)
+    before = len(owner.blocks)
+    scroll("claim sr")
+    if ((-3, 7, -3), b"\x59\x00") not in owner.blocks[before:]:
+        raise AssertionError("No raised preview on the selected corner")
+    chest(-2, 7, -1, False)
+    start = len(owner.chats)
+    before = len(owner.blocks)
+    owner.dig(-1, 3, -1)
+    owner.wait_chat("Scroll resize cancelled.", since=start)
+    if ((-3, 7, -3), b"\x00\x00") not in owner.blocks[before:]:
+        raise AssertionError("Cancelled preview failed to restore air")
+    chest(-2, 7, -1, False)
+    scroll("scrollresize")
+    start = len(owner.chats)
+    owner.dig(0, 0, 0, status=4)  # Q cancels the edit and preserves the shovel.
+    owner.wait_chat("Scroll resize cancelled.", since=start)
+    scroll("sr")
+    click(-1, 3, -1, "Claim resized.")
+    chest(-2, 7, -1, True)
+    chest(0, 8, -2, False)
+    chest(2, 4, 2, False)
+    if any(block in (b"\x59\x00", b"\x29\x00") for _, block in visitor.blocks):
+        raise AssertionError("Visitor saw the owner's markers")
+    print("Verified 3D shaped subdivision, private scroll preview, cancel and apply", flush=True)
+
+
 def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
     # At restart the saved spawn can equal the requested destination. Client.loc is replaced
     # only after the position packet has been acknowledged. Wait for both fresh packets.
@@ -641,7 +835,7 @@ def vanilla_rejection(port, clients, send, wait):
     print("Verified explicit vanilla rejection and normal FML login with the fixture mod", flush=True)
 
 
-def run(root, java, port, restart, login_compat=None, *, vanilla=False, extra_mod=False):
+def run(root, java, port, restart, login_compat=None, *, vanilla=False, extra_mod=False, tools=False):
     process = subprocess.Popen([java, "-Xmx896m", "-XX:ActiveProcessorCount=2",
                                 "-Dlog4j2.formatMsgNoLookups=true", "-jar", "forge.jar", "nogui"],
                                cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -704,8 +898,11 @@ def run(root, java, port, restart, login_compat=None, *, vanilla=False, extra_mo
             else:
                 for name in names:
                     clients.append(FmlClient(name, port))
-            exercise(*clients, send, wait, restart)
-            staff_checks(clients, port, send, wait, restart)
+            if tools:
+                shovel_tools(*clients, send, wait, restart)
+            else:
+                exercise(*clients, send, wait, restart)
+                staff_checks(clients, port, send, wait, restart)
         while clients:
             finish_session(clients[-1], send, wait)
             clients.pop()
@@ -757,7 +954,10 @@ def main():
     parser.add_argument("--login-compat", help="Load the experimental FML companion and synchronize player logins")
     parser.add_argument("--vanilla-login", action="store_true",
                         help="Test opt-in vanilla access, restart and refusal with an extra mod (offline only)")
+    parser.add_argument("--tools", action="store_true", help="Use shovel and stick tools across a restart")
     args = parser.parse_args()
+    if args.tools and args.vanilla_login:
+        parser.error("Run --tools and --vanilla-login separately")
     if args.vanilla_login and not args.login_compat:
         parser.error("--vanilla-login requires --login-compat")
     java, plugin, fixture, eula = args.java, args.plugin, args.fixture, args.eula
@@ -772,7 +972,7 @@ def main():
         if args.login_compat:
             shutil.copy(args.login_compat, root / "mods")
         shutil.copy(plugin, root / "mods")
-        if not args.vanilla_login:
+        if not args.vanilla_login and not args.tools:
             shutil.copy(fixture, root / "mods")
         shutil.copyfile(eula, root / "eula.txt")
         # The boundary and subdivision probes intentionally use tiny claims.
@@ -787,6 +987,18 @@ def main():
         (root / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nlevel-type=FLAT\nallow-flight=true\n"
             "view-distance=3\nspawn-protection=0\nonline-mode=false\ngenerate-structures=false\ngamemode=1\n")
+        if args.tools:
+            # Keep default minimum sizes. Reserve enough blocks for a legal resize.
+            (data / "config.yml").write_text("GriefPrevention:\n  Claims:\n    InitialBlocks: 200\n")
+            for restart in (False, True):
+                run(root, java, port, restart, args.login_compat, tools=True)
+                check_data(root, first_boot=not restart)
+                if not restart:
+                    with (data / "config.yml").open("a") as config:
+                        config.write("    InvestigationTool: 345\n    ModificationTool: IRON_SHOVEL\n")
+                        config.write("    ClaimKitDelay: 0\n    ClaimKit: ['IRON_SHOVEL 1', '345 1']\n")
+            print("PASS Forge 1614 shovel tools and restart")
+            return
         if args.vanilla_login:
             with (root / "server.properties").open("a") as properties:
                 properties.write("max-players=2\n")

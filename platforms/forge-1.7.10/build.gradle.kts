@@ -110,9 +110,9 @@ val probeJar by tasks.registering(Jar::class) {
     destinationDirectory.set(layout.buildDirectory.dir("probes"))
 }
 val java8 = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(8)) }
-tasks.register<Exec>("checkForgeServer") {
+fun forgeCheck(name: String, summary: String, vararg flags: String) = tasks.register<Exec>(name) {
     group = "verification"
-    description = "Two loopback FML clients, modded machine and world probes on Forge 1614."
+    description = summary
     dependsOn(tasks.jar, probeJar)
     val eula = providers.gradleProperty("legacyEula").map { rootProject.file(it) }
     doFirst {
@@ -120,8 +120,11 @@ tasks.register<Exec>("checkForgeServer") {
             tasks.jar.get().archiveFile.get().asFile, probeJar.get().archiveFile.get().asFile,
             eula.orNull ?: throw GradleException("Pass -PlegacyEula=/path/to/accepted/eula.txt"))
         if (offline) args("--offline")
+        args(*flags)
     }
 }
+forgeCheck("checkForgeServer", "Two loopback FML clients, modded machine and world probes on Forge 1614.")
+forgeCheck("checkForgeTools", "Shovel drawing, scroll resizing, inspection and trust across restart on Forge 1614.", "--tools")
 
 // A hybrid runs the normal plugin. Package just the tile hooks and the bridge to its live API.
 val crucible = sourceSets.create("crucible") {

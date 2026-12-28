@@ -10,7 +10,9 @@ import com.griefprevention.legacy.LegacyKit;
 import com.griefprevention.legacy.LegacyMarker;
 import com.griefprevention.legacy.LegacyMessages;
 import com.griefprevention.legacy.LegacyOutline;
+import com.griefprevention.legacy.LegacyScroll;
 import com.griefprevention.legacy.LegacySurface;
+import com.griefprevention.legacy.LegacyToolSettings;
 import com.griefprevention.messages.MessageKey;
 import com.griefprevention.protection.BlockPoint;
 import cpw.mods.fml.common.FMLCommonHandler;
@@ -37,17 +39,20 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.entity.projectile.EntityFireball;
 import net.minecraft.entity.projectile.EntityPotion;
 import net.minecraft.init.Blocks;
-import net.minecraft.init.Items;
 import net.minecraft.inventory.InventoryLargeChest;
 import net.minecraft.inventory.Slot;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
-import net.minecraft.tileentity.TileEntity;
+import net.minecraft.network.NetHandlerPlayServer;
 import net.minecraft.network.PacketBuffer;
+import net.minecraft.network.play.client.C07PacketPlayerDigging;
+import net.minecraft.network.play.client.C09PacketHeldItemChange;
 import net.minecraft.network.play.server.S23PacketBlockChange;
+import net.minecraft.network.play.server.S2FPacketSetSlot;
 import net.minecraft.potion.Potion;
 import net.minecraft.potion.PotionEffect;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.ChatStyle;
 import net.minecraft.util.DamageSource;
@@ -68,8 +73,10 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -86,6 +93,9 @@ public final class ForgeProtection extends BlockGuards
     private Path config;
     private LegacyMessages messages;
     private boolean authenticated;
+    private Item investigation, modification;
+    private int ticks;
+    private final Map<EntityPlayerMP, ForgeTools> tools = new IdentityHashMap<>();
     private final Map<EntityPlayer, UUID> connected = new IdentityHashMap<>();
     private final Map<EntityPlayer, Long> lastDenial = new IdentityHashMap<>();
     private final Map<EntityPlayerMP, Preview> markers = new IdentityHashMap<>();
@@ -101,15 +111,22 @@ public final class ForgeProtection extends BlockGuards
         if (!event.getServer().func_71262_S()) throw new IllegalStateException("GP3D requires a dedicated server.");
         authenticated = event.getServer().func_71266_T();
         Path folder = LegacyDataFolder.resolveForge(config.getParent(), config.resolve("GriefPrevention3D"), authenticated);
+        LegacyToolSettings.seed(folder);
         messages = LegacyMessages.load(folder);
         store = new LegacyClaims(folder, 0, 255, messages);
+        store.commands.enableShovelModes();
+        investigation = tool(store.tools.investigationTool);
+        modification = tool(store.tools.modificationTool);
+        if (investigation == modification) throw new IOException("Claim tools must be different items");
         active = this;
         MachineHooks.policy = WorldHooks::machine;
         FMLCommonHandler.instance().bus().register(this);
         MinecraftForge.EVENT_BUS.register(this);
         // CommandHandler replaces existing commands silently, including another mod's aliases.
         Map<?, ?> registered = event.getServer().func_71187_D().func_71555_a();
-        for (String label : store.commands.registeredNames())
+        Set<String> labels = new LinkedHashSet<>(store.commands.registeredNames());
+        labels.addAll(LegacyScroll.LABELS);
+        for (String label : labels)
         {
             if (registered.containsKey(label))
                 FMLLog.warning("GriefPrevention3D skipped /%s because it is already registered.", label);
@@ -125,6 +142,7 @@ public final class ForgeProtection extends BlockGuards
         lastDenial.clear();
         lastActive.clear();
         markers.clear();
+        tools.clear();
         MachineHooks.policy = null;
         active = null;
         store = null;
@@ -146,7 +164,7 @@ public final class ForgeProtection extends BlockGuards
                 && ((EntityPlayerMP) player).field_71135_a != null;
     }
 
-    private boolean isOperator(EntityPlayer player)
+    boolean isOperator(EntityPlayer player)
     {
         return connected.containsKey(player) && hasConnection(player)
                 && ((EntityPlayerMP) player).field_71135_a.field_147369_b == player
@@ -181,18 +199,24 @@ public final class ForgeProtection extends BlockGuards
         if (!hasConnection(event.player)) return;
         connected.keySet().removeIf(p -> p.func_110124_au().equals(event.player.func_110124_au()));
         markers.keySet().retainAll(connected.keySet());
+        tools.keySet().retainAll(connected.keySet());
         lastActive.keySet().retainAll(connected.keySet());
         lastDenial.keySet().retainAll(connected.keySet());
         bind(event.player);
     }
 
-    @SubscribeEvent public void move(PlayerEvent.PlayerChangedDimensionEvent event) { markers.remove(event.player); }
+    @SubscribeEvent public void move(PlayerEvent.PlayerChangedDimensionEvent event)
+    {
+        markers.remove(event.player);
+        tools.remove(event.player);
+    }
 
     @SubscribeEvent public void quit(PlayerEvent.PlayerLoggedOutEvent event)
     {
         UUID id = connected.remove(event.player);
         if (id != null) store.quit(id);
         markers.remove(event.player);
+        tools.remove(event.player);
         lastActive.remove(event.player);
         lastDenial.remove(event.player);
     }
@@ -215,16 +239,45 @@ public final class ForgeProtection extends BlockGuards
         {
             if (!(sender instanceof EntityPlayerMP) || !connected.containsKey(sender) || input.length == 0)
                 return Collections.emptyList();
-            return store.suggestions(connected.get(sender), label, input, isOperator((EntityPlayerMP) sender));
+            return LegacyScroll.suggest(parts(input), store.suggestions(connected.get(sender), label, input,
+                    isOperator((EntityPlayerMP) sender)));
+        }
+
+        private String[] parts(String[] input)
+        {
+            String[] parts = new String[input.length + 1];
+            parts[0] = label;
+            System.arraycopy(input, 0, parts, 1, input.length);
+            return parts;
         }
 
         @Override public void func_71515_b(ICommandSender sender, String[] input)
         {
             if (!(sender instanceof EntityPlayerMP) || !connected.containsKey(sender)) return;
             EntityPlayerMP player = (EntityPlayerMP) sender;
+            String[] parts = parts(input);
+            int length = LegacyScroll.commandLength(parts);
+            if (length > 0)
+            {
+                ForgeTools tool = equipped(player);
+                if (parts.length == length)
+                {
+                    if (tool == null || player.func_71045_bC().func_77973_b() != modification)
+                        send(player, "§c" + messages.text(MessageKey.SCROLL_RESIZE_NEED_TOOL));
+                    else tool.start();
+                }
+                else if (parts.length == length + 1 && "cancel".equalsIgnoreCase(parts[length]))
+                {
+                    if (tool == null || !tool.cancel()) send(player, "§e" + messages.text(MessageKey.SCROLL_RESIZE_CANCELLED));
+                }
+                else send(player, "§e/sr [cancel]");
+                return;
+            }
             String[] args = store.commands.resolve(label, input, player.field_70177_z, player.field_70125_A);
             if (args == null) return;
             boolean success = execute(player, isOperator(player), x(player), y(player), z(player), args);
+            if (success && args.length > 0 && ("mode".equals(args[0]) || "adminmode".equals(args[0])
+                    || "basicmode".equals(args[0]))) discard(player);
             if (success && LegacyCommands.changesAccess(args)) recheckWindows();
         }
     }
@@ -244,12 +297,24 @@ public final class ForgeProtection extends BlockGuards
         }
     }
 
+    private static Item tool(String name) throws IOException
+    {
+        Item item = item(name);
+        if (item == null || Item.func_150891_b(item) <= 0) throw new IOException("Unknown claim tool: " + name);
+        return item;
+    }
+
+    private static Item item(String name)
+    {
+        int id = LegacyKit.itemId(name);
+        return id > 0 ? Item.func_150899_d(id) : (Item) Item.field_150901_e.func_82594_a(name.toLowerCase(Locale.ROOT));
+    }
+
     private static final LegacyKit<ItemStack> KIT = new LegacyKit<ItemStack>()
     {
         @Override protected ItemStack resolve(String name)
         {
-            int id = itemId(name);
-            Item item = id > 0 ? Item.func_150899_d(id) : (Item) Item.field_150901_e.func_82594_a(name.toLowerCase(Locale.ROOT));
+            Item item = item(name);
             return item == null ? null : new ItemStack(item);
         }
 
@@ -269,7 +334,7 @@ public final class ForgeProtection extends BlockGuards
         }
     };
 
-    private static void send(EntityPlayer player, String message)
+    static void send(EntityPlayer player, String message)
     {
         for (String line : message.split("\\r?\\n"))
         {
@@ -334,7 +399,19 @@ public final class ForgeProtection extends BlockGuards
         };
     }
 
-    private void inspect(EntityPlayerMP player, int x, int y, int z)
+    void clearPreview(EntityPlayerMP player)
+    {
+        restore(player, markers.remove(player));
+    }
+
+    boolean outline(EntityPlayerMP player, ClaimSnapshot claim, int y)
+    {
+        LegacyOutline.show(claim, y, (point, marker) -> show(player, point, marker), surface(player));
+        Preview preview = markers.get(player);
+        return preview == null || preview.points.size() < LegacyOutline.MAX_MARKERS;
+    }
+
+    void inspect(EntityPlayerMP player, int x, int y, int z)
     {
         restore(player, markers.remove(player));
         ClaimSnapshot claim = store.at(key(player.field_70170_p), x, y, z);
@@ -346,7 +423,7 @@ public final class ForgeProtection extends BlockGuards
         send(player, "§b" + messages.text(MessageKey.BLOCK_CLAIMED, store.ownerName(claim)));
         ClaimBounds bounds = claim.bounds();
         send(player, "§b  " + bounds.xLength() + "x" + bounds.zLength() + "=" + bounds.area());
-        LegacyOutline.show(claim, y, (point, marker) -> show(player, point, marker), surface(player));
+        outline(player, claim, y);
     }
 
     private static boolean visible(EntityPlayerMP player, int bx, int by, int bz)
@@ -358,8 +435,17 @@ public final class ForgeProtection extends BlockGuards
     private static final class Preview
     {
         final World world;
-        int ticksRemaining = 160;
-        final Set<BlockPoint> points = new HashSet<>();
+        int ticksRemaining = store.tools.visualizationTicks;
+        final Map<BlockPoint, LegacyMarker> points = new HashMap<>();
+        final Set<BlockPoint> corrections = new HashSet<>();
+
+        // Forge sends the real clicked block and the block against its face after
+        // a cancelled use. Redraw only affected markers still active at tick end.
+        void correct(int x, int y, int z)
+        {
+            BlockPoint point = new BlockPoint(x, y, z);
+            if (points.containsKey(point)) corrections.add(point);
+        }
 
         Preview(EntityPlayerMP player)
         {
@@ -370,18 +456,23 @@ public final class ForgeProtection extends BlockGuards
     private static void restore(EntityPlayerMP player, Preview previous)
     {
         if (previous == null || previous.world != player.field_70170_p) return;
-        for (BlockPoint p : previous.points)
+        for (BlockPoint p : previous.points.keySet())
         {
             if (previous.world.func_72899_e(p.x(), p.y(), p.z()))
                 player.field_71135_a.func_147359_a(new S23PacketBlockChange(p.x(), p.y(), p.z(), previous.world));
         }
     }
 
-    private void show(EntityPlayerMP player, BlockPoint point, LegacyMarker marker)
+    void show(EntityPlayerMP player, BlockPoint point, LegacyMarker marker)
     {
         if (!visible(player, point.x(), point.y(), point.z())) return;
         Preview pending = markers.computeIfAbsent(player, ignored -> new Preview(player));
-        if (pending.points.size() >= LegacyOutline.MAX_MARKERS || !pending.points.add(point)) return;
+        if (pending.points.size() >= LegacyOutline.MAX_MARKERS || pending.points.putIfAbsent(point, marker) != null) return;
+        sendMarker(player, point, marker);
+    }
+
+    private static void sendMarker(EntityPlayerMP player, BlockPoint point, LegacyMarker marker)
+    {
         // Construct a client-only marker through the packet codec. No world writes.
         PacketBuffer buffer = new PacketBuffer(Unpooled.buffer());
         try
@@ -403,8 +494,7 @@ public final class ForgeProtection extends BlockGuards
     {
         EntityPlayer player = event.player;
         if (event.phase != TickEvent.Phase.END || !connected.containsKey(player)) return;
-        int ticks = player.field_70173_aa;
-        if (ticks % 1200 == 0)
+        if (player.field_70173_aa % 1200 == 0)
         {
             BlockPoint here = new BlockPoint(x(player), y(player), z(player));
             if (!here.equals(lastActive.put(player, here))) store.accrue(connected.get(player));
@@ -415,13 +505,78 @@ public final class ForgeProtection extends BlockGuards
     {
         if (event.phase != TickEvent.Phase.END) return;
         operatorsChanged();
+        ++ticks;
+        for (EntityPlayer player : connected.keySet())
+        {
+            ForgeTools held = equipped((EntityPlayerMP) player);
+            if (held != null) held.tick();
+        }
         if (markers.isEmpty()) return;
         // Player ticks on 1.7.10 can depend on movement packets. Idle viewers still need restoration.
         markers.entrySet().removeIf(entry -> {
-            if (--entry.getValue().ticksRemaining > 0) return false;
-            restore(entry.getKey(), entry.getValue());
+            Preview preview = entry.getValue();
+            EntityPlayerMP player = entry.getKey();
+            if (--preview.ticksRemaining > 0 && player.field_70170_p == preview.world)
+            {
+                if (!preview.corrections.isEmpty())
+                {
+                    for (BlockPoint point : preview.corrections)
+                        if (visible(player, point.x(), point.y(), point.z())) sendMarker(player, point, preview.points.get(point));
+                    preview.corrections.clear();
+                }
+                return false;
+            }
+            restore(player, preview);
             return true;
         });
+    }
+
+    private void discard(EntityPlayerMP player)
+    {
+        ForgeTools previous = tools.remove(player);
+        if (previous != null) previous.discard();
+    }
+
+    private ForgeTools equipped(EntityPlayerMP player)
+    {
+        ForgeTools held = tools.get(player);
+        if (held != null && held.equipped()) return held;
+        if (held != null) discard(player);
+        ItemStack stack = player.func_71045_bC();
+        if (stack == null || stack.field_77994_a <= 0 || !player.func_70089_S()) return null;
+        Item item = stack.func_77973_b();
+        if (item != modification && item != investigation) return null;
+        held = new ForgeTools(this, messages, player, connected.get(player), item == modification);
+        tools.put(player, held);
+        return held;
+    }
+
+    // Forge 1614 has no cancellable slot-change event. Let vanilla validate non-scroll packets.
+    public static boolean passSlot(NetHandlerPlayServer connection, C09PacketHeldItemChange packet)
+    {
+        EntityPlayerMP player = connection.field_147369_b;
+        int next = packet.func_149614_c();
+        if (active == null || next < 0 || next > 8 || player == null || player.field_71135_a != connection
+                || next == player.field_71071_by.field_70461_c) return true;
+        ForgeTools held = active.tools.get(player);
+        if (held != null && held.step(next)) return false;
+        if (held != null) active.discard(player);
+        return true;
+    }
+
+    public static boolean passDig(NetHandlerPlayServer connection, C07PacketPlayerDigging packet)
+    {
+        int action = packet.func_149506_g(); // start digging, drop stack, drop one
+        if (active == null || (action != 0 && action != 3 && action != 4)) return true;
+        EntityPlayerMP player = connection.field_147369_b;
+        ForgeTools held = active.tools.get(player);
+        if (held == null || player.field_71135_a != connection || !held.cancel()) return true;
+        if (action != 0)
+            connection.func_147359_a(new S2FPacketSetSlot(0, 36 + player.field_71071_by.field_70461_c, player.func_71045_bC()));
+        else if (visible(player, packet.func_149505_c(), packet.func_149503_d(), packet.func_149502_e()))
+            connection.func_147359_a(new S23PacketBlockChange(packet.func_149505_c(), packet.func_149503_d(),
+                    packet.func_149502_e(), player.field_70170_p));
+        return false;
     }
 
     private boolean canBuild(EntityPlayer player, World world, int x, int y, int z)
@@ -444,17 +599,32 @@ public final class ForgeProtection extends BlockGuards
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void interact(PlayerInteractEvent e)
     {
-        if (e.action == PlayerInteractEvent.Action.RIGHT_CLICK_AIR) return;
         UUID id = connected.get(e.entityPlayer);
+        boolean air = e.action == PlayerInteractEvent.Action.RIGHT_CLICK_AIR;
+        if (id != null && (air || e.action == PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK))
+        {
+            EntityPlayerMP player = (EntityPlayerMP) e.entityPlayer;
+            if (player.field_70170_p == e.world && player.field_71135_a.field_147369_b == player)
+            {
+                ForgeTools held = equipped(player);
+                if (held != null)
+                {
+                    e.setCanceled(true);
+                    if (held.click(e.x, e.y, e.z, air, ticks)) recheckWindows();
+                    Preview preview = markers.get(player);
+                    if (!air && preview != null)
+                    {
+                        ForgeDirection face = ForgeDirection.getOrientation(e.face);
+                        preview.correct(e.x, e.y, e.z);
+                        preview.correct(e.x + face.offsetX, e.y + face.offsetY, e.z + face.offsetZ);
+                    }
+                    return;
+                }
+            }
+        }
+        if (air) return;
         String world = key(e.world);
         ItemStack held = e.entityPlayer.func_71045_bC();
-        if (e.action == PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK && id != null && held != null
-                && held.func_77973_b() == Items.field_151055_y)
-        {
-            e.setCanceled(true);
-            inspect((EntityPlayerMP) e.entityPlayer, e.x, e.y, e.z);
-            return;
-        }
         Block block = e.world.func_147439_a(e.x, e.y, e.z);
         boolean allow = store.canBuild(id, world, e.x, e.y, e.z);
         MessageKey reason = MessageKey.NO_BUILD_PERMISSION;

@@ -18,7 +18,7 @@ Use JDK 21 to run Gradle, a Java 8 server toolchain and Python 3. Run from the r
 
 ```sh
 ./gradlew -Pjitpack=true -PlegacyPlatforms=true :forge-1.7.10:jar :forge-1.7.10:crucibleJar
-./gradlew -Pjitpack=true -PlegacyPlatforms=true :forge-1.7.10:checkForgeServer \
+./gradlew -Pjitpack=true -PlegacyPlatforms=true :forge-1.7.10:checkForgeServer :forge-1.7.10:checkForgeTools \
   -PlegacyEula=/path/to/accepted/eula.txt
 ```
 
@@ -58,6 +58,24 @@ The native mod registers the shared [legacy commands](../legacy-common/src/main/
 The kit gives one golden shovel and one stick per player every 24 hours. Edit `GriefPrevention.Claims.ClaimKit` and `ClaimKitDelay` in `plugins/GriefPreventionData/config.yml`. Both commands share one saved cooldown. A full inventory or invalid entry leaves the whole kit unclaimed. The [optional kit alias example](../poseidon/README.md#claim-kit) also works in `plugins/GriefPreventionData/alias.yml`.
 
 The [staff command reference](../LEGACY-PLATFORMS.md#staff-commands) covers native server operators. Use `/aclaim help` in game. `/ignoreclaims` is temporary. It grants direct block and container access and leaves ownership, trust management, automated actors and PvP rules unchanged.
+
+## Shovel and investigation tools
+
+On native Forge, use `/claimkit` and right-click opposite corners with the golden shovel. To resize a rectangle, select a corner and then its replacement. Use the stick to inspect a block or sneak and right-click to see nearby claims. Both tools can target distant blocks in loaded terrain. Only the player using the tool sees the markers.
+
+| Mode | Command | Selection |
+| --- | --- | --- |
+| Basic | `/bc` | Two corners |
+| Subdivision | `/sc` or `/3dsc` | Two corners inside a claim. For 3D, use the intended floor and ceiling. |
+| Shaped claim or subdivision | `/shapedclaim` or `/ssc` | Click each turn, then return to the first column. |
+| 3D shaped subdivision | `/3dssc`, `/3dshapedsubdivideclaims` or `/claim mode 3dshaped` | Close the flat outline, then click above or below the first corner to set the other height. |
+| 3D administrative claim | `/3dac` | An operator selects opposite corners at different heights. |
+
+For **shaped subdivisions**, hold the shovel and use `/sr` or `/claim sr` while standing inside or aiming at the subdivision. Aim at the side to move and scroll one slot at a time. Look straight up or down from inside a 3D outline to move the ceiling or floor. Right-click to apply. Left-click a block, press Q or use `/sr cancel` to discard the preview. Other players retain their existing permissions until confirmation.
+
+In `config.yml`, the defaults under `GriefPrevention.Claims` are `ModificationTool: GOLDEN_SHOVEL`, `InvestigationTool: STICK`, `InvestigationDistance: 100` and `NearbyRadius: 150`. Match `ClaimKit` to any tool changes. `GriefPrevention.VisualizationTicks` defaults to 200.
+
+The [tools test](smoke.py) uses two protocol clients with FML negotiation and no client GP3D. It rejected an 81-block claim, created a 100-block claim and resized it to 121 blocks using distant clicks. It also caught a cancelled block click replacing the first glowstone corner with real terrain. The server now resends affected markers after Forge sends its correction. The guest checked the notch, ceiling and cancelled previews before the owner applied a change. After restart the test verified revocation, switched to an iron shovel and compass, then drew a second room downward with separate trust and a protected gap. Facing the same corner from the north and west moved different walls. The guest’s chest window stayed open during the preview and closed immediately when the confirmed edit excluded its column.
 
 ## What runs on Forge
 
