@@ -28,6 +28,18 @@ def exercise(owner, guest, console, restart, machine):
     def probe(phase):
         console("gp3dprobe " + phase, "GP3D_PROBE_OK " + phase)
 
+    def vertical():
+        probe("claims-only")
+        probe("vertical")
+        owner_start, guest_start = len(owner.chats), len(guest.chats)
+        probe("precise")
+        # Each player owns one of the two stacked claims. The owner of each
+        # removed piston receives its coordinates, including after a reload.
+        for x in (5, 8):
+            owner.wait_chat(f"The piston at {x}, 85, 39 exploded", since=owner_start)
+            guest.wait_chat(f"The piston at {x}, 88, 32 exploded", since=guest_start)
+        print("GP3D precise piston owner warnings passed", flush=True)
+
     def command(text, response):
         start = len(owner.chats)
         owner.chat(text)
@@ -138,7 +150,7 @@ def exercise(owner, guest, console, restart, machine):
     guest.wait(lambda: guest.loc[0] == 9.5, "guest teleport")
     if restart:
         probe("restart")
-        probe("vertical")
+        vertical()
         if machine:
             probe("hoppers")
             probe("reloadRails")
@@ -212,7 +224,7 @@ def exercise(owner, guest, console, restart, machine):
     probe("trusted")
     command("/extendclaim 2", "Claim resized")
     probe("geometry")
-    probe("vertical")
+    vertical()
     if machine:
         probe("carts")
         probe("rails")

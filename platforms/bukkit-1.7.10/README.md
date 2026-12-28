@@ -172,7 +172,7 @@ checkers may log failed outbound lookups. Never install the probe on a live serv
 
 ### Vertical movement
 
-The [vertical probe](probe/LegacyVerticalProbe.java) creates a bounded claim at Y 80–86.
+The [vertical probe](probe/LegacyVerticalProbe.java) tests a bounded claim at Y 80–86.
 Part of its ceiling meets wilderness and part meets another player's claim at Y 87–95.
 The second boot reuses both saved claims. Before each run the probe checks which claim
 contains every piston, moved block, liquid source and destination.
@@ -194,6 +194,47 @@ Bukkit (`4d0eb10d`) and Thermos (`8836bc6a`) builds passed all 24 checks on each
 on CraftBukkit, Spigot, PaperSpigot, Crucible and both Thermos versions. The hybrids
 used the Crucible companion (`b06dae29`). Hashes are SHA-256 prefixes. Each log must
 contain 48 `GP3D_VERTICAL` observations and two `GP3D_PROBE_OK vertical` lines.
+
+#### Default and precise piston modes
+
+The same clients exercise two more sets of 22 piston operations on each boot.
+Each set tests regular pushes, sticky pulls and empty heads in both directions
+across the shared ceiling. Controls cover movement inside one claim, movement
+in wilderness and a piston inside the lower claim reaching into wilderness.
+The probe checks the event, base, head, stone and dropped items.
+
+| Mode | Blocked | Allowed | Expected drops per boot |
+| --- | ---: | ---: | --- |
+| `CLAIMS_ONLY` (server default) | 17 | 5 | None |
+| `EVERYWHERE` (precise) | 10 | 12 | Four normal and four sticky pistons |
+
+In default mode a wilderness piston cannot even extend into air. The probe
+counts that event as an empty extension. A pull requires a successful extension
+followed by placing stone and removing power. Both modes stop empty heads at
+the shared ceiling and leave their bases intact. For a blocked stone move in
+precise mode the base must disappear and drop exactly one matching item.
+The probe checks each item spawn and the final stacks. Both owners must receive
+the coordinates of their own two removed pistons in chat.
+
+On CraftBukkit the earlier build (`e39658d9`) passed the 22 default checks but
+failed four precise checks. Stone crossed the ceiling in both directions from
+pistons above the lower claim, leaving only two normal and two sticky drops.
+The control used the same probe JAR and skipped the known failing simple-mode
+and fluid phase so the precise checks could run.
+
+With Bukkit `4d0eb10d`, Thermos `8836bc6a` and companion `b06dae29`, all six servers
+passed the 44 additional checks on both boots. Crucible and both Thermos builds
+repeated the vertical checks with companion `5cdf1c2a` and matched every result.
+Each log must contain 88
+`GP3D_PISTON` observations, six `GP3D_DROPS` counts and two
+`GP3D precise piston owner warnings passed` lines. The full set of 68 checks per
+boot covers these specific vanilla mechanics. It does not establish coverage for
+other modded machines or the original Cauldron server.
+
+On the first Thermos 57 run with `5cdf1c2a`, the separate storage minecart test
+timed out after the cart moved from X 2 to X 1 instead of X 3. Both vertical
+phases had already passed. A fresh run with identical input hashes crossed
+into X 3 twice and passed the full suite. The cause of the reversal is unresolved.
 
 ## Crucible machine test
 

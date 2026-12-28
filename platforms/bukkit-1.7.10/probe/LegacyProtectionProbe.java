@@ -254,7 +254,9 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
                 new LegacyLavaProbe(this, gp, world).run();
                 break;
             case "vertical":
-                new LegacyVerticalProbe(this, gp, world).start();
+            case "claims-only":
+            case "precise":
+                new LegacyVerticalProbe(this, gp, world).start(args[0]);
                 return true;
             case "lightning":
                 new LegacyLightningProbe(this, gp, world).start();
@@ -675,12 +677,17 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
         check(explosion.blockList().equals(Arrays.asList(outside)), "explosion filtering");
 
         // Use EVERYWHERE_SIMPLE so a wilderness piston isn't denied just for being in wilderness.
-        gp.config_pistonMovement = PistonMode.EVERYWHERE_SIMPLE;
-        piston.setType(Material.PISTON_STICKY_BASE);
-        expect(new BlockPistonExtendEvent(piston, 1, BlockFace.EAST), true);
-        outside.setType(Material.AIR);
-        expect(new BlockPistonRetractEvent(piston, BlockFace.EAST), true);
-        expect(new BlockPistonRetractEvent(piston, BlockFace.WEST), false);
+        PistonMode previousPistonMode = gp.config_pistonMovement;
+        try {
+            gp.config_pistonMovement = PistonMode.EVERYWHERE_SIMPLE;
+            piston.setType(Material.PISTON_STICKY_BASE);
+            expect(new BlockPistonExtendEvent(piston, 1, BlockFace.EAST), true);
+            outside.setType(Material.AIR);
+            expect(new BlockPistonRetractEvent(piston, BlockFace.EAST), true);
+            expect(new BlockPistonRetractEvent(piston, BlockFace.WEST), false);
+        } finally {
+            gp.config_pistonMovement = previousPistonMode;
+        }
         expect(new BlockFromToEvent(outside, BlockFace.EAST), true);
         expect(new BlockFromToEvent(outside, BlockFace.WEST), false);
 
