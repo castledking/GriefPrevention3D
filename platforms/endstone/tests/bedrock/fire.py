@@ -9,6 +9,49 @@ import time
 from smoke import Process, check_block, log
 
 
+def dispensers(server, owner, guest):
+    # The north face of Z 6 points into the proposed plot. The target is air.
+    server.send('setblock 0 200 6 dispenser ["facing_direction"=2]', 'Block placed')
+    owner.send('/claim', 'A dispenser points across this boundary')
+    server.send('setblock 0 200 6 dispenser ["facing_direction"=3]', 'Block placed')
+    owner.send('/claim', 'Claim created')
+    server.send('setblock 0 200 6 air', 'Block placed')
+    log('PASS existing dispenser blocked the edit until turned away')
+
+    # The guest places the same north-facing device at the wall and in wilderness.
+    server.send('give TestGuest dispenser 3')
+    guest.wait(r'SLOT \d+ 3')
+    for z, expected in ((6, 'air'), (9, 'dispenser')):
+        server.send(f'tp TestGuest 1.5 200 {z-2}.5', 'Teleported TestGuest')
+        guest.wait(r'MOVE \[1.5 ')
+        time.sleep(.2)
+        server.send(f'setblock 1 199 {z} netherrack', 'Block placed')
+        server.send(f'setblock 1 199 {z-1} netherrack', 'Block placed')
+        guest.wait(r'BLOCK \[1 199 ' + str(z) + r'\]')
+        guest.send(f'click 1 199 {z}', 'ACT click')
+        check_block(server, f'1 200 {z}', expected)
+    server.send('clear TestGuest dispenser 0 0', 'TestGuest has 2 items')
+    check_block(server, '1 200 9', 'dispenser ["facing_direction"=2]')
+    server.send('replaceitem block 1 200 9 slot.container 0 flint_and_steel 1')
+    server.send('setblock 2 200 9 redstone_block', 'Block placed')
+    check_block(server, '1 200 8', 'fire')
+    check_block(server, '1 200 5', 'air')
+    server.send('clear TestGuest', 'Cleared')
+    server.send('fill 1 200 8 2 200 9 air', 'blocks filled')
+    log('PASS guest retained denied dispenser, second device ignited wilderness')
+
+    # Both actuators and their movement paths are entirely in wilderness.
+    for x in (7, 12):
+        server.send(f'setblock {x} 200 4 dispenser ["facing_direction"=4]', 'Block placed')
+        server.send(f'setblock {x+1} 200 4 piston ["facing_direction"=5]', 'Block placed')
+        server.send(f'setblock {x+2} 200 4 redstone_block', 'Block placed')
+    check_block(server, '6 200 4', 'air')
+    check_block(server, '7 200 4', 'dispenser')
+    check_block(server, '11 200 4', 'dispenser')
+    server.send('fill 6 200 4 14 200 4 air', 'blocks filled')
+    log('PASS piston moved only the dispenser whose outlet stayed in wilderness')
+
+
 def igniters(server, owner, guest):
     def click(x, z, expected):
         pos = f'{x} 199 {z}'
@@ -108,8 +151,8 @@ def exercise(folder, disabled):
             server.send('fill -6 198 -9 20 199 8 stone', 'blocks filled')
         move(owner, .5)
         if not disabled:
+            dispensers(server, owner, guest)
             move(guest, 5.5)
-            owner.send('/claim', 'Claim created')
             igniters(server, owner, guest)
         else:
             owner.send('/claim show', 'claimed by TestOwner')

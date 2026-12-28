@@ -205,7 +205,7 @@ public final class BedrockClaims {
         };
         if (out.allowed && largeBoundary) {
             out.messages.add("§e" + messages.message("BedrockLargeBoundary",
-                    "Large boundary. Check existing hoppers and droppers along the boundary manually."));
+                    "Large boundary. Check existing hoppers, droppers and dispensers along the boundary manually."));
         }
         out.scrolling = s != null && s.scroll != null;
         if (!out.allowed && s != null) {
@@ -394,6 +394,8 @@ public final class BedrockClaims {
             }
             case "linked" -> "§c" + messages.message("BedrockInventoryBoundary",
                     "This boundary splits a hopper or dropper connection. Disconnect it or move the boundary.");
+            case "dispenser" -> "§c" + messages.message("BedrockDispenserBoundary",
+                    "A dispenser points across this boundary. Turn it away or move the boundary.");
             default -> "§c" + messages.message("BedrockUnloadedBoundary",
                     "Could not inspect the whole boundary. Load the surrounding chunks and try again.");
         };

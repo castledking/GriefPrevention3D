@@ -46,6 +46,7 @@ bash platforms/endstone/tests/bedrock/run.sh /absolute/path/to/stock/bedrock_ser
   platforms/endstone/build/dist/endstone_griefprevention3d-20.0.0-py3-none-any.whl --automation
 ```
 
+- Staff grants 1,000 bonus blocks to the owner and loses operator status. A hopper pointing at a barrel at Y=243 must stop `/claim 6`. Reverse the hopper and put a dispenser at Y=275 just outside the proposed 13×13 plot with its outlet pointing at air inside. The claim must still fail. Reversing that outlet must allow creation and abandonment.
 - With the player at Y=200, put a hopper facing a barrel at Y=14 across the proposed wall. A full-height `/claim sub 1` must fail. Reverse the outlet and repeat. The subdivision must succeed, then allow abandonment.
 - Before the 3D subdivision exists, install a hopper at Y=202 under a parent chest at Y=203. On the previous build the guest could take three diamonds through this hopper after the owner created a room ending at Y=202 and granted local build trust. The new fixture requires `/claim sub 1 3` at Y=200 to fail. Install a dropper facing a barrel through the proposed wall. Even a taller room must fail until the dropper faces away.
 - Create the four-block-high room and trust the guest. Shrinking it through the hopper link must fail. Verify the guest can still open the top chest and retrieve three diamonds through the hopper. Remove the hopper and retry `/claim resize 1 3`. Afterward the guest must lose access to the chest.
@@ -63,6 +64,7 @@ bash platforms/endstone/tests/bedrock/run.sh /absolute/path/to/stock/bedrock_ser
   platforms/endstone/build/dist/endstone_griefprevention3d-20.0.0-py3-none-any.whl --fire
 ```
 
+- A dispenser facing into the proposed claim must prevent creation until turned away. A guest trying to place one facing into the saved claim must keep the item. Power a matching dispenser in wilderness with flint and steel and verify it creates fire. A piston must move a dispenser only when its outlet stays outside the claim.
 - A guest clicks netherrack with flint and steel inside the claim, one and two blocks outside and three blocks into wilderness. Only the last lights. After the owner grants build trust, the edge lights too. Following revocation, fire charges and a lava bucket work in wilderness and fail both one and two blocks outside the claim.
 - The console places water beside lava and blue ice beside lava on soul soil. The protected lava must survive when the neighboring block is outside. Same-claim and wilderness pairs must produce obsidian and basalt respectively.
 - The console lights fires just outside a row of ten claimed wool blocks and repeats the setup in wilderness. With stock fire ticks, **both rows must lose wool**. This reproduces Endstone's missing natural fire protection. The test enables `GriefPrevention.Endstone.DisableFireTick` only in its isolated copy, restarts, verifies the saved claim and gamerule, and checks that the owner can still light a fire. Both rows must remain intact under the same seven-second exposure. The console counts survivors using `fill ... replace` with a separate counting block.

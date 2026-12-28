@@ -662,6 +662,17 @@ class ClaimTests(unittest.TestCase):
                         hooks.placed(event)
                         self.assertEqual(event.cancel.call_count, int(denied))
 
+        # Dispensers can light or fill the adjacent air block. The replacement
+        # block can still report air before the new state is installed.
+        blocks.clear()
+        air = block(6, -12, 0)
+        for facing, denied in ((4, True), (5, False), (0, False), (None, True), (9, True)):
+            blocks[6, -12, 0] = "dispenser", facing
+            event = SimpleNamespace(block_replaced=air, player=object(),
+                                    block_placed_state=block(6, -12, 0), cancel=Mock())
+            hooks.placed(event)
+            self.assertEqual(event.cancel.called, denied)
+
         # Intake is vertical. Inspect both halves even when the closer half is unclaimed.
         blocks.clear()
         blocks[6, -12, 0] = "hopper", 0
@@ -681,6 +692,7 @@ class ClaimTests(unittest.TestCase):
                                    get_relative=lambda dx, dy, dz: block(x + dx, y + dy, z + dz))
 
         world = SimpleNamespace(loaded_chunks=[SimpleNamespace(x=x, z=z) for x in (-1, 0) for z in (-1, 0)],
+                                get_highest_block_y_at=Mock(return_value=319),
                                 get_block_at=Mock(side_effect=block))
         columns = [[x, z] for x in range(-1, 2) for z in range(-1, 2)]
         self.assertEqual("clear", inspect_boundary(world, columns, -3, -1))
@@ -707,7 +719,10 @@ class ClaimTests(unittest.TestCase):
         self.assertEqual("unloaded", inspect_boundary(world, [[14, 2]], -1, -1))
         world.get_block_at.reset_mock()
         self.assertEqual("unloaded", inspect_boundary(world, [[16, 0]], -3, -1))
-        self.assertEqual("large", inspect_boundary(world, [[x, 0] for x in range(64)], -64, 319))
+        self.assertEqual("unloaded", inspect_boundary(world, [[15, 0]], -64, 319))
+        world.get_highest_block_y_at.assert_not_called()
+        square = [[x, z] for x in range(-6, 7) for z in range(-6, 7)]
+        self.assertEqual("large", inspect_boundary(world, square, -64, 319))
         world.get_block_at.assert_not_called()
         blocks.clear()
         self.assertEqual("clear", inspect_boundary(world, columns, -64, 319))
@@ -716,6 +731,36 @@ class ClaimTests(unittest.TestCase):
         blocks[0, 319, 0] = "chest", None
         blocks[0, 318, 0] = "hopper", 0
         self.assertEqual("linked", inspect_boundary(world, columns, 319, 319))
+
+    def test_dispenser_edits_check_both_sides_and_preserve_claim_budget(self):
+        self.engine.inspect.return_value = "dispenser"
+        denied = self.command("claim", okay=False)
+        self.assertIn("dispenser points across", str(denied["messages"]))
+        self.engine.inspect.return_value = "clear"
+        self.command("claim")
+        self.assertFalse(self.allowed("build"))
+
+        blocks = {}
+
+        def block(x, y, z):
+            return SimpleNamespace(type="minecraft:dispenser" if (x, y, z) in blocks else "minecraft:air",
+                                   data=SimpleNamespace(block_states={"facing_direction": blocks.get((x, y, z))}),
+                                   get_relative=lambda dx, dy, dz: block(x + dx, y + dy, z + dz))
+
+        dimension = SimpleNamespace(loaded_chunks=[SimpleNamespace(x=x, z=z) for x in (-1, 0) for z in (-1, 0)],
+                                    get_highest_block_y_at=lambda x, z: 275 if (x, z) == (7, 0) else -60,
+                                    get_block_at=block)
+        square = [[x, z] for x in range(-6, 7) for z in range(-6, 7)]
+        blocks[7, 275, 0] = 4
+        self.assertEqual("dispenser", inspect_boundary(dimension, square, -64, 319))
+        blocks[7, 275, 0] = 5
+        self.assertEqual("clear", inspect_boundary(dimension, square, -64, 319))
+        for y, facing in ((-2, 1), (-1, 0), (1, 1), (2, 0)):
+            blocks.clear()
+            blocks[0, y, 0] = facing
+            self.assertEqual("dispenser", inspect_boundary(dimension, square, -1, 1))
+            blocks[0, y, 0] = 1 - facing
+            self.assertEqual("clear", inspect_boundary(dimension, square, -1, 1))
 
     def test_kit_for_other_player_checks_authority_capacity_and_receipt_owner(self):
         def grant(**fields):

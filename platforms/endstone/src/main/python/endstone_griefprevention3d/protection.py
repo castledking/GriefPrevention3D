@@ -52,6 +52,7 @@ CONTAINERS = CHESTS | {
     "minecraft:shulker_box", "minecraft:undyed_shulker_box",
 }
 AUTOMATION = {"minecraft:hopper", "minecraft:dropper"}
+DISPENSER = "minecraft:dispenser"
 # Bedrock's facing_direction order for container outputs. Hopper intake is always above.
 FACES = ((0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0))
 
@@ -65,6 +66,10 @@ def transfers(block, offset):
         return False
     if block.type == "minecraft:hopper" and offset == (0, 1, 0):
         return True
+    return faces(block, offset)
+
+
+def faces(block, offset):
     facing = block.data.block_states.get("facing_direction")
     # If the host omits orientation, check all adjacent inventories conservatively.
     return type(facing) is not int or facing not in range(6) or FACES[facing] == offset
@@ -86,8 +91,9 @@ def automated_chest(block, x, z, chunks):
 def inspect_boundary(dimension, columns, floor, ceiling):
     """Read the proposed surface only. Never load terrain to validate a claim edit."""
     footprint = {tuple(column) for column in columns}
-    edges = {(x, z) for x, z in footprint
-             if any((x + dx, z + dz) not in footprint for dx, _, dz in FACES[2:])}
+    chunks = {(chunk.x, chunk.z) for chunk in dimension.loaded_chunks}
+    if any((x >> 4, z >> 4) not in chunks for x, z in footprint):
+        return "unloaded"
     # A full-height claim has no vertical neighbors. On a 2D edit only
     # the perimeter columns can split existing inventory connections.
     ends = set()
@@ -95,28 +101,54 @@ def inspect_boundary(dimension, columns, floor, ceiling):
         ends.add(floor)
     if ceiling < 319:
         ends.add(ceiling)
-    cells = len(edges) * (ceiling - floor + 1) + (len(footprint) - len(edges)) * len(ends)
-    if cells > 16384:
-        return "large"
-    chunks = {(chunk.x, chunk.z) for chunk in dimension.loaded_chunks}
+    surface = []
+    cells = 0
+    tops = {}
+
+    def top(x, z):
+        if (x, z) not in tops:
+            tops[x, z] = dimension.get_highest_block_y_at(x, z)
+        return tops[x, z]
+
     for x, z in footprint:
-        if (x >> 4, z >> 4) not in chunks:
+        horizontal = tuple((dx, 0, dz) for dx, _, dz in FACES[2:] if (x + dx, z + dz) not in footprint)
+        if any(((x + dx) >> 4, (z + dz) >> 4) not in chunks for dx, _, dz in horizontal):
             return "unloaded"
-        heights = range(floor, ceiling + 1) if (x, z) in edges else ends
+        if horizontal:
+            last = ceiling
+            if not ends:
+                # Full-height walls need no checks above the last non-air block
+                # on BOTH sides. An outside dispenser can face an empty column.
+                last = min(ceiling, max(top(x, z), *(top(x + dx, z + dz) for dx, _, dz in horizontal)))
+            heights = range(floor, last + 1)
+        elif ends:
+            heights = ends
+        else:
+            continue
+        cells += len(heights)
+        if cells > 16384:
+            return "large"
+        surface.append((x, z, horizontal, heights))
+
+    for x, z, horizontal, heights in surface:
         for y in heights:
             block = dimension.get_block_at(x, y, z)
-            if not container(block.type):
-                continue
-            for offset in FACES:
+            offsets = horizontal
+            if y == floor and y > -64:
+                offsets += (FACES[0],)
+            if y == ceiling and y < 319:
+                offsets += (FACES[1],)
+            kind = block.type
+            for offset in offsets:
                 dx, dy, dz = offset
-                if not -64 <= y + dy <= 319:
-                    continue
-                if floor <= y + dy <= ceiling and (x + dx, z + dz) in footprint:
-                    continue
-                if ((x + dx) >> 4, (z + dz) >> 4) not in chunks:
-                    return "unloaded"
+                # Endstone has no dispense event. An outlet can light air on the
+                # opposite side of the new wall, even with no inventory there.
+                if kind == DISPENSER and faces(block, offset):
+                    return "dispenser"
                 other = block.get_relative(*offset)
-                if not container(other.type):
+                if other.type == DISPENSER and faces(other, (-dx, -dy, -dz)):
+                    return "dispenser"
+                if not container(kind) or not container(other.type):
                     continue
                 if connected(block, other, offset):
                     return "linked"
@@ -208,6 +240,10 @@ class Protection:
         targets = cls.adjacent_chests(destination, state.type)
         for dx, dy, dz in FACES:
             other = destination.get_relative(dx, dy, dz)
+            # Check the block in front of a newly placed or piston-moved
+            # dispenser, including air that could receive fire or a bucket.
+            if state.type == DISPENSER and faces(state, (dx, dy, dz)):
+                targets.append(point(other.location))
             if not container(other.type):
                 continue
             if connected(state, other, (dx, dy, dz)):

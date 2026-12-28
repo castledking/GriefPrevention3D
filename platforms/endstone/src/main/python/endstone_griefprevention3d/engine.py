@@ -83,7 +83,7 @@ class Engine:
                         # Complete the exchange even on a failed block lookup so the
                         # next request cannot be consumed as an inspection result.
                         status = "unloaded"
-                self._work.put(status if status in ("linked", "clear", "large") else "unloaded")
+                self._work.put(status if status in ("linked", "dispenser", "clear", "large") else "unloaded")
                 reply = self._receive(3)
             return reply
 

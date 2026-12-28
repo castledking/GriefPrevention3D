@@ -7,6 +7,26 @@ import time
 from smoke import Process, check_block, chest, log
 
 
+def wide_boundary(server, owner, staff):
+    # 48 full-height perimeter columns used to exceed the scan budget. The
+    # hopper is high above the local terrain and the dispenser faces empty air.
+    server.send('op TestStaff', 'Opped: TestStaff')
+    staff.send('/acb TestOwner 1000', 'Adjusted TestOwner')
+    server.send('deop TestStaff', 'De-opped: TestStaff')
+    server.send('setblock 6 243 0 barrel', 'Block placed')
+    server.send('setblock 7 243 0 hopper ["facing_direction"=4]', 'Block placed')
+    owner.send('/claim 6', 'This boundary splits a hopper or dropper connection')
+    server.send('setblock 7 243 0 hopper ["facing_direction"=5]', 'Block placed')
+    server.send('setblock -7 275 0 dispenser ["facing_direction"=5]', 'Block placed')
+    owner.send('/claim 6', 'A dispenser points across this boundary')
+    server.send('setblock -7 275 0 dispenser ["facing_direction"=4]', 'Block placed')
+    owner.send('/claim 6', 'Claim created')
+    owner.send('/abandonclaim', 'Claim abandoned')
+    server.send('fill 6 243 0 7 243 0 air', 'blocks filled')
+    server.send('setblock -7 275 0 air', 'Block placed')
+    log('PASS 13x13 full-height plot checked high hopper and outside dispenser, reversed outputs allowed')
+
+
 def existing_links(server, owner, guest):
     # Both inventories are in the parent before the room is drawn.
     denied = 'This boundary splits a hopper or dropper connection'
@@ -196,6 +216,7 @@ def exercise(folder, restart):
             guest.send('close', 'CLOSE')
             log('PASS restart kept the three protected diamonds and the room permissions')
             return
+        wide_boundary(server, owner, join('TestStaff'))
         owner.send('/claim', 'Claim created')
         existing_links(server, owner, guest)
         intakes(server, owner, guest)
