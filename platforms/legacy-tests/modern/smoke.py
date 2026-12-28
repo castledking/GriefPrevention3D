@@ -17,7 +17,7 @@ import time
 import urllib.request
 from zipfile import ZipFile
 
-from client26 import VERSIONS, connect, glow, protection
+from client26 import VERSIONS, connect, glow, protection, varint
 from shaped import shaped_subdivisions, verify_saved_shape, verify_saved_nested
 
 INSTALLER = "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-installer/0.15.1/quilt-installer-0.15.1.jar"
@@ -30,6 +30,49 @@ SERVER_ERRORS = (
     "NoSuchElementException: neoforge:vanilla_filter",
     "NoSuchElementException: net.neoforged.neoforge.network.filters.VanillaConnectionNetworkFilter",
 )
+
+
+def returning_visitors(step, owner, first, second, console):
+    """Change which returning visitor may take the second stack while both are offline."""
+    pos = "102 -60 100"
+
+    def take(player, slot):
+        window = player.chest(True, hold=True)
+        player.shift_click(window, slot)
+        player.send(19, varint(window))
+        console(f"execute unless items block {pos} container.{slot} *", "Test passed")
+
+    first.enter_test_area(console, 99.5)
+    second.enter_test_area(console, 98.5)
+    if step == 0:
+        console(f"execute unless items block {pos} container.* *", "Test passed")
+        for name in (first.name, second.name):
+            console(f"execute unless items entity {name} container.* diamond", "Test passed")
+        for slot, count in enumerate((3, 5)):
+            console(f"item replace block {pos} container.{slot} with diamond {count}")
+    else:
+        # The first transfer survived a full logout. Neither player may have
+        # taken the second stack during the previous session.
+        console(f'execute if data entity {first.name} Inventory[{{id:"minecraft:diamond",count:3}}]', "Test passed")
+        console(f"execute unless items entity {second.name} container.* diamond", "Test passed")
+    if step != 1:
+        # Demand an explicit permission denial, not just an acknowledgement.
+        first.chest(False)
+    if step == 0:
+        owner.command(f"containertrust {first.name}", b"permission to access containers")
+    if step != 2:
+        first.chest(True)
+        second.chest(False)
+    first.break_torch(console, False)
+    if step == 0:
+        take(first, 0)
+    console(f'execute if data block {pos} Items[{{Slot:1b,id:"minecraft:diamond",count:5}}]', "Test passed")
+    if step == 2:
+        take(second, 1)
+        console(f"clear {first.name} diamond", "Removed 3 item")
+        console(f"clear {second.name} diamond", "Removed 5 item")
+        console(f"execute unless items block {pos} container.* *", "Test passed")
+        print(f"Verified offline trust swap and diamond counts for {first.name} and {second.name}", flush=True)
 
 
 def concurrent_logins(wire, port, total, pairs, console, wait_for, *, gameplay=None, owner=None):
@@ -59,28 +102,18 @@ def concurrent_logins(wire, port, total, pairs, console, wait_for, *, gameplay=N
                 players = [job.result() for job in futures]
                 console("list", f"There are {len(names) + residents} of a max of")
                 if owner:
-                    # Follow one visitor across three batches. Keep the grant
-                    # through logout, revoke offline, then verify a fresh denial.
                     step = (start // pairs) % 3
-                    visitor = players[0]
-                    visitor.enter_test_area(console, 99.5)
-                    if step != 1:
-                        # First interaction of the session must get a real
-                        # permission denial, not merely a block acknowledgement.
-                        visitor.chest(False)
-                    if step == 0:
-                        owner.command(f"containertrust {visitor.name}", b"permission to access containers")
-                    if step != 2:
-                        visitor.chest(True)
-                    visitor.break_torch(console, False)
+                    returning_visitors(step, owner, players[0], players[1], console)
             wait_for("disconnect", *(name + " left the game" for name in names))
             console("list", f"There are {residents} of a max of")
             if owner and step == 1:
-                owner.command(f"untrust {visitor.name}", f"revoked {visitor.name.lower()}".encode())
+                owner.command(f"untrust {names[0]}", f"revoked {names[0].lower()}".encode())
+                owner.command(f"containertrust {names[1]}", b"permission to access containers")
             if owner and step == 2:
-                print(f"Verified visitor trust across logout and offline revocation for {visitor.name}", flush=True)
+                owner.command(f"untrust {names[1]}", f"revoked {names[1].lower()}".encode())
+                print(f"Verified visitor trust across logout and offline revocation for {names[0]}", flush=True)
             if gameplay:
-                # Two or three non-op trust commands per burst otherwise trigger the
+                # Two to four non-op trust commands per burst otherwise trigger the
                 # vanilla spam limit. Advance game time between bursts only.
                 console("tick sprint 75" if owner else "tick sprint 50", "Sprint completed")
             print(f"Verified concurrent clients {len(names)}, pairs {start + pairs}/{total}", flush=True)
@@ -365,7 +398,7 @@ def main():
     parser.add_argument("--churn-pairs", type=int,
                         help="Connect this many extra pairs per boot during NeoForge protection checks")
     parser.add_argument("--rejoin-trust", action="store_true",
-                        help="Check a visitor's container trust across logout, offline revocation and rejoin")
+                        help="Check two visitors' inventories and swapped trust across logout and rejoin")
     parser.add_argument("--normal-startup", action="store_true",
                         help="Repeat a NeoForge churn test without eager adapter linkage or Mixin diagnostics")
     parser.add_argument("--allow-cross-claim-hoppers", action="store_true",

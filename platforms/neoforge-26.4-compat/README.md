@@ -24,6 +24,23 @@ The same split passed client and restart checks on 20 earlier versions from 1.20
 - The small companion in this module’s `build/experimental/` works alone or with that base. **Never pair it with the development split or standalone JAR.**
 - The standalone in `build/standalone/` combines the 26.x adapter, filter and runtime dependencies for testing by itself.
 
+### Sustained reconnects and inventory transfers
+
+The December 27 split above also ran a [two-visitor test](../legacy-tests/modern/README.md#neoforge-login-control) on Java 25.0.5.1. Each boot kept a non-operator owner and guest online during 36 batches of ten logins. The runner waited for each visitor's departure before reconnecting that name. Every three batches the owner switched container trust between two offline visitors. The first had to keep three diamonds after reconnecting and lose chest access. Only the second could then take the remaining five. Each cycle checked both inventory totals and the empty chest.
+
+Each row covers two boots in an isolated loopback network with two logical CPUs and a maximum of twelve connected players. Normal startup used the default transport and compression. The diagnostic run used Java NIO with compression disabled.
+
+| NeoForge | Startup | Joins | Departures | Trust swaps | Spawn movement warnings |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 26.4.0.34-beta | Normal | 724 | 724 | 24 | 670 |
+| 26.4.0.34-beta | Diagnostic | 724 | 724 | 24 | 666 |
+| 26.4.1.7-beta | Normal | 724 | 724 | 24 | 656 |
+| 26.4.1.7-beta | Diagnostic | 724 | 724 | 24 | 680 |
+
+All four runs completed without login retries or duplicate or missing filter errors. The resident checks also passed, including changes to open chest permissions, hopper and cart transfers, entity protection, water, pistons and TNT. Each diagnostic run recorded 724 server-thread and 1,448 event-loop registrations. Neither normal run emitted filter diagnostics.
+
+The server frequently logged `moved too quickly` during login. Every reported displacement matched that client's absolute spawn coordinates. The tests kept these warnings visible and required a fresh position confirmation before each visitor's chest checks. These runs verify offline login and protection behavior. They leave movement fidelity, authenticated sessions, modded clients and public-server load open.
+
 ## Failure and scope
 
 With an empty mods directory the tested NeoForge servers intermittently failed during the transition from configuration to play. Logs showed a duplicate `neoforge:vanilla_filter` or a missing filter on removal. In the inspected beta code, `Connection.setupOutboundProtocol` schedules filter installation on the Netty event loop. The server thread can also install filters via `NetworkRegistry.initializeNeoForgeConnection`. Both call `NetworkFilters.injectIfNecessary`, which removes and adds handlers in separate steps.
@@ -86,7 +103,7 @@ All three companion runs completed the full suite, including the post-abandonmen
 
 ## Reconnecting visitors
 
-The [modern runner](../legacy-tests/modern/README.md#neoforge-login-control) can also track a returning visitor through three successive login batches during protected gameplay.
+The original December 26 [modern runner](../legacy-tests/modern/README.md#neoforge-login-control) tracked one returning visitor through three successive login batches during protected gameplay.
 
 1. A visitor tries a claimed chest and must receive the permission denial. The owner grants container trust. The visitor opens the chest and disconnects.
 2. The same visitor reconnects and opens the chest without a second grant. After all ten visitors leave, the owner removes that visitor's trust by name.
@@ -145,6 +162,8 @@ run_login_test "$gp" --neo-ranged --login-pairs 30 --concurrent-pairs 5 --no-com
 run_login_test "$gp" --neo-ranged --login-pairs 30 --concurrent-pairs 5 --nio --no-compression
 run_login_test "$gp" --neo-ranged --protection --churn-pairs 30 --concurrent-pairs 5 --rejoin-trust
 run_login_test "$gp" --normal-startup --protection --churn-pairs 30 --concurrent-pairs 5 --rejoin-trust
+run_login_test "$gp" --normal-startup --protection --churn-pairs 180 --concurrent-pairs 5 --rejoin-trust
+run_login_test "$gp" --neo-ranged --nio --no-compression --protection --churn-pairs 180 --concurrent-pairs 5 --rejoin-trust
 run_login_test "$gp" --neo-ranged --shaped-subdivisions
 ```
 
