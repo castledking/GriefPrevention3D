@@ -89,7 +89,7 @@ def verify(path, platform, game, version=None):
             required = {"MiningMixin", "LightningMixin", "ProjectileMixin", "EggMixin", "LavaMixin",
                         "MachineReferencesMixin", "ChestStorageMixin", "DispenserStorageMixin", "FurnaceStorageMixin"}
             release = {"FireballMixin", "FireballIgnitionMixin", "PotionMixin", "RemoteChannelMixin", "ConnectionMixin",
-                       "BrewingStandStorageMixin", "HopperStorageMixin"}
+                       "BrewingStandStorageMixin", "HopperStorageMixin", "MinecartStorageMixin"}
             enabled = set(mixin["server"])
             require(mixin["required"] and required <= enabled, "missing required mixins")
             require((enabled & release) == (release if game == "1.7.10" else set()), "wrong 1.7.10 mixins")

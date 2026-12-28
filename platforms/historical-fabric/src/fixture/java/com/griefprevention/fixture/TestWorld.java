@@ -28,7 +28,7 @@ public final class TestWorld
     public static void run(ServerPlayerEntity player, String action)
     {
         World world = player.world;
-        Blocks.splash(player, action);
+        Blocks.beforeAction(player, action);
         switch (action)
         {
             case "disconnect":

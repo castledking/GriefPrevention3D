@@ -60,8 +60,8 @@ public final class MachineAccess
     {
         if (stack == null) return;
         InventoryReferences.Holder machine = CURRENT.get().machine;
-        if (machine != null && target instanceof BlockEntity && target instanceof InventoryReferences.Storage && vanilla(target))
-            machine.gp3d$references(true).remember((BlockEntity) target, stack);
+        if (machine != null && target instanceof InventoryReferences.Storage && vanilla(target))
+            machine.gp3d$references(true).remember((InventoryReferences.Storage) target, stack);
     }
 
     private static boolean vanilla(Object block)

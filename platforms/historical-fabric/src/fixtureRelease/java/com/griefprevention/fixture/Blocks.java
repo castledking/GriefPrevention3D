@@ -16,6 +16,7 @@ import net.minecraft.entity.projectile.SmallFireballEntity;
 import net.minecraft.entity.vehicle.BoatEntity;
 import net.minecraft.entity.vehicle.ChestMinecartEntity;
 import net.minecraft.entity.vehicle.HopperMinecartEntity;
+import net.minecraft.entity.vehicle.InventoryMinecartEntity;
 import net.minecraft.inventory.Inventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.packet.s2c.play.BlockUpdateS2CPacket;
@@ -27,6 +28,7 @@ import net.minecraft.server.entity.living.player.ServerPlayerEntity;
 import net.minecraft.server.world.ScheduledTick;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.LiteralText;
+import net.minecraft.util.math.Box;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.World;
 
@@ -248,7 +250,12 @@ final class Blocks
     }
 
     static void disconnect(ServerPlayerEntity player) { NetworkProbe.disconnect(player); }
-    static void splash(ServerPlayerEntity player, String action) { SplashProbe.run(player, action); }
+    static void beforeAction(ServerPlayerEntity player, String action)
+    {
+        SplashProbe.run(player, action);
+        if (action.equals("checkCached")) RailMachine.start(player.world);
+        if (action.equals("checkRandom") || action.equals("deferred")) RailMachine.verify(player.world);
+    }
 
     static PigEntity pig(World world) { return new PigEntity(world); }
 
@@ -284,7 +291,46 @@ final class Blocks
     static ChestMinecartEntity cart(World world) { return new ChestMinecartEntity(world, 12.25, 104, 108.5); }
     static ItemStack shovel() { return new ItemStack(Items.GOLDEN_SHOVEL); }
     static ItemStack stick() { return new ItemStack(Items.STICK); }
-    static final int[] RETAINED_BLOCKS = {54, 23, 61, 117, 154};
+    private static final int CHEST_CART = 342, HOPPER_CART = 408;
+    static final int[] RETAINED_TYPES = {54, 23, 61, 117, 154, CHEST_CART, HOPPER_CART};
+
+    static Inventory retainedInventory(World world, int type, int x, int y, int z, boolean create)
+    {
+        if (type != CHEST_CART && type != HOPPER_CART)
+        {
+            if (create) put(world, x, y, z, type, 0);
+            return (Inventory) world.getBlockEntity(x, y, z);
+        }
+
+        // Keep both rails below the random tick section and the Y=99 piston row.
+        y = type == CHEST_CART ? 52 : 56;
+        if (create)
+        {
+            put(world, x, y - 1, z, 1, 0);
+            put(world, x, y, z, 66, 1);
+            InventoryMinecartEntity cart = type == CHEST_CART
+                    ? new ChestMinecartEntity(world, x + .5, y + .5, z + .5)
+                    : new HopperMinecartEntity(world, x + .5, y + .5, z + .5);
+            // Keep the hopper's own pickup out of the stack check on both boots.
+            // Vanilla persists this cooldown. The mixed pickup probe tests active carts.
+            if (cart instanceof HopperMinecartEntity) ((HopperMinecartEntity) cart).setTransferCooldown(12000);
+            if (!world.addEntity(cart)) throw new AssertionError("Parked minecart spawn");
+        }
+        // Rediscover through the world even after restart. A fixture reference could
+        // outlive a missing or displaced entity.
+        if (get(world, x, y, z) != 66) throw new AssertionError("Missing rail at " + x + "," + y + "," + z);
+        Class<?> expected = type == CHEST_CART ? ChestMinecartEntity.class : HopperMinecartEntity.class;
+        List<?> carts = world.getEntitiesOfType(expected, Box.of(x, y, z, x + 1, y + 1, z + 1));
+        if (carts.size() != 1) throw new AssertionError("Expected one parked cart at " + x + "," + y + "," + z);
+        InventoryMinecartEntity cart = (InventoryMinecartEntity) carts.get(0);
+        if (cart.removed || Math.floor(cart.x) != x || Math.floor(cart.y) != y || Math.floor(cart.z) != z)
+            throw new AssertionError("Cart moved to " + cart.x + "," + cart.y + "," + cart.z);
+        if (cart instanceof HopperMinecartEntity && !((HopperMinecartEntity) cart).hasTransferCooldown())
+            throw new AssertionError("Parked hopper unexpectedly active");
+        for (int slot = 2; slot < cart.getSize(); slot++)
+            if (cart.getItem(slot) != null) throw new AssertionError("Unexpected parked cart item in slot " + slot);
+        return cart;
+    }
 
     static Block byId(int id) { return Block.byId(id); }
     static int get(World w, int x, int y, int z) { return Block.getId(w.getBlock(x, y, z)); }

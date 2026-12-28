@@ -86,7 +86,7 @@ final class Blocks
     }
 
     static void disconnect(ServerPlayerEntity player) { player.networkHandler.disconnect("Fixture complete"); }
-    static void splash(ServerPlayerEntity player, String action) {} // No potions in Beta.
+    static void beforeAction(ServerPlayerEntity player, String action) {} // No release-specific probes in Beta.
 
     static PigEntity pig(World world) { return new PigEntity(world); }
 
@@ -122,7 +122,13 @@ final class Blocks
     static MinecartEntity cart(World world) { return new MinecartEntity(world, 12.25, 104, 108.5, 1); }
     static ItemStack shovel() { return new ItemStack(Item.GOLDEN_SHOVEL); }
     static ItemStack stick() { return new ItemStack(Item.STICK); }
-    static final int[] RETAINED_BLOCKS = {54, 23, 61};
+    static final int[] RETAINED_TYPES = {54, 23, 61};
+
+    static Inventory retainedInventory(World world, int type, int x, int y, int z, boolean create)
+    {
+        if (create) put(world, x, y, z, type, 0);
+        return (Inventory) world.getBlockEntity(x, y, z);
+    }
 
     static Block byId(int id) { return Block.BY_ID[id]; }
     static int get(World w, int x, int y, int z) { return w.getBlock(x, y, z); }
