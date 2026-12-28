@@ -138,6 +138,7 @@ def exercise(owner, guest, console, restart, machine):
     guest.wait(lambda: guest.loc[0] == 9.5, "guest teleport")
     if restart:
         probe("restart")
+        probe("vertical")
         if machine:
             probe("hoppers")
             probe("reloadRails")
@@ -211,6 +212,7 @@ def exercise(owner, guest, console, restart, machine):
     probe("trusted")
     command("/extendclaim 2", "Claim resized")
     probe("geometry")
+    probe("vertical")
     if machine:
         probe("carts")
         probe("rails")

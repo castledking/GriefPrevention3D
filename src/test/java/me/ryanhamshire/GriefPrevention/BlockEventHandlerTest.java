@@ -1,6 +1,7 @@
 package me.ryanhamshire.GriefPrevention;
 
 import com.griefprevention.test.ServerMocks;
+import me.ryanhamshire.GriefPrevention.util.BoundingBox;
 import org.bukkit.Bukkit;
 import org.bukkit.Server;
 import org.bukkit.Location;
@@ -8,8 +9,12 @@ import org.bukkit.Material;
 import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
+import org.bukkit.event.block.BlockFromToEvent;
 import org.bukkit.event.block.BlockIgniteEvent;
+import org.bukkit.event.block.BlockPistonExtendEvent;
+import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Item;
@@ -36,7 +41,10 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.notNull;
+import static org.mockito.ArgumentMatchers.nullable;
 import org.mockito.MockedStatic;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
@@ -84,6 +92,71 @@ public class BlockEventHandlerTest
     void setPlugin()
     {
         GriefPrevention.instance = mock(GriefPrevention.class);
+    }
+
+    @Test
+    void aDownwardPistonCannotPushThroughOrPullFromAClaimCeiling()
+    {
+        World world = mock(World.class);
+        DataStore store = mock(DataStore.class);
+        Claim room = boundedRoom(world);
+        when(store.getChunkClaims(eq(world),
+                any(BoundingBox.class)))
+                .thenReturn(Collections.singleton(room));
+        GriefPrevention.instance.config_pistonMovement = PistonMode.EVERYWHERE_SIMPLE;
+        BlockEventHandler handler = new BlockEventHandler(store);
+        for (int y : new int[]{88, 89})
+        {
+            Block base = atHeight(world, y);
+            Block middle = atHeight(world, y - 1);
+            Block bottom = atHeight(world, y - 2);
+            when(middle.getRelative(BlockFace.DOWN)).thenReturn(bottom);
+            when(bottom.getRelative(BlockFace.UP)).thenReturn(middle);
+            BlockPistonExtendEvent push = new BlockPistonExtendEvent(base, Collections.singletonList(middle), BlockFace.DOWN);
+            BlockPistonRetractEvent pull = new BlockPistonRetractEvent(base, Collections.singletonList(bottom), BlockFace.UP);
+            handler.onBlockPistonExtend(push);
+            handler.onBlockPistonRetract(pull);
+            assertEquals(y == 88, push.isCancelled(), "push from " + y);
+            assertEquals(y == 88, pull.isCancelled(), "pull from " + y);
+        }
+    }
+
+    @Test
+    void fallingLiquidChecksTheCeilingAndStillFlowsWithinTheRoomAndInWilderness()
+    {
+        World world = mock(World.class);
+        Claim room = boundedRoom(world);
+        DataStore store = mock(DataStore.class);
+        when(store.getClaimAt(any(Location.class), eq(false),
+                nullable(Claim.class)))
+                .thenAnswer(call -> room.contains(call.getArgument(0, Location.class), false, false) ? room : null);
+        BlockEventHandler handler = new BlockEventHandler(store);
+        for (int y : new int[]{88, 87, 86})
+        {
+            Block source = atHeight(world, y);
+            Block target = atHeight(world, y - 1);
+            when(source.getRelative(BlockFace.DOWN)).thenReturn(target);
+            BlockFromToEvent fall = new BlockFromToEvent(source, BlockFace.DOWN);
+            handler.onBlockFromTo(fall);
+            assertEquals(y == 87, fall.isCancelled(), "fall from " + y);
+        }
+    }
+
+    private static Claim boundedRoom(World world)
+    {
+        when(GriefPrevention.instance.claimsEnabledForWorld(world)).thenReturn(true);
+        return new Claim(new Location(world, -2, 80, -2), new Location(world, 2, 86, 2), null,
+                Collections.emptyList(), Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
+                false, 11L, true);
+    }
+
+    private static Block atHeight(World world, int y)
+    {
+        Block block = mock(Block.class);
+        when(block.getWorld()).thenReturn(world);
+        when(block.getY()).thenReturn(y);
+        when(block.getLocation()).thenReturn(new Location(world, 0, y, 0));
+        return block;
     }
 
     @Test

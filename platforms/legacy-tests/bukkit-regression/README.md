@@ -99,6 +99,10 @@ python3 -B platforms/legacy-tests/bukkit-regression/paper26.py \
 
 Both starts must enable GP3D. Two players check access to a chest before claiming, after denial and after container trust. They reconnect after restart to verify trust persists, then test revocation, extension with a golden shovel, the claim block refund and access after abandonment. Look for both `PASS` lines and a zero exit code.
 
+Add `--vertical` to test the ceiling of a 3D administrative claim with `PistonMovement: EVERYWHERE_SIMPLE`. Use `--vertical EVERYWHERE` to repeat in precise mode. Simple mode must leave the blocked piston in place. Precise mode must remove it. The operator uses `/3dac` and two shovel clicks, then loses operator status. The server powers two downward-facing sticky pistons and releases water above the ceiling. One piston pushes stone and the other extends empty before attempting to pull stone upward. Matching wilderness machines must move the stone and water. Repeat after restart with the saved claim.
+
+On December 28 the previous JAR (`e39658d9`) failed the first ceiling check after the wilderness controls passed. The corrected JAR (`4d0eb10d`) passed all three movements in both modes before and after restart, plus the standard, glow and shaped volume suites on Paper 26.4.1 build 91. See the [1.7.10 probe](../../bukkit-1.7.10/README.md#vertical-movement) for the stacked owner and lava cases.
+
 Add `--glow` to the Paper 26.4.1 command to test live changes and persistence. On build 91 a second player toggled global glow while the owner held an active visualization. Personal changes, the saved opt-out on restart, and all twelve private marker positions passed the [packet checks](../modern/README.md#refreshing-active-glow). The same build restored nearby markers when entering shaped mode.
 
 The owner gets the shovel and stick from `/claimkit`. The default one-day cooldown must also apply to `/claim kit` and survive restart. With one slot free, the guest must receive neither item and incur no cooldown. The test reloads invalid, empty and custom kits in the disposable world, then checks that a zero delay permits both commands back to back.

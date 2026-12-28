@@ -253,6 +253,9 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
             case "lava":
                 new LegacyLavaProbe(this, gp, world).run();
                 break;
+            case "vertical":
+                new LegacyVerticalProbe(this, gp, world).start();
+                return true;
             case "lightning":
                 new LegacyLightningProbe(this, gp, world).start();
                 return true;
@@ -749,6 +752,10 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
                 new OrthogonalPoint2i(45, 16), new OrthogonalPoint2i(40, 16),
                 new OrthogonalPoint2i(40, 4)));
         check(store.createShapedClaim(world, shape, 0, owner.getUniqueId(), owner).succeeded, "shaped claim");
+        check(store.createClaim(world, 4, 14, 80, 86, 19, 40, owner.getUniqueId(),
+                null, null, owner, true).succeeded, "bounded top-level claim");
+        check(store.createClaim(world, 4, 14, 87, 95, 30, 40, guest.getUniqueId(),
+                null, null, guest, true).succeeded, "stacked top-level claim");
     }
 
     private void geometry() {

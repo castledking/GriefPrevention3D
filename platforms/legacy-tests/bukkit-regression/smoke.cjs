@@ -65,6 +65,7 @@ function connect(username, port) {
     }
   })
   c.on('window_items', p => {
+    if (p.windowId === 0) c.held = old ? p.items[36]?.blockId : p.items[36]?.itemId
     if (p.windowId !== c.menu?.id) return
     c.menu.items = p.items
     c.menu.state = p.stateId
@@ -160,7 +161,10 @@ async function exercise(owner, guest, restart, logged) {
     assert.equal(guest.windows, prior)
     assert(!guest.helmet)
   }
-  await until('two clients joined', () => owner.pos && guest.pos)
+  // Folia can send positions and announce a join before console commands can
+  // address both players. Wait for both login completions before the first probe.
+  await until('two clients joined', () => [owner, guest].every(player =>
+    player.pos && logged(player.username + '[/127.0.0.1:')))
   if (resize || concurrent) {
     return require(resize ? './folia/resize.cjs' : './folia/concurrent.cjs')({ owner, guest, commands, logged, until, open, restart, regions })
   }
@@ -221,6 +225,8 @@ async function exercise(owner, guest, restart, logged) {
     if (!regions) {
       assert.deepEqual((await inspectChest(owner)).slice(0, 2).map(diamonds), [0, 5])
       closeChest(owner)
+      // Order the console give after the server handles the chest close.
+      await owner.expect('/claimslist', '600 total')
     }
     commands('give GpLandOwner golden_shovel 1')
     await until('golden shovel delivered', () => owner.held === (old ? 284 : 927))

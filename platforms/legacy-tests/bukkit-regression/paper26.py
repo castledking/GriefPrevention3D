@@ -113,13 +113,65 @@ def double_chest_hopper(console, open_chest, left, hopper_x, allowed):
     print(f"PASS double chest X {left}/{left + 1} hopper X {hopper_x} transfer={allowed}", flush=True)
 
 
+def click(client, x, y, z):
+    client.sequence += 1
+    hit = block_position(x, y, z) + struct.pack(">Bfff??", 1, .5, 1, .5, False, False)
+    client.send(66, varint(0) + hit + varint(client.sequence))
+
+
+def vertical(port, console, restart, mode):
+    """Power identical machines over a finite claim and over open ground."""
+    def place(x, y, z, block):
+        console(f"setblock {x} {y} {z} {block}", "Changed the block")
+
+    def check(x, y, z, block):
+        console(f"execute if block {x} {y} {z} {block}", "Test passed")
+
+    with connect(VERSIONS[VERSION], port) as owner:
+        owner.enter_test_area(console, 100.5)
+        if not restart:
+            console("op LegacyQA", "Made LegacyQA a server operator")
+            console("give LegacyQA golden_shovel", "Gave 1")
+            owner.command("3dac", b"3d administrative claims mode active")
+            place(102, -58, 102, "stone")
+            click(owner, 98, -61, 98)
+            owner.wait("chat", b"claim corner set")
+            click(owner, 102, -58, 102)
+            owner.wait("chat", b"claim created!")
+            console("deop LegacyQA", "Made LegacyQA no longer a server operator")
+            place(102, -58, 102, "air")
+
+        for x in (98, 106):
+            # First piston pushes stone down. Extend the second empty before
+            # placing its load, so a denied push cannot mask a broken pull.
+            place(x, -57, 98, "stone")
+            for z in (98, 100):
+                place(x, -56, z, "sticky_piston[facing=down]")
+                place(x, -55, z, "redstone_block")
+            time.sleep(.4)  # The moving piston finishes several ticks after power is applied.
+            check(x, -57, 100, "piston_head")
+            place(x, -58, 100, "stone")
+            place(x, -55, 100, "air")
+            for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                console(f"fill {x + dx} -60 {102 + dz} {x + dx} -57 {102 + dz} glass", "filled")
+            place(x, -57, 102, "water")
+        time.sleep(1)
+        for x, protected in ((106, False), (98, True)):
+            # Precise mode drops the offending piston. Simple mode only stops it.
+            for z in (98, 100):
+                check(x, -56, z, "air" if protected and mode == "EVERYWHERE" else "sticky_piston")
+            check(x, -58, 98, "air" if protected else "stone")
+            check(x, -57, 98, "stone" if protected else "piston_head")
+            check(x, -58, 100, "stone" if protected else "air")
+            if not protected:
+                check(x, -57, 100, "stone")
+            check(x, -58, 102, "air" if protected else "water")
+        console("fill 97 -60 97 107 -55 103 air", "filled")
+        print("PASS downward push, upward pull and falling water checked at claim ceiling and in wilderness", flush=True)
+
+
 def shaped_volume(port, console, restart):
     outline = [(98, 98), (100, 98), (100, 100), (102, 100), (102, 102), (98, 102)]
-
-    def click(client, x, y, z):
-        client.sequence += 1
-        hit = block_position(x, y, z) + struct.pack(">Bfff??", 1, .5, 1, .5, False, False)
-        client.send(66, varint(0) + hit + varint(client.sequence))
 
     with connect(VERSIONS[VERSION], port) as owner, connect(VERSIONS[VERSION], port, "LegacyGuest") as guest:
         def open_chest(x, y, z, allowed):
@@ -236,7 +288,7 @@ def shaped_volume(port, console, restart):
             chest(99, -57, 99, False)
 
 
-def boot(root, java, port, restart, *, test_glow=False, test_volume=False):
+def boot(root, java, port, restart, *, test_glow=False, test_volume=False, test_vertical=None):
     phase = "restart" if restart else "initial"
     log = root / f"{phase}.log"
     command = [java, "-Xmx1536m", "-XX:ActiveProcessorCount=3", "-Dterminal.jline=false",
@@ -274,7 +326,9 @@ def boot(root, java, port, restart, *, test_glow=False, test_volume=False):
                 raise RuntimeError(f"Expected enabled GP3D on Paper {VERSION}")
             console("version GriefPrevention3D", f"GriefPrevention3D version {enabled[1]}")
             console("claimkit", "This command can only be used by players")
-            if test_volume:
+            if test_vertical:
+                vertical(port, console, restart, test_vertical)
+            elif test_volume:
                 shaped_volume(port, console, restart)
             elif test_glow:
                 glow(VERSIONS[VERSION], port, "restart" if restart else "create", console, paper=True)
@@ -307,6 +361,8 @@ def main():
     scenario = parser.add_mutually_exclusive_group()
     scenario.add_argument("--glow", action="store_true", help="Test live boundary glow changes and restart")
     scenario.add_argument("--volume", action="store_true", help="Test 3D shaped subdivisions, scrolling and trust")
+    scenario.add_argument("--vertical", nargs="?", const="EVERYWHERE_SIMPLE", choices=("EVERYWHERE_SIMPLE", "EVERYWHERE"),
+                          help="Test pistons and water crossing 3D ceilings")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="GP3D Paper ") as folder:
         root = Path(folder)
@@ -326,13 +382,18 @@ def main():
             "level-type=flat\nview-distance=3\nsimulation-distance=3\nspawn-protection=0\n"
             "white-list=false\nallow-flight=true\ngenerate-structures=false\n"
             'generator-settings={"layers":[{"block":"minecraft:stone","height":4}],"biome":"minecraft:plains"}\n')
-        if args.glow or args.volume:
+        if args.vertical:
+            config = root / "plugins/GriefPreventionData/config.yml"
+            config.parent.mkdir()
+            config.write_text(f"GriefPrevention:\n  PistonMovement: {args.vertical}\n")
+        elif args.glow or args.volume:
             config = root / "plugins/GriefPreventionData/config.yml"
             config.parent.mkdir()
             config.write_text("GriefPrevention:\n  Claims:\n    InitialBlocks: 1000\n"
                               + ("    AllowShapedSubClaims: true\n    HoppersRequireBuildTrust: true\n" if args.volume else ""))
         for restart in (False, True):
-            boot(root, args.java.resolve(strict=True), port, restart, test_glow=args.glow, test_volume=args.volume)
+            boot(root, args.java.resolve(strict=True), port, restart, test_glow=args.glow,
+                 test_volume=args.volume, test_vertical=args.vertical)
 
 
 if __name__ == "__main__":

@@ -7,8 +7,6 @@ module.exports = async function resize({ owner, guest, commands, logged, until, 
   const edge = 100 + radius
   const east = edge + 1 - 102
   const control = east + 2
-  // Position packets can arrive before both players are visible to a console command.
-  await until('both players registered', () => [owner, guest].every(p => logged(p.username + ' joined the game')))
   if (!restart) {
     commands('tp GpLandOwner 100.5 100 100.5 -90 0', 'tp GpGuestTest 2147.5 100 100.5 0 0')
     await until('both editors positioned', () => owner.pos.x === 100.5 && guest.pos.x === 2147.5)

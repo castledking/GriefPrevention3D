@@ -157,8 +157,9 @@ checkers may log failed outbound lookups. Never install the probe on a live serv
   spread enabled and disabled, and attempted spread from wilderness into a claim.
 * The probe dispatches Bukkit events through the server plugin manager for placement,
   breaking, cow damage, player combat, explosions, fire, fluids, sticky piston movement,
-  double chests and hoppers. These checks verify listener decisions. A complete in-world
-  physics test, graphical client rendering, database migration and a modpack run remain open.
+  double chests and hoppers. These checks verify listener decisions. The [vertical
+  movement tests](#vertical-movement) also drive actual piston and fluid ticks. Broader
+  in-world physics, graphical rendering, database migration and a modpack run remain open.
 * The hybrid probe posts Forge break and place events for vanilla stone with
   `FakePlayerFactory.getMinecraft`. It requires cancellation inside a claim and allows
   wilderness actions. [Crucible](https://github.com/CrucibleMC/Crucible/blob/v5.4/patches/net/minecraftforge/event/world/BlockEvent.java.patch)
@@ -168,6 +169,31 @@ checkers may log failed outbound lookups. Never install the probe on a live serv
   and [Thermos](https://github.com/CyberdyneCC/Thermos/blob/57/patches/net/minecraftforge/event/ForgeEventFactory.java.patch).
   Custom machines, inventories, mod-specific fake players and direct world writes can use
   other paths. Require separate protection tests for those before enabling a modpack.
+
+### Vertical movement
+
+The [vertical probe](probe/LegacyVerticalProbe.java) creates a bounded claim at Y 80–86.
+Part of its ceiling meets wilderness and part meets another player's claim at Y 87–95.
+The second boot reuses both saved claims. Before each run the probe checks which claim
+contains every piston, moved block, liquid source and destination.
+
+* With `EVERYWHERE_SIMPLE`, a redstone block powers each sticky piston. One piston
+  pushes stone. A second extends into air, receives a stone beyond its head and
+  loses power. Fourteen checks compare the actual extension and retraction events
+  with the resulting blocks. They cover the ceiling, floor, two different owners,
+  movement entirely in wilderness and movement inside a single claim.
+* Ten enclosed shafts test downward water and lava flow. The probe checks both
+  cancellation and the target block after 44 ticks. Each liquid can flow within one
+  claim, in wilderness and out through the floor. Neither liquid may enter through
+  the ceiling from outside or from the upper claim.
+
+On December 28 the previous Bukkit JAR (`e39658d9`) failed eight of the 24 checks
+on CraftBukkit b3108jnks. Both ceiling sections allowed a downward push, an upward
+pull, water and lava. The floor checks and positive controls passed. The updated
+Bukkit (`4d0eb10d`) and Thermos (`8836bc6a`) builds passed all 24 checks on each boot
+on CraftBukkit, Spigot, PaperSpigot, Crucible and both Thermos versions. The hybrids
+used the Crucible companion (`b06dae29`). Hashes are SHA-256 prefixes. Each log must
+contain 48 `GP3D_VERTICAL` observations and two `GP3D_PROBE_OK vertical` lines.
 
 ## Crucible machine test
 

@@ -1025,15 +1025,7 @@ public class BlockEventHandler implements Listener {
             }
         }
 
-        // Check if blocks are in line vertically.
-        if (movedBlocks.getLength() == 1 && movedBlocks.getWidth() == 1) {
-            // Pulling up is always safe. The claim may not contain the area pulled from, but claims cannot stack.
-            if (isRetract && direction == BlockFace.UP) return;
-
-            // Pushing down is always safe. The claim may not contain the area pushed into, but claims cannot stack.
-            if (!isRetract && direction == BlockFace.DOWN) return;
-        }
-
+        // A downward push or upward pull can cross the ceiling of a stacked claim.
         BiPredicate<Claim, BoundingBox> intersectionHandler;
         if (pistonMode == PistonMode.EVERYWHERE_SIMPLE) {
             // Fast mode: Bounding box intersection always causes a conflict, even if blocks do not conflict.
@@ -1576,18 +1568,17 @@ public class BlockEventHandler implements Listener {
 
     @EventHandler(ignoreCancelled = true, priority = EventPriority.LOWEST)
     public void onBlockFromTo(BlockFromToEvent spreadEvent) {
-        //always allow fluids to flow straight down
-        if (spreadEvent.getFace() == BlockFace.DOWN) return;
-
         //don't track in worlds where claims are not enabled
         if (!GriefPrevention.instance.claimsEnabledForWorld(spreadEvent.getBlock().getWorld())) return;
 
         //where from and where to?
         Location fromLocation = spreadEvent.getBlock().getLocation();
         Location toLocation = spreadEvent.getToBlock().getLocation();
+        Claim toClaim = this.dataStore.getClaimAt(toLocation, false, lastSpreadToClaim);
+        // Preserve unrestricted falls into wilderness, but check entry through claim ceilings.
+        if (toClaim == null && spreadEvent.getFace() == BlockFace.DOWN) return;
         boolean isInCreativeRulesWorld = GriefPrevention.instance.creativeRulesApply(toLocation);
         Claim fromClaim = this.dataStore.getClaimAt(fromLocation, false, lastSpreadFromClaim);
-        Claim toClaim = this.dataStore.getClaimAt(toLocation, false, lastSpreadToClaim);
 
         //due to the nature of what causes this event (fluid flow/spread),
         //we'll probably run similar checks for the same pair of claims again,
