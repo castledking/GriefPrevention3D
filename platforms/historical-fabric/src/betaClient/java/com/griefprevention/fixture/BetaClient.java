@@ -495,6 +495,8 @@ public final class BetaClient implements Closeable
                 guest.command("/claimslist", "§eworld: x36, z104(-81 blocks)");
                 guest.fixture("waitTransfer");
                 guest.fixture("checkTransfer");
+                guest.fixture("loadDistant");
+                guest.fixture("checkDistant");
                 guest.command("/abandonclaim", "§aClaim abandoned.");
             }
             owner.fixture("prepare");

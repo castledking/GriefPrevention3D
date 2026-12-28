@@ -443,6 +443,9 @@ def release_clients(port, restart, log, permissions):
             command(guest, "/claimslist", "§eworld: x36, z104(-81 blocks)")
             fixture(guest, "waitTransfer")
             fixture(guest, "checkTransfer")
+            fixture(guest, "loadDistant")
+            fixture(guest, "checkDistant")
+            time.sleep(2)  # Let vanilla consume the two extra fixture commands before the cart checks.
             command(guest, "/abandonclaim", "§aClaim abandoned.")
         fixture(owner, "prepare")
         fixture(guest, "prepare")

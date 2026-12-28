@@ -174,8 +174,15 @@ public final class TestWorld
                 TestMachine.install(player);
                 return;
             case "machine":
+                LoadingMachine.seed(world);
                 TestMachine.verify(world);
                 ScheduledMachine.verify(world);
+                break;
+            case "loadDistant":
+                LoadingMachine.install(player);
+                return;
+            case "checkDistant":
+                LoadingMachine.verify(world);
                 break;
             case "cacheOutside":
             case "cacheInside":

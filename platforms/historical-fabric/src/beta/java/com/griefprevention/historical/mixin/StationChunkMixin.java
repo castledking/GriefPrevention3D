@@ -29,7 +29,7 @@ abstract class StationChunkMixin
     @Inject(method = "method_862(IIILnet/minecraft/class_55;)V", at = @At("HEAD"), cancellable = true)
     private void gp3d$tile(int x, int y, int z, BlockEntity tile, CallbackInfo ci)
     {
-        if (!MachineAccess.allowed((WorldChunk) (Object) this, x, y, z)) ci.cancel();
+        if (!MachineAccess.setTile((WorldChunk) (Object) this, x, y, z, tile)) ci.cancel();
     }
 
     @Inject(method = "setBlock(III" + STATE + "IZ)" + STATE, at = @At("HEAD"), cancellable = true)

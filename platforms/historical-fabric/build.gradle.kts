@@ -161,8 +161,8 @@ for (beta in listOf(true, false)) {
                     dependsOn(bundled)
                     archiveFileName.set("GriefPrevention3D-$platform-$game.jar")
                     from({ zipTree(bundled.singleFile) })
-                    val station = if (platform == "Babric") ", \"StationChunkMixin\"" else ""
-                    if (platform != "Babric") exclude("**/StationChunkMixin.class")
+                    val station = if (platform == "Babric") ", \"StationChunkMixin\", \"StationStorageMixin\"" else ""
+                    if (platform != "Babric") exclude("**/StationChunkMixin.class", "**/StationStorageMixin.class")
                     val values = mapOf("version" to project.version, "platform" to platform,
                         "minecraft" to if (beta) "1.0.0-beta.7.3" else game,
                         "extraMixin" to if (beta) ", \"ExplosionFireMixin\"$station"

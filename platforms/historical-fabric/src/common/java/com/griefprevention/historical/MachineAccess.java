@@ -16,6 +16,8 @@ public final class MachineAccess
     private World origin;
     private ChestReferences.Holder machine;
     private int x, y, z;
+    private WorldChunk restoringChunk;
+    private BlockEntity restoringTile;
 
     private MachineAccess() {}
 
@@ -106,6 +108,42 @@ public final class MachineAccess
     public static boolean allowed(WorldChunk chunk, int x, int y, int z)
     {
         return allowed(chunk.world, (chunk.chunkX << 4) + x, y, (chunk.chunkZ << 4) + z);
+    }
+
+    // A tick can request a chunk that was saved under a different claim. Restore its
+    // tiles as world data while retaining the machine's permissions for every callback.
+    public static void restoreTile(WorldChunk chunk, BlockEntity tile)
+    {
+        MachineAccess scope = CURRENT.get();
+        if (scope.origin == null)
+        {
+            chunk.addBlockEntity(tile);
+            return;
+        }
+        scope.restoringChunk = chunk;
+        scope.restoringTile = tile;
+        try
+        {
+            chunk.addBlockEntity(tile);
+        }
+        finally
+        {
+            scope.restoringChunk = null;
+            scope.restoringTile = null;
+        }
+    }
+
+    public static boolean setTile(WorldChunk chunk, int x, int y, int z, BlockEntity tile)
+    {
+        MachineAccess scope = CURRENT.get();
+        if (scope.restoringChunk == chunk && scope.restoringTile == tile)
+        {
+            // Only the matching registration is exempt. Consume it before validation.
+            scope.restoringChunk = null;
+            scope.restoringTile = null;
+            return true;
+        }
+        return allowed(chunk, x, y, z);
     }
 
     public static boolean inventory(BlockEntity tile)

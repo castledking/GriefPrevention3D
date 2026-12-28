@@ -6,7 +6,7 @@
   "server": [
     "ServerMixin", "PlayersMixin", "CommandMixin", "WindowMixin", "MiningMixin", "UseMixin",
     "InventorySlotAccessor", "DoubleInventoryAccessor",
-    "MachineMixin", "ScheduledTickMixin", "ChunkMachineMixin", "WorldWriteMixin", "ChunkWriteMixin", "InventoryMixin",
+    "MachineMixin", "ScheduledTickMixin", "ChunkMachineMixin", "ChunkStorageMixin", "WorldWriteMixin", "ChunkWriteMixin", "InventoryMixin",
     "MachineReferencesMixin", "ChestReferencesMixin",
     "EntityMixin", "DamageMixin", "ArrowMixin", "ProjectileMixin", "EggMixin", "LavaMixin",
     "PistonPowerMixin", "PistonMixin", "FireMixin", "LightningMixin", "LiquidMixin",

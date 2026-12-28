@@ -1,6 +1,7 @@
 package com.griefprevention.historical.mixin;
 
 import com.griefprevention.historical.MachineAccess;
+import com.griefprevention.historical.SavedTick;
 import net.minecraft.block.Block;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.world.World;
@@ -19,7 +20,8 @@ abstract class ScheduledTickMixin
             at = @At("HEAD"), cancellable = true, require = 2)
     private void gp3d$queue(int x, int y, int z, Block block, int delay, int priority, CallbackInfo ci)
     {
-        if (!MachineAccess.canSchedule((World) (Object) this, x, y, z, block)) ci.cancel();
+        World world = (World) (Object) this;
+        if (!MachineAccess.canSchedule(world, x, y, z, block) && !SavedTick.consume(world, x, y, z, block)) ci.cancel();
     }
 
     @Redirect(method = {"scheduleTick(IIILnet/minecraft/block/Block;II)V", "doScheduledTicks(Z)Z", "tickChunks()V"}, require = 3,
