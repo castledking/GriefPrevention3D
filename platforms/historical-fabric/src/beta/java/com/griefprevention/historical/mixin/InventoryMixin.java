@@ -23,9 +23,16 @@ abstract class InventoryMixin
         if (!MachineAccess.inventory((BlockEntity) (Object) this)) ci.setReturnValue(null);
     }
 
+    @Inject(method = "getItem(I)Lnet/minecraft/item/ItemStack;", at = @At("RETURN"))
+    private void gp3d$readStack(CallbackInfoReturnable<ItemStack> ci)
+    {
+        MachineAccess.shared(this, ci.getReturnValue());
+    }
+
     @Inject(method = "setItem(ILnet/minecraft/item/ItemStack;)V", at = @At("HEAD"), cancellable = true)
-    private void gp3d$write(CallbackInfo ci)
+    private void gp3d$write(int slot, ItemStack item, CallbackInfo ci)
     {
         if (!MachineAccess.inventory((BlockEntity) (Object) this)) ci.cancel();
+        else MachineAccess.shared(this, item);
     }
 }

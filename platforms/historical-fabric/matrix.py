@@ -796,8 +796,9 @@ def check(args, loader, platform, game):
         if attempt:
             print("Verified live shrink and transferred claim after restart with "
                   + ("requeued Beta work" if beta else "restored Anvil ticks"), flush=True)
-        if contents.count("[GP3D test] Retained chest reads and insertions verified after creation and shrink") != 1:
-            raise AssertionError(f"Missing or repeated retained chest check, see {log}")
+        retained = "[GP3D test] Retained reads and insertions verified after creation and shrink, types="
+        if contents.count(retained + ("3" if beta else "5")) != 1:
+            raise AssertionError(f"Missing or repeated retained stack check, see {log}")
         if not beta:
             if contents.count("[GP3D test] end-of-tick disconnect") != 3 + attempt:
                 raise AssertionError(f"Unexpected end-of-tick disconnect count, see {log}")

@@ -122,6 +122,8 @@ final class Blocks
     static MinecartEntity cart(World world) { return new MinecartEntity(world, 12.25, 104, 108.5, 1); }
     static ItemStack shovel() { return new ItemStack(Item.GOLDEN_SHOVEL); }
     static ItemStack stick() { return new ItemStack(Item.STICK); }
+    static final int[] RETAINED_BLOCKS = {54, 23, 61};
+
     static Block byId(int id) { return Block.BY_ID[id]; }
     static int get(World w, int x, int y, int z) { return w.getBlock(x, y, z); }
     static void put(World w, int x, int y, int z, int id, int data) { w.setBlockWithMetadata(x, y, z, id, data); }

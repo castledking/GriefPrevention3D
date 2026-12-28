@@ -14,7 +14,7 @@ public final class MachineAccess
 {
     private static final ThreadLocal<MachineAccess> CURRENT = ThreadLocal.withInitial(MachineAccess::new);
     private World origin;
-    private ChestReferences.Holder machine;
+    private InventoryReferences.Holder machine;
     private int x, y, z;
     private WorldChunk restoringChunk;
     private BlockEntity restoringTile;
@@ -40,8 +40,8 @@ public final class MachineAccess
         {
             if (entered && !vanilla(tile))
             {
-                scope.machine = (ChestReferences.Holder) tile;
-                ChestReferences references = scope.machine.gp3d$references(false);
+                scope.machine = (InventoryReferences.Holder) tile;
+                InventoryReferences references = scope.machine.gp3d$references(false);
                 if (references != null) references.revalidate();
             }
             tile.tick();
@@ -56,11 +56,12 @@ public final class MachineAccess
         }
     }
 
-    public static void shared(ChestBlockEntity chest, ItemStack stack)
+    public static void shared(Object target, ItemStack stack)
     {
-        if (stack == null || chest.getClass() != ChestBlockEntity.class) return;
-        ChestReferences.Holder machine = CURRENT.get().machine;
-        if (machine != null) machine.gp3d$references(true).remember(chest, stack);
+        if (stack == null) return;
+        InventoryReferences.Holder machine = CURRENT.get().machine;
+        if (machine != null && target instanceof BlockEntity && target instanceof InventoryReferences.Storage && vanilla(target))
+            machine.gp3d$references(true).remember((BlockEntity) target, stack);
     }
 
     private static boolean vanilla(Object block)

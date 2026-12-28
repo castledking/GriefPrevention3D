@@ -166,7 +166,8 @@ for (beta in listOf(true, false)) {
                     val values = mapOf("version" to project.version, "platform" to platform,
                         "minecraft" to if (beta) "1.0.0-beta.7.3" else game,
                         "extraMixin" to if (beta) ", \"ExplosionFireMixin\"$station"
-                            else ", \"BlockUpdateAccessor\", \"HopperMixin\", \"HopperCartMixin\", \"FireballMixin\", \"FireballIgnitionMixin\"" +
+                            else ", \"BrewingStandStorageMixin\", \"HopperStorageMixin\"" +
+                                ", \"BlockUpdateAccessor\", \"HopperMixin\", \"HopperCartMixin\", \"FireballMixin\", \"FireballIgnitionMixin\"" +
                                 ", \"PotionMixin\", \"RemoteChannelMixin\", \"ConnectionMixin\", \"CommandSuggestionsMixin\"")
                     inputs.properties(values)
                     from("src/common/resources") { expand(values) }

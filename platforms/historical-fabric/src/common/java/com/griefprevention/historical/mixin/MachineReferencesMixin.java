@@ -1,21 +1,21 @@
 package com.griefprevention.historical.mixin;
 
-import com.griefprevention.historical.ChestReferences;
+import com.griefprevention.historical.InventoryReferences;
 import net.minecraft.block.entity.BlockEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 
 @Mixin(BlockEntity.class)
-abstract class MachineReferencesMixin implements ChestReferences.Holder
+abstract class MachineReferencesMixin implements InventoryReferences.Holder
 {
     // Keep the table on the actual tile. Modded tiles can override equals or
-    // change their hash code on movement. Only a live chest access allocates it.
-    @Unique private ChestReferences gp3d$exposed;
+    // change their hash code on movement. Only a live stack access allocates it.
+    @Unique private InventoryReferences gp3d$exposed;
 
     @Override
-    public ChestReferences gp3d$references(boolean create)
+    public InventoryReferences gp3d$references(boolean create)
     {
-        if (create && gp3d$exposed == null) gp3d$exposed = new ChestReferences();
+        if (create && gp3d$exposed == null) gp3d$exposed = new InventoryReferences();
         return gp3d$exposed;
     }
 }
