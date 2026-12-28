@@ -20,6 +20,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -265,6 +267,53 @@ class UnifiedCommandAliasBehaviorTest
         verify(player).hasPermission("griefprevention.claimkit");
         verify(plugin.dataStore).getMessage(player, Messages.NoPermissionForCommand);
         verify(player, never()).getInventory();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"default", "classic", "radius", "create", "translated", "fallback"})
+    @SuppressWarnings("deprecation")
+    void deniedCreationStopsBeforeWorldAndClaimLookup(String route, @TempDir Path tempDir) throws Exception
+    {
+        String fallback = "fallback".equals(route) ? "make 5" : "";
+        GriefPrevention plugin = newPlugin(loadAliases(tempDir,
+                "enabled: true\nstandalone: false\ncommands:\n  claim:\n    commands: [claim, land]\n"
+                        + "    fallback: '" + fallback + "'\nsubcommands:\n  claim:\n    create:\n      commands: [make]\n"));
+        GriefPrevention.instance = plugin;
+        Player player = mock(Player.class);
+        when(player.hasPermission("griefprevention.claims")).thenReturn(true);
+        when(player.hasPermission("griefprevention.createclaims.toolbypass")).thenReturn(true);
+        Command command = mock(Command.class);
+        if ("classic".equals(route) || "radius".equals(route))
+        {
+            String[] args = "radius".equals(route) ? new String[]{"5"} : new String[0];
+            assertTrue(new ClaimCommand(plugin).onCommand(player, command, "claim", args));
+        }
+        else
+        {
+            String[] args = "translated".equals(route) ? new String[]{"make", "5"}
+                    : "create".equals(route) ? new String[]{"create"} : new String[0];
+            assertTrue(new UnifiedClaimCommand(plugin).onCommand(player, command, "land", args));
+        }
+        verify(player).hasPermission("griefprevention.createclaims");
+        verify(plugin.dataStore).getMessage(player, Messages.NoPermissionForCommand);
+        verify(player, never()).getWorld();
+        verify(plugin.dataStore, never()).getPlayerData(any(java.util.UUID.class));
+    }
+
+    @Test
+    void translatedCreationOnlySuggestsRadiiWithCreatePermission(@TempDir Path tempDir) throws Exception
+    {
+        GriefPrevention plugin = newPlugin(loadAliases(tempDir,
+                "enabled: true\nsubcommands:\n  claim:\n    create:\n      commands: [make]\n"));
+        GriefPrevention.instance = plugin;
+        Player player = mock(Player.class);
+        when(player.hasPermission("griefprevention.claims")).thenReturn(true);
+        Command command = mock(Command.class);
+        UnifiedClaimCommand handler = new UnifiedClaimCommand(plugin);
+        String[] args = {"make", ""};
+        assertTrue(handler.onTabComplete(player, command, "claim", args).isEmpty());
+        when(player.hasPermission("griefprevention.createclaims")).thenReturn(true);
+        assertTrue(handler.onTabComplete(player, command, "claim", args).contains("5"));
     }
 
     @Test

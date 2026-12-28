@@ -25,7 +25,7 @@ public class UnifiedClaimCommand extends UnifiedCommandHandler {
         // Each subcommand checks its own permission node on top of the root griefprevention.claims, so servers can
         // negate a single claim command without removing the rest. Trust, abandon, mode, siege, PvP/PvE trust, and
         // scroll resize check the node for the variant being used inside their handlers.
-        registerSubcommand("create", requires("griefprevention.createclaims", this.claimCreateAction));
+        registerSubcommand("create", this.claimCreateAction);
         registerSubcommand("trust", createTrustTabExecutor(), "accesstrust", "containertrust", "managetrust");
         registerSubcommand("untrust", requires("griefprevention.untrust", this::handleUntrust));
         registerSubcommand("trustlist", requires("griefprevention.trustlist", this::handleTrustList));
@@ -63,7 +63,7 @@ public class UnifiedClaimCommand extends UnifiedCommandHandler {
         registerSubcommand("help", this::handleHelp);
 
         // Register standalone commands from Alias enum
-        registerStandaloneCommand(Alias.ClaimCreate, requires("griefprevention.createclaims", this.claimCreateAction));
+        registerStandaloneCommand(Alias.ClaimCreate, this.claimCreateAction);
         registerStandaloneCommand(Alias.ClaimTrust, this::handleTrust);
         registerStandaloneCommand(Alias.ClaimUntrust, requires("griefprevention.untrust", this::handleUntrust));
         registerStandaloneCommand(Alias.ClaimTrustlist, requires("griefprevention.trustlist", this::handleTrustList));

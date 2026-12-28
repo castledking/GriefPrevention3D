@@ -64,6 +64,11 @@ checkers may log failed outbound lookups. Never install the probe on a live serv
 
 ## What the checks establish
 
+* With `griefprevention.claims` enabled and `griefprevention.createclaims` denied,
+  the owner receives a denial for `/claim`, `/claim create 5` and `/createclaim 5`.
+  The probe checks both the land and the remaining claim blocks before restoring
+  permission and creating the claim. This passed on CraftBukkit, Spigot, PaperSpigot,
+  Crucible 5.4 and Thermos 57 and 58 with the default command configuration.
 * Two non-operator protocol-5 clients run claim creation, trust, extension, revocation
   and abandonment commands. The guest attempts real chest opens. The owner receives
   glowstone and gold block-change packets and the guest is checked for marker leakage.

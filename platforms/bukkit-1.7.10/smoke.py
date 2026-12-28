@@ -176,6 +176,10 @@ def exercise(owner, guest, console, restart, machine):
         # The siege test deliberately closes the attacker's socket and verifies defeat.
         return (owner,)
 
+    probe("deny-create")
+    for route in ("/claim", "/claim create 5", "/createclaim 5"):
+        command(route, "permission to do that")
+    probe("restore-create")
     command("/claim create 5", "Claim created")
     owner.wait(lambda: ((3, 3, 3), b"\x59\x00") in owner.blocks, "glowstone corner packet")
     owner.wait(lambda: ((4, 3, 3), b"\x29\x00") in owner.blocks, "gold border packet")

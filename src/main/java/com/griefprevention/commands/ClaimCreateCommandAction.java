@@ -28,6 +28,7 @@ import java.util.Collections;
 
 final class ClaimCreateCommandAction implements TabExecutor
 {
+    private static final String CREATE_PERMISSION = "griefprevention.createclaims";
     private final GriefPrevention plugin;
 
     ClaimCreateCommandAction(@NotNull GriefPrevention plugin)
@@ -49,6 +50,9 @@ final class ClaimCreateCommandAction implements TabExecutor
     {
         if (!(sender instanceof Player))
             return false;
+        // Bare /claim and the legacy ClaimCommand executor also enter here.
+        if (!GriefPrevention.checkCommandPermission(sender, CREATE_PERMISSION))
+            return true;
         Player player = (Player) sender;
 
         World world = player.getWorld();
@@ -277,7 +281,7 @@ final class ClaimCreateCommandAction implements TabExecutor
             @NotNull String alias,
             @NotNull String[] args)
     {
-        if (args.length != 1)
+        if (args.length != 1 || (sender instanceof Player && !sender.hasPermission(CREATE_PERMISSION)))
             return Collections.emptyList();
         return TabCompletions.integer(args, 3, false);
     }

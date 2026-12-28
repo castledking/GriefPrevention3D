@@ -64,6 +64,8 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
     private GriefPrevention gp;
     private Player owner;
     private Player guest;
+    private org.bukkit.permissions.PermissionAttachment creationPermissions;
+    private int blocksBeforeDenial;
     private World world;
     private boolean observeHoppers;
     private Inventory window;
@@ -225,6 +227,23 @@ public final class LegacyProtectionProbe extends JavaPlugin implements Listener 
                 check(owner.getInventory().contains(Material.GOLD_SPADE, 1), "legacy shovel in kit");
                 check(owner.getInventory().contains(Material.STICK, 1), "stick in kit");
                 owner.getInventory().clear();
+                break;
+            case "deny-create":
+                check(at(8, 4, 8) == null, "unclaimed before creation");
+                blocksBeforeDenial = gp.dataStore.getPlayerData(owner.getUniqueId()).getRemainingClaimBlocks();
+                creationPermissions = owner.addAttachment(this);
+                creationPermissions.setPermission("griefprevention.claims", true);
+                creationPermissions.setPermission("griefprevention.createclaims", false);
+                check(owner.hasPermission("griefprevention.claims") && !owner.hasPermission("griefprevention.createclaims"),
+                        "negated creation node with root access");
+                break;
+            case "restore-create":
+                check(at(8, 4, 8) == null, "denied commands left land unclaimed");
+                check(gp.dataStore.getPlayerData(owner.getUniqueId()).getRemainingClaimBlocks() == blocksBeforeDenial,
+                        "denied commands kept claim blocks");
+                owner.removeAttachment(creationPermissions);
+                creationPermissions = null;
+                check(owner.hasPermission("griefprevention.createclaims"), "default creation permission restored");
                 break;
             case "untrusted":
                 check(at(8, 4, 8).getArea() == 121, "11 by 11 claim");
