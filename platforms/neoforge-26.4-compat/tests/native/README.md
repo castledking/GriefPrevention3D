@@ -19,7 +19,7 @@ for side in server client; do
 done
 ```
 
-The server fixture reads both NeoForge connection types on login. Its listener calls the base `PlayerEvent` getter for compatibility with 26.4.0.4-beta. The client fixture sends four fixed commands from the game thread. It logs system messages as `GP3D_REPLY`. Each command waits for an empty marker file in the client's working directory. Begin with no markers.
+The server fixture reads both NeoForge connection types on login. Its listener calls the base `PlayerEvent` getter for compatibility with 26.4.0.4-beta. The `GP3D_PLAY` line lists the negotiated play channels when the loader provides a payload setup. This records negotiation only. The client fixture logs system messages as `GP3D_REPLY`. Each command or mining action waits for an empty marker file in that client's working directory. Begin with no markers.
 
 ## Exercise ownership and container trust
 
@@ -37,4 +37,23 @@ The server fixture reads both NeoForge connection types on login. Its listener c
 
 5. Verify all players are still connected. Stop cleanly and keep the world and `plugins/GriefPreventionData`. Remove both fixtures. Rejoin with the same names and only GP3D on the server. Require one loaded claim, the original chest, unchanged claim data and continued denial for the guest.
 
-For the Linux loopback tests Xvfb provided an isolated display. The client used `earlyWindowControl = false` in its temporary FML configuration and `-Drenderpearl.vulkan.allowcpudevice=true` with Mesa's software Vulkan driver. Offline service discovery, missing narrator libraries and a debug appender warning about kqueue appeared in logs. These tests did not examine graphics or authenticated accounts.
+For a third-party mod run keep the same third-party mods on their respective sides during both starts. Compare the native player's play channels against the expected mod IDs. The vanilla protocol guest should have an empty list.
+
+## Exercise adjacent ore with VeinMiner
+
+Use Minecraft 26.4.1 with All-in-One VeinMiner & TreeFelle 1.2.0 on the server and both native clients. Leave the mod at its default sneak activation and vanilla break speed. Install the client fixture on both native clients, each with its own working directory. Keep the vanilla guest connected and repeat the chest sequence above. Before `go0`, teleport `NeoHelper` with `/tp NeoHelper 106.5 -60 102.5 180 24` and equip a diamond pickaxe with `/item replace entity NeoHelper weapon.mainhand with minecraft:diamond_pickaxe`. Use survival mode.
+
+For each trial restore two coal ore blocks with `/fill 105 -60 99 106 -60 99 minecraft:coal_ore`. Let the clients receive the block updates before creating the helper marker. The fixture holds sneak, targets only the ore at x=106 and uses the normal client mining controls. Require a `GP3D_FACING` line with x=106 and `sneak=true`, then `GP3D_MINED` for that trial. Treat `GP3D_TIMEOUT` as a failure. After the mod finishes, use server-side `/execute if block` to check both positions. The target must always be air.
+
+| Owner action in NeoNative's directory | Marker in NeoHelper's directory | Expected adjacent block at x=105 |
+| --- | --- | --- |
+| Before `go0` | `mine0` | Air in wilderness |
+| After `go3` | `mine1` | Coal ore inside the new claim |
+| `go4` sends `/trust NeoHelper` | `mine2` | Air while trusted |
+| `go5` sends `/untrust NeoHelper` | `mine3` | Coal ore after revocation |
+
+Repeat in a new world without VeinMiner as a control. All four adjacent blocks should remain coal ore.
+
+For the restart check, save the VeinMiner world and GP3D data after `mine3`. Preserve the server's `usercache.json` as well when checking the offline owner's name. Without a cached name the denial falls back to the UUID. Relaunch the server with GP3D and VeinMiner only. Keep the owner offline and use a fresh helper directory with VeinMiner and the client fixture. Rejoin the helper and guest. Check that the guest still cannot open the chest, the adjacent ore remains and x=106 is air. Teleport the helper back to the same position and orientation, keeping the saved pickaxe. Replace only the outside ore and use the helper's `mine0` marker. Require a build denial, air at x=106 and coal ore at x=105. Compare the saved claim file before and after restart.
+
+For the Linux loopback mining tests, give each native client its own Xvfb display. Sharing one display caused intermittent input focus loss in the wilderness control. The client used `earlyWindowControl = false` in its temporary FML configuration and `-Drenderpearl.vulkan.allowcpudevice=true` with Mesa's software Vulkan driver. Offline service discovery, missing narrator libraries and a debug appender warning about kqueue appeared in logs. These tests did not examine graphics or authenticated accounts.

@@ -22,7 +22,25 @@ A third run on each build launched two native clients together. Both APIs identi
 
 An additional control on 26.4.1.7-beta launched two matching native clients together with empty mods directories against a server running GP3D alone. The server logged both joins and the vanilla guest's join in the same second. All three remained connected through the guest's chest denial and movement check. The saved claim matched the original file.
 
-**Release hold continues.** These tests used disposable offline names. Authenticated logins, larger native client populations and third-party modpacks remain unverified.
+### Third-party mod checks
+
+The December 28 split also passed the native owner and vanilla guest chest sequence with the following locally cached mods. Each pair of starts used the same world and claim data. On restart, both GP3D test fixtures were removed while the listed mods stayed installed. The guest remained denied, the chest persisted and the saved claim matched byte for byte.
+
+| NeoForge beta | Native client | Dedicated server alongside GP3D | Third-party play channels negotiated by the native client |
+| --- | --- | --- | --- |
+| 26.4.0.4 | Swinging Lanterns 26.4-2.1.5 | Same | 4 |
+| 26.4.0.34 | CrowBar 3.0.0 | None | 0 |
+| 26.4.1.5, 26.4.1.6, 26.4.1.7 | All-in-One VeinMiner & TreeFelle 1.2.0 | Same | 5 |
+
+The channel counts come from NeoForge's negotiated play setup at login. No packet contents were inspected. The CrowBar run covers a client-only mod. It provides no evidence of third-party server payloads on 26.4.0.34.
+
+On all three 26.4.1 builds, two native clients with VeinMiner joined alongside the vanilla guest. A survival player mined coal just outside the claim while sneaking. The mod removed adjacent coal before claim creation and with build trust. The same coal inside the claim survived without trust and after revocation. The server verified both block positions after each attempt. In a separate 26.4.1.7-beta control without VeinMiner the adjacent coal remained through all four attempts. See the [ore test procedure](tests/native/README.md#exercise-adjacent-ore-with-veinminer).
+
+After a restart with the owner offline on each of these builds, both the coal and the chest remained protected. The saved claim matched the previous file. The restart fixtures copied the world and claims but omitted `usercache.json`, so the denial messages showed the owner's UUID. A separate 26.4.1.7-beta test repeated a chest click and a torch break with two guests while the owner was offline. Both denials showed the owner's name when the cache was copied and the UUID when it was omitted. The torch and claim file survived both runs.
+
+Two attempted combinations failed before play. Swinging Lanterns 26.4-2.1.5 on a 26.4.1.7-beta client failed during mod construction with a missing `RegisterGuiLayersEvent` class. On 26.4.0.34-beta the client with CrowBar alone rejected the server's unknown `swinginglanterns:lantern` block entity when Swinging Lanterns was installed only on the server. Neither combination counts as a successful connection.
+
+**Release hold continues.** These tests used disposable offline names. Authenticated logins, larger native client populations and complete third-party modpacks remain unverified.
 
 ### Optional mod payloads
 

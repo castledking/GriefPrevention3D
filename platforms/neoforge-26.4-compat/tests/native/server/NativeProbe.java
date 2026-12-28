@@ -1,9 +1,11 @@
 package test.nativeprobe;
 
+import net.minecraft.network.ConnectionProtocol;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.network.registration.ChannelAttributes;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 
 /** Dedicated test server only. Report the actual negotiated type through both NeoForge APIs. */
@@ -20,5 +22,11 @@ public final class NativeProbe {
         System.out.println("GP3D_NATIVE " + player.getGameProfile().name()
                 + " listener=" + listener.getConnectionType()
                 + " registry=" + NetworkRegistry.getConnectionType(listener.getConnection()));
+        var setup = ChannelAttributes.getPayloadSetup(listener.getConnection());
+        if (setup != null) {
+            var channels = setup.getChannels(ConnectionProtocol.PLAY).keySet().stream()
+                    .map(Object::toString).sorted().toList();
+            System.out.println("GP3D_PLAY " + player.getGameProfile().name() + " " + channels);
+        }
     }
 }
