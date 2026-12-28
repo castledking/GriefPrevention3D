@@ -37,6 +37,20 @@ The staff client has no Xbox ID in this isolated world. Bedrock logs `Missing id
 
 These checks exercise server behavior and packet contents. They do not establish client rendering, Xbox identity, public connectivity, or full protection coverage.
 
+## Hopper and piston tests
+
+Run the [automation fixture](automation.py) with the same environment and a fresh copy of the server.
+
+```bash
+bash platforms/endstone/tests/bedrock/run.sh /absolute/path/to/stock/bedrock_server \
+  platforms/endstone/build/dist/endstone_griefprevention3d-20.0.0-py3-none-any.whl --automation
+```
+
+- The guest has build trust in a 3D subdivision. On the earlier wheel the guest could not open the parent chest but could place a hopper underneath and take all three diamonds. The guest must now keep the unplaced hopper. The owner must see all three diamonds in the chest. One block lower, the same setup must deliver three diamonds to the guest.
+- A new chest on the receiving end of a hopper or dropper across a boundary must be denied. The same placements must work when the outlets face away.
+- Pushing or pulling a hopper beneath a protected chest must fail. Matching movements inside a room must work. A sticky piston outside the claim must leave claimed wool in place and pull the wilderness control.
+- The owner and guest reconnect after restart. The fixture verifies the protected count, denied access and saved room permissions.
+
 ## Fire and liquid contact
 
 Run the separate two-client [fire fixture](fire.py) with the same environment variables. It uses another disposable server.

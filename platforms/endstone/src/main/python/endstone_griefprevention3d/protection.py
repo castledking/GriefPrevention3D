@@ -51,6 +51,23 @@ CONTAINERS = CHESTS | {
     "minecraft:hopper", "minecraft:dispenser", "minecraft:dropper", "minecraft:crafter",
     "minecraft:shulker_box", "minecraft:undyed_shulker_box",
 }
+AUTOMATION = {"minecraft:hopper", "minecraft:dropper"}
+# Bedrock's facing_direction order for container outputs. Hopper intake is always above.
+FACES = ((0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1), (-1, 0, 0), (1, 0, 0))
+
+
+def container(kind):
+    return kind in CONTAINERS or kind.endswith("_shulker_box")
+
+
+def transfers(block, offset):
+    if block.type not in AUTOMATION:
+        return False
+    if block.type == "minecraft:hopper" and offset == (0, 1, 0):
+        return True
+    facing = block.data.block_states.get("facing_direction")
+    # If the host omits orientation, check all adjacent inventories conservatively.
+    return type(facing) is not int or facing not in range(6) or FACES[facing] == offset
 
 
 def item_name(stack):
@@ -122,6 +139,22 @@ class Protection:
                 neighbors.append(point(other.location))
         return neighbors
 
+    @classmethod
+    def inventory_links(cls, destination, state):
+        # Endstone 0.11 has no transfer event. Check either placement order, including
+        # a container moved next to an existing hopper by a piston within the same plot.
+        if not container(state.type):
+            return []
+        targets = cls.adjacent_chests(destination, state.type)
+        for dx, dy, dz in FACES:
+            other = destination.get_relative(dx, dy, dz)
+            if not container(other.type):
+                continue
+            if transfers(state, (dx, dy, dz)) or transfers(other, (-dx, -dy, -dz)):
+                targets.append(point(other.location))
+                targets.extend(cls.adjacent_chests(other, other.type))
+        return targets
+
     @guard
     def broken(self, event: BlockBreakEvent):
         return self.allowed("build", event.block.location, event.player)
@@ -131,7 +164,7 @@ class Protection:
         block = event.block_replaced
         if not self.allowed("build", block.location, event.player):
             return False
-        neighbors = self.adjacent_chests(block, event.block_placed_state.type)
+        neighbors = self.inventory_links(block, event.block_placed_state)
         return not neighbors or self.allowed("cross", block.location, targets=neighbors)
 
     @guard
@@ -163,7 +196,7 @@ class Protection:
         neighbors = self.adjacent_chests(block, kind)
         if neighbors and not self.allowed("cross", block.location, targets=neighbors):
             return False
-        if kind in CONTAINERS or kind.endswith("_shulker_box"):
+        if container(kind):
             if not player.is_sneaking or not item:
                 if not self.allowed("use", block.location, player):
                     return False
@@ -260,23 +293,28 @@ class Protection:
     def block_blast(self, event: BlockExplodeEvent):
         return self.allowed("blast", event.block.location, targets=[point(b.location) for b in event.block_list])
 
-    def piston(self, event, length):
+    def piston(self, event, *, pulling):
         # Check the destination of the last pushed block too. Slime and honey can pull
         # neighboring blocks off this line, so check the larger area in the claim index.
         targets = []
-        for i in range(1, length + 1):
-            block = event.block.get_relative(event.direction, i)
+        # Endstone reports the direction of movement. During retraction the head
+        # and pulled block are opposite that direction, in front of the base.
+        for distance in ((-1, -2) if pulling else range(1, 14)):
+            block = event.block.get_relative(event.direction, distance)
             if block.type in ("minecraft:slime", "minecraft:slime_block", "minecraft:honey_block"):
                 return self.allowed("sticky", event.block.location)
             targets.append(point(block.location))
-            if length == 13 and block.type == "minecraft:air":
+            if not pulling and block.type == "minecraft:air":
                 break
+            if container(block.type) and distance not in (-1, 13):
+                destination = event.block.get_relative(event.direction, distance + 1)
+                targets.extend(self.inventory_links(destination, block))
         return self.allowed("cross", event.block.location, targets=targets)
 
     @guard
     def extend(self, event: BlockPistonExtendEvent):
-        return self.piston(event, 13)
+        return self.piston(event, pulling=False)
 
     @guard
     def retract(self, event: BlockPistonRetractEvent):
-        return self.piston(event, 2)
+        return self.piston(event, pulling=True)

@@ -525,9 +525,52 @@ class ClaimTests(unittest.TestCase):
         hooks.extend(event)
         event.cancel.assert_called_once()
         event.cancel.reset_mock()
-        outside.get_relative = lambda face, distance: block(6 - distance)
+        # The piston at X 7 pulls east. It would take X 5, not X 9.
+        event.block = block(7)
+        event.block.get_relative = lambda face, distance: block(7 + distance)
         hooks.retract(event)
         event.cancel.assert_called_once()
+        event.cancel.reset_mock()
+        event.block.get_relative = lambda face, distance: block(7 - distance)
+        hooks.retract(event)
+        event.cancel.assert_not_called()
+
+    def test_inventory_placement_checks_existing_and_new_automation(self):
+        self.command("claim")
+        blocks = {}
+
+        def block(x, y, z):
+            kind, facing = blocks.get((x, y, z), ("air", None))
+            return SimpleNamespace(
+                location=SimpleNamespace(block_x=x, block_y=y, block_z=z), type="minecraft:" + kind,
+                data=SimpleNamespace(block_states={"facing_direction": facing}),
+                get_relative=lambda dx, dy, dz: block(x + dx, y + dy, z + dz))
+
+        def request(op, player, loc, **fields):
+            return {"allowed": self.allowed(op, point=(loc.block_x, loc.block_y, loc.block_z), **fields)}
+
+        hooks = Protection(SimpleNamespace(request=request))
+        # X 6 is wilderness, X 5 is protected. Only a west-facing output connects them.
+        for mover in ("hopper", "dropper"):
+            for new, existing in ((mover, "barrel"), ("red_shulker_box", mover)):
+                for facing, denied in ((4 if new == mover else 5, True), (5 if new == mover else 4, False),
+                                       (None, True)):
+                    with self.subTest(new=new, existing=existing, facing=facing):
+                        blocks[5, -12, 0] = existing, facing
+                        blocks[6, -12, 0] = new, facing
+                        event = SimpleNamespace(block_replaced=block(6, -12, 0), player=object(),
+                                                block_placed_state=block(6, -12, 0), cancel=Mock())
+                        hooks.placed(event)
+                        self.assertEqual(event.cancel.call_count, int(denied))
+
+        # Intake is vertical. Inspect both halves even when the closer half is unclaimed.
+        blocks.clear()
+        blocks[6, -12, 0] = "hopper", 0
+        blocks[6, -11, 0] = blocks[5, -11, 0] = "chest", None
+        pos = block(6, -12, 0)
+        self.assertCountEqual(hooks.inventory_links(pos, pos), [(6, -11, 0), (5, -11, 0)])
+        blocks[5, -11, 0] = "trapped_chest", None
+        self.assertEqual(hooks.inventory_links(pos, pos), [(6, -11, 0)])
 
     def test_kit_for_other_player_checks_authority_capacity_and_receipt_owner(self):
         def grant(**fields):

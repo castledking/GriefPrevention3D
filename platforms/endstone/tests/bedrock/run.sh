@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build before entering the isolated network. Never enable offline mode on the input server.
 set -euo pipefail
-if [[ $# != 2 && ( $# != 3 || "${3:-}" != --fire ) ]]; then
-  echo "Usage: bash $0 <stock Endstone server directory> <GP3D wheel> [--fire]" >&2
+if [[ $# != 2 && ( $# != 3 || ( "${3:-}" != --fire && "${3:-}" != --automation ) ) ]]; then
+  echo "Usage: bash $0 <stock Endstone server directory> <GP3D wheel> [--fire|--automation]" >&2
   exit 2
 fi
 
@@ -11,6 +11,7 @@ wheel=$(realpath "$2")
 fixture=$(cd "$(dirname "$0")" && pwd)
 suite=smoke.py
 if [[ ${3:-} == --fire ]]; then suite=fire.py; fi
+if [[ ${3:-} == --automation ]]; then suite=automation.py; fi
 out=$(mktemp -d "${TMPDIR:-/tmp}/gp3d-bedrock.XXXXXXXX")
 echo "Evidence directory $out"
 grep -qx '26.71' "$base/version.txt"
