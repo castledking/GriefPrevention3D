@@ -8,7 +8,21 @@ The 2,610,651-byte NeoForge split (SHA-256 `7b98df159dadd37e2706764da2381de85b83
 
 Across the ten runs, all 1,240 joins had matching departures without retries. The clients verified 300 payload exchanges, 40 offline trust swaps, 240 movement checks and the resident protection scenarios, including open chest revocation, water, pistons and TNT. No duplicate or missing filter errors or movement warnings occurred. The isolated Linux hosts logged offline service discovery failures and a debug appender error loading the macOS/BSD kqueue library.
 
-Separate Java NIO checks with compression off recorded 50 more joins and matching departures. All five builds enabled the filter, with one server-thread and two event-loop registrations per connection. The excluded 26.4.0.33-beta booted with the filter off. These tests cover the named builds and a server mod with optional payloads. Full NeoForge client negotiation, authenticated accounts and other networking mods remain unverified.
+Separate Java NIO checks with compression off recorded 50 more joins and matching departures. All five builds enabled the filter, with one server-thread and two event-loop registrations per connection. The excluded 26.4.0.33-beta booted with the filter off.
+
+### Native NeoForge clients
+
+The same split passed a separate test with the matching NeoForge game client on 26.4.0.4-beta, 26.4.0.34-beta and 26.4.1.5-beta through 26.4.1.7-beta. The installer processed each cached vanilla client. Java 25 ran the production client entry point with Quick Play, Xvfb and software Vulkan in an isolated network. No client had GP3D installed.
+
+On each build a native owner created an 11 × 11 claim. A vanilla protocol guest opened the chest before creation and received a denial after creation. Container trust allowed access and revocation blocked it again. The owner received the expected balance of 879 from 1,000 blocks. The server's packet listener and NeoForge network registry both reported `NEOFORGE` for the owner and `OTHER` for the guest.
+
+After restarting each saved world with only GP3D on the server and no client test mod, the native owner and guest joined again. The server loaded one claim, the saved claim file stayed byte-identical and the guest still could not open the chest.
+
+A third run on each build launched two native clients together. Both APIs identified both players as NeoForge. The owner repeated the trust and chest checks while the second native client remained online alongside the vanilla guest. Across the 15 starts, 20 native game sessions and 15 protocol guest sessions joined and departed. See the [native test fixtures and procedure](tests/native/README.md).
+
+An additional control on 26.4.1.7-beta launched two matching native clients together with empty mods directories against a server running GP3D alone. The server logged both joins and the vanilla guest's join in the same second. All three remained connected through the guest's chest denial and movement check. The saved claim matched the original file.
+
+**Release hold continues.** These tests used disposable offline names. Authenticated logins, larger native client populations and third-party modpacks remain unverified.
 
 ### Optional mod payloads
 

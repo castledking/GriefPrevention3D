@@ -1,0 +1,9 @@
+modLoader="javafml"
+loaderVersion="[3,)"
+license="GPL-3.0-or-later"
+
+[[mods]]
+modId="gp3d_native_player"
+version="1"
+displayName="GP3D native client test fixture"
+displayTest="IGNORE_ALL_VERSION"
