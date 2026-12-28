@@ -8,6 +8,7 @@ import com.griefprevention.legacy.LegacyKit;
 import com.griefprevention.legacy.LegacyMarker;
 import com.griefprevention.legacy.LegacyMessages;
 import com.griefprevention.legacy.LegacySurface;
+import com.griefprevention.legacy.LegacyScroll;
 import com.griefprevention.legacy.LegacyToolSettings;
 import com.griefprevention.messages.MessageKey;
 import com.griefprevention.protection.BlockPoint;
@@ -211,7 +212,7 @@ public final class HistoricalServer
     {
         if (!connected.containsKey(player)) return Collections.emptyList();
         String[] parts = input.split("\\s+", -1);
-        return HistoricalScroll.suggest(parts, claims.suggestions(connected.get(player), parts[0],
+        return LegacyScroll.suggest(parts, claims.suggestions(connected.get(player), parts[0],
                 Arrays.copyOfRange(parts, 1, parts.length), Game.admin(player)));
     }
 
@@ -219,7 +220,7 @@ public final class HistoricalServer
     {
         if (!message.startsWith("/")) return false;
         String[] parts = message.trim().split("\\s+");
-        int length = HistoricalScroll.commandLength(parts);
+        int length = LegacyScroll.commandLength(parts);
         if (length > 0)
         {
             UUID id = connected.get(player);

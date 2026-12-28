@@ -20,4 +20,20 @@ public enum LegacyShovelMode
         this.volume = volume;
         this.shaped = shaped;
     }
+
+    /** Canonical argument of a resolved /claim mode or /aclaim mode command. */
+    public static LegacyShovelMode fromCommand(String name)
+    {
+        if (name == null) return null;
+        switch (name)
+        {
+            case "2d": return SUBDIVIDE;
+            case "3d": return SUBDIVIDE_3D;
+            case "shaped": return SHAPED;
+            case "shapedsubdivide": return SHAPED_SUBDIVIDE;
+            case "3dshaped": return SHAPED_SUBDIVIDE_3D;
+            case "admin3d": return ADMIN_3D;
+            default: return null;
+        }
+    }
 }

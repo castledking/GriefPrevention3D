@@ -12,10 +12,6 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.server.entity.living.player.ServerPlayerEntity;
 import net.minecraft.world.World;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 
 import static com.griefprevention.historical.HistoricalServer.world;
@@ -23,8 +19,6 @@ import static com.griefprevention.historical.HistoricalServer.world;
 /** A private, connection-bound preview. The server's original shovel must stay in its hotbar slot. */
 final class HistoricalScroll
 {
-    private static final List<String> LABELS = Arrays.asList("scrollresize", "sr", "src", "scrollresizeclaim");
-    private static final List<String> ACTIONS = Arrays.asList("sr", "scrollresize");
     private final LegacyScroll edit;
     private final World level;
     private final int toolSlot;
@@ -37,28 +31,6 @@ final class HistoricalScroll
         toolSlot = player.inventory.selectedSlot;
         shovel = player.getItemInHand();
         edit = new LegacyScroll(selected, toolSlot);
-    }
-
-    static int commandLength(String[] parts)
-    {
-        String label = parts[0].substring(1).toLowerCase(Locale.ROOT);
-        if (LABELS.contains(label)) return 1;
-        return label.equals("claim") && parts.length > 1 && ACTIONS.contains(parts[1].toLowerCase(Locale.ROOT)) ? 2 : 0;
-    }
-
-    static List<String> suggest(String[] parts, List<String> base)
-    {
-        List<String> extra;
-        if (parts.length == 1) extra = LABELS;
-        else if (parts.length == 2 && parts[0].equalsIgnoreCase("claim")) extra = ACTIONS;
-        else if ((parts.length == 2 && LABELS.contains(parts[0].toLowerCase(Locale.ROOT)))
-                || (parts.length == 3 && parts[0].equalsIgnoreCase("claim")
-                && ACTIONS.contains(parts[1].toLowerCase(Locale.ROOT)))) extra = Arrays.asList("cancel");
-        else return base;
-        List<String> result = new ArrayList<>(base);
-        String prefix = parts[parts.length - 1].toLowerCase(Locale.ROOT);
-        for (String value : extra) if (value.startsWith(prefix) && !result.contains(value)) result.add(value);
-        return result;
     }
 
     static HistoricalScroll start(ServerPlayerEntity player, UUID id, Item tool, LegacyClaims claims, LegacyMessages messages)

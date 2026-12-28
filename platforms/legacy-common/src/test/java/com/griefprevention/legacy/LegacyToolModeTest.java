@@ -57,6 +57,142 @@ class LegacyToolModeTest
                 .getBytes(StandardCharsets.UTF_8));
     }
 
+    private final class Shovel
+    {
+        final LegacySelection selection = new LegacySelection();
+        final LegacyMessages messages;
+        List<BlockPoint> corners = new ArrayList<>();
+        final List<ClaimSnapshot> outlines = new ArrayList<>();
+
+        Shovel() throws IOException
+        {
+            messages = LegacyMessages.load(data);
+        }
+
+        boolean click(int x, int y, int z, boolean admin)
+        {
+            return selection.click(claims, messages, owner, admin, "world", new BlockPoint(x, y, z),
+                    replies::add, points -> corners = new ArrayList<>(points), outlines::add);
+        }
+    }
+
+    @Test void modeChangeDiscardsTheDraftAndItsMarkersWithoutReusingTheSecondClick() throws IOException
+    {
+        open();
+        Shovel shovel = new Shovel();
+        assertFalse(shovel.click(0, 64, 0, false));
+        assertTrue(shovel.selection.pending());
+        assertEquals(Arrays.asList(new BlockPoint(0, 64, 0)), shovel.corners);
+        assertTrue(command("shapedclaim"));
+        assertFalse(shovel.click(9, 64, 9, false));
+        assertFalse(shovel.selection.pending());
+        assertTrue(shovel.corners.isEmpty());
+        assertNull(claims.at("world", 0, 64, 0));
+
+        assertFalse(shovel.click(1, 64, 1, false));
+        assertEquals(Arrays.asList(new BlockPoint(1, 64, 1)), shovel.corners);
+        assertTrue(command("bc"));
+        assertFalse(shovel.click(10, 64, 10, false));
+        assertFalse(shovel.selection.pending());
+        assertTrue(shovel.corners.isEmpty());
+        assertTrue(shovel.outlines.isEmpty());
+    }
+
+    @Test void duplicateClicksAndInvalidSecondCornerCannotCommitOrChargeTwice() throws IOException
+    {
+        open();
+        Shovel shovel = new Shovel();
+        assertFalse(shovel.click(0, 64, 0, false));
+        assertFalse(shovel.click(0, 65, 0, false));
+        assertFalse(shovel.click(9, 64, 8, false));
+        assertTrue(shovel.selection.pending());
+        assertTrue(shovel.outlines.isEmpty());
+        assertTrue(shovel.click(9, 64, 9, false), replies::toString);
+        assertFalse(shovel.selection.pending());
+        ClaimSnapshot created = claims.at("world", 0, 64, 0);
+        assertEquals(Arrays.asList(created), shovel.outlines);
+        // A repeated apply can only start a new corner resize. It cannot confirm one.
+        assertFalse(shovel.click(9, 64, 9, false));
+        assertFalse(shovel.click(9, 64, 9, false));
+        open();
+        assertEquals(created, claims.at("world", 9, 64, 9));
+        assertTrue(command("claimslist"));
+        assertTrue(replies.toString().contains("0 blocks left"), replies::toString);
+    }
+
+    @Test void selectedCornerCannotOverwriteAConcurrentResizeWithTheSameArea() throws IOException
+    {
+        open();
+        ClaimSnapshot original = draw(4, 19, null);
+        Shovel shovel = new Shovel();
+        assertFalse(shovel.click(4, 64, 19, false));
+        assertEquals(Arrays.asList(original), shovel.outlines);
+        ClaimSnapshot replacement = draw(9, 9, original);
+        assertNotNull(replacement, replies::toString);
+        assertFalse(shovel.click(19, 64, 4, false));
+        assertEquals(Arrays.asList(original), shovel.outlines);
+        open();
+        assertEquals(replacement, claims.at("world", 9, 64, 9));
+        assertNull(claims.at("world", 19, 64, 4));
+    }
+
+    private static List<BlockPoint> unevenOutline()
+    {
+        return Arrays.asList(new BlockPoint(-2, 64, -2), new BlockPoint(2, 68, -2),
+                new BlockPoint(2, 66, 0), new BlockPoint(0, 70, 0), new BlockPoint(0, 68, 2), new BlockPoint(-2, 67, 2));
+    }
+
+    @Test void closingAnUnevenOutlineLocksItsPlaneAndOnlyTheHeightClickSaves() throws IOException
+    {
+        open();
+        assertTrue(command("claim"));
+        ClaimSnapshot parent = claims.at("world", 0, 64, 0);
+        assertTrue(command("3dssc"));
+        Shovel shovel = new Shovel();
+        for (BlockPoint point : unevenOutline())
+            assertFalse(shovel.click(point.x(), point.y(), point.z(), false));
+        assertFalse(shovel.click(-2, 69, -2, false));
+        assertEquals(6, shovel.corners.size());
+        assertTrue(shovel.corners.stream().allMatch(point -> point.y() == 64));
+        assertTrue(shovel.selection.pending());
+        assertTrue(shovel.outlines.isEmpty());
+        assertEquals(parent, claims.at("world", -1, 64, -1));
+
+        // A reference outside the claim changes only Y. A rejected height keeps the closed outline.
+        assertFalse(shovel.click(20, 128, 20, false));
+        assertTrue(shovel.selection.pending());
+        assertTrue(shovel.click(20, 61, 20, false), replies::toString);
+        assertFalse(shovel.selection.pending());
+        assertEquals(1, shovel.outlines.size());
+        ClaimSnapshot child = shovel.outlines.get(0);
+        assertEquals(parent.id(), child.parentId());
+        assertEquals(child, claims.at("world", -1, 61, -1));
+        assertEquals(parent, claims.at("world", -1, 65, -1));
+        assertEquals(parent, claims.at("world", 1, 62, 1));
+        assertNull(claims.at("world", 20, 61, 20));
+    }
+
+    @Test void administrativeResizeRechecksPermissionEvenWhenShovelModeStaysBasic() throws IOException
+    {
+        open();
+        AtomicBoolean operator = new AtomicBoolean(true);
+        claims.join(owner, "Owner", operator::get);
+        assertTrue(claims.command(owner, true, "world", 0, 64, 0,
+                new String[]{"admin", "5"}, replies::add, ignored -> {}), replies::toString);
+        ClaimSnapshot original = claims.at("world", 5, 64, 5);
+        assertNull(original.ownerId());
+        Shovel shovel = new Shovel();
+        assertFalse(shovel.click(5, 64, 5, operator.get()));
+        assertTrue(shovel.selection.pending());
+        operator.set(false);
+        assertEquals(LegacyShovelMode.BASIC, claims.shovelMode(owner));
+        assertFalse(shovel.click(6, 64, 6, operator.get()));
+        assertEquals(Arrays.asList(original), shovel.outlines);
+        open();
+        assertEquals(original, claims.at("world", 5, 64, 5));
+        assertNull(claims.at("world", 6, 64, 6));
+    }
+
     @Test void freshDefaultsRequireBothDimensionsAndAreaButNotASquare() throws IOException
     {
         open();
@@ -287,8 +423,7 @@ class LegacyToolModeTest
         assertTrue(command("claim"));
         ClaimSnapshot parent = claims.at("world", 0, 64, 0);
         assertTrue(command("3dssc"));
-        List<BlockPoint> corners = Arrays.asList(new BlockPoint(-2, 64, -2), new BlockPoint(2, 68, -2),
-                new BlockPoint(2, 66, 0), new BlockPoint(0, 70, 0), new BlockPoint(0, 68, 2), new BlockPoint(-2, 67, 2));
+        List<BlockPoint> corners = unevenOutline();
         assertTrue(claims.closeOutline(owner, false, "world", parent, corners, replies::add));
         assertNull(claims.drawSelection(owner, false, "world", claims.shovelMode(owner), parent, corners, replies::add));
         ClaimSnapshot child = claims.drawSelection(owner, false, "world", claims.shovelMode(owner),

@@ -5,8 +5,40 @@ import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.claims.editor.ScrollResizeGeometry;
 import com.griefprevention.protection.BlockPoint;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+
 /** A private preview. Only an explicit apply may replace the original subdivision. */
 public final class LegacyScroll {
+    public static final List<String> LABELS = Collections.unmodifiableList(Arrays.asList("scrollresize", "sr", "src", "scrollresizeclaim"));
+    private static final List<String> ACTIONS = Arrays.asList("sr", "scrollresize");
+
+    public static int commandLength(String[] parts)
+    {
+        String label = parts[0].toLowerCase(Locale.ROOT);
+        if (label.startsWith("/")) label = label.substring(1);
+        if (LABELS.contains(label)) return 1;
+        return label.equals("claim") && parts.length > 1 && ACTIONS.contains(parts[1].toLowerCase(Locale.ROOT)) ? 2 : 0;
+    }
+
+    public static List<String> suggest(String[] parts, List<String> base)
+    {
+        List<String> extra;
+        if (parts.length == 1) extra = LABELS;
+        else if (parts.length == 2 && parts[0].equalsIgnoreCase("claim")) extra = ACTIONS;
+        else if ((parts.length == 2 && LABELS.contains(parts[0].toLowerCase(Locale.ROOT)))
+                || (parts.length == 3 && parts[0].equalsIgnoreCase("claim")
+                && ACTIONS.contains(parts[1].toLowerCase(Locale.ROOT)))) extra = Arrays.asList("cancel");
+        else return base;
+        List<String> result = new ArrayList<>(base);
+        String prefix = parts[parts.length - 1].toLowerCase(Locale.ROOT);
+        for (String value : extra) if (value.startsWith(prefix) && !result.contains(value)) result.add(value);
+        return result;
+    }
+
     public final ClaimSnapshot selected;
     private ClaimBounds bounds;
     private int clientSlot;

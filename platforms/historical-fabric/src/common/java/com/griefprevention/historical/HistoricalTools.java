@@ -2,11 +2,10 @@ package com.griefprevention.historical;
 
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.legacy.LegacyClaims;
-import com.griefprevention.legacy.LegacyDrawing;
 import com.griefprevention.legacy.LegacyMarker;
 import com.griefprevention.legacy.LegacyMessages;
 import com.griefprevention.legacy.LegacyOutline;
-import com.griefprevention.legacy.LegacyShovel;
+import com.griefprevention.legacy.LegacySelection;
 import com.griefprevention.legacy.LegacyShovelMode;
 import com.griefprevention.legacy.LegacyTarget;
 import com.griefprevention.messages.MessageKey;
@@ -30,9 +29,8 @@ final class HistoricalTools
     private int heldTicks;
     private int blockClick;
     private boolean suppressAir;
-    private LegacyShovel selection;
+    private final LegacySelection selection = new LegacySelection();
     private Preview preview;
-    private LegacyDrawing drawing;
 
     HistoricalTools(ServerPlayerEntity player, boolean shovel)
     {
@@ -50,7 +48,7 @@ final class HistoricalTools
 
     void cancel(UUID id)
     {
-        if (selection != null || drawing != null) HistoricalServer.clearPreview(player, id, preview);
+        if (selection.pending()) HistoricalServer.clearPreview(player, id, preview);
     }
 
     void tick(LegacyClaims claims, LegacyMessages messages, UUID id)
@@ -63,7 +61,7 @@ final class HistoricalTools
         int x = (int) Math.floor(player.x), y = (int) Math.floor(player.y), z = (int) Math.floor(player.z);
         claims.command(id, false, world(level), x, y, z, new String[]{"blocks"},
                 line -> Game.message(player, line), ignored -> {});
-        if (selection != null || preview != null) return;
+        if (selection.pending() || preview != null) return;
         ClaimSnapshot here = claims.at(world(level), x, y, z);
         if (here != null && claims.canEdit(id, here, Game.admin(player))) show(id, here, y);
     }
@@ -131,75 +129,19 @@ final class HistoricalTools
             Game.message(player, "§c" + messages.text(MessageKey.TOO_FAR_AWAY));
             return false;
         }
-        ClaimSnapshot at = claims.at(world(level), point.x(), point.y(), point.z());
         if (!shovel)
         {
+            ClaimSnapshot at = claims.at(world(level), point.x(), point.y(), point.z());
             preview = HistoricalServer.preview(player, id);
             if (at != null) outline(at, point.y());
             Game.message(player, "§b" + (at == null ? messages.text(MessageKey.BLOCK_NOT_CLAIMED)
                     : messages.text(MessageKey.BLOCK_CLAIMED, claims.ownerName(at))));
             return false;
         }
-        boolean admin = Game.admin(player);
-        LegacyShovelMode mode = claims.shovelMode(id);
-        if (drawing != null && drawing.mode != mode)
-        {
-            cancel(id);
-            drawing = null;
-            return false;
-        }
-        if (mode != LegacyShovelMode.BASIC && mode != LegacyShovelMode.ADMIN)
-            return draw(claims, messages, id, admin, mode, point);
-        boolean administrative = mode == LegacyShovelMode.ADMIN;
-        if (selection != null && selection.administrative != administrative)
-        {
-            cancel(id);
-            selection = null;
-        }
-        if (selection == null)
-        {
-            if (at != null && !claims.canEdit(id, at, admin))
-            {
-                Game.message(player, "§c" + messages.text(MessageKey.CREATE_CLAIM_FAIL_OVERLAP_OTHER_PLAYER,
-                        claims.ownerName(at)));
-                return false;
-            }
-            if (at != null && !LegacyShovel.isResizeCorner(at, point.x(), point.z()))
-            {
-                show(id, at, point.y());
-                Game.message(player, "§c" + messages.text(MessageKey.CREATE_CLAIM_FAIL_OVERLAP));
-                return false;
-            }
-            selection = new LegacyShovel(point, at, administrative);
-            Game.message(player, "§e" + messages.text(at == null ? MessageKey.CLAIM_START : MessageKey.RESIZE_START));
-            if (at == null)
-            {
-                preview = HistoricalServer.preview(player, id);
-                preview.show(player, point, LegacyMarker.CORNER);
-            }
-            else show(id, at, point.y());
-            return false;
-        }
-        ClaimSnapshot result = selection.finish(claims, id, admin, world(level), point.x(), point.z(),
-                line -> Game.message(player, line));
-        if (result == null) return false;
-        selection = null;
-        show(id, result, point.y());
-        return true;
-    }
-
-    private boolean draw(LegacyClaims claims, LegacyMessages messages, UUID id, boolean admin,
-                         LegacyShovelMode mode, BlockPoint point)
-    {
-        if (drawing == null) drawing = new LegacyDrawing(mode);
-        ClaimSnapshot result = drawing.click(claims, messages, id, admin, world(level), point,
+        return selection.click(claims, messages, id, Game.admin(player), world(level), point,
                 line -> Game.message(player, line), corners -> {
                     preview = HistoricalServer.preview(player, id);
                     for (BlockPoint corner : corners) preview.show(player, corner, LegacyMarker.CORNER);
-                });
-        if (result == null) return false;
-        drawing = null;
-        show(id, result, point.y());
-        return true;
+                }, result -> show(id, result, point.y()));
     }
 }

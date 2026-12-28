@@ -237,17 +237,8 @@ public final class LegacyClaims
 
     private void setMode(UUID id, String name, Consumer<String> reply)
     {
-        LegacyShovelMode mode;
-        switch (name)
-        {
-            case "2d": mode = LegacyShovelMode.SUBDIVIDE; break;
-            case "3d": mode = LegacyShovelMode.SUBDIVIDE_3D; break;
-            case "shaped": mode = LegacyShovelMode.SHAPED; break;
-            case "shapedsubdivide": mode = LegacyShovelMode.SHAPED_SUBDIVIDE; break;
-            case "3dshaped": mode = LegacyShovelMode.SHAPED_SUBDIVIDE_3D; break;
-            case "admin3d": mode = LegacyShovelMode.ADMIN_3D; break;
-            default: throw new IllegalArgumentException("usage");
-        }
+        LegacyShovelMode mode = LegacyShovelMode.fromCommand(name);
+        require(mode != null, "usage");
         checkMode(mode.subdivision, mode.volume, mode.shaped);
         staff.setAdminMode(id, mode == LegacyShovelMode.ADMIN_3D);
         modes.put(id, mode);
