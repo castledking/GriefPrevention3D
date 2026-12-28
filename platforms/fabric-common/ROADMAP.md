@@ -12,8 +12,8 @@ See the [build checks](README.md#building-and-verifying) and [release holds](../
 
 - [x] Shared adapter sources in `platforms/fabric-common`, compiled once per Minecraft target.
 - [x] `fabric-26.1` module on the unobfuscated Loom plugin; both modules share one Loom build (1.17).
-- [x] One 26.x binary for 26.1 – 26.4, relocated to `com.griefprevention.fabric.mc26_1` inside the
-      universal jar so it sits beside the 1.21.11 adapter.
+- [x] One 26.x binary for 26.1 – 26.4.1, relocated to `com.griefprevention.fabric.mc26_1` inside the
+      Fabric JAR alongside the 1.21.11 adapter.
 - [x] Data-driven adapter selection (`fabric-adapters.properties`) and a mixin gate so only the selected
       adapter's mixins apply.
 - [x] Boot smoke per release through the official Fabric server launcher, with forced mixin application.
@@ -45,8 +45,6 @@ a new adapter module when a release breaks too much for one binary.
 
 ### Later
 
-- Split the jar. All loaders share one file for now, at the largest size SpigotMC is known to accept. The
-  planned Hytale port is when it gets broken up.
 - Move the Fabric claim callbacks (`ClaimCreatedCallback`, …) to a version-neutral API package that
   takes only core types, so Fabric addons need not target one adapter's package.
 
@@ -139,7 +137,7 @@ and Forge, including the 1.20.1 that NeoForge shared with it.
       switches the modification tool to restoration mode. Restores natural biome surface, removes player-placed blocks,
       walls, and floating artifacts, fills holes in natural terrain, and respects existing claims (unless in aggressive mode).
 
-### Still missing
+### Economy and claim maintenance
 
 - [x] Buying and selling claim blocks (`/buyclaimblocks`, `/sellclaimblocks`, `/claim buyblocks|sellblocks`): `GriefPrevention.Economy.*` config, messages and `griefprevention.buysellclaimblocks` parity; Fabric has no Vault/economy provider so commands validate config/amounts and report `EconomyDisabled` or `EconomyNoVault` instead of performing transactions. `/siege` remains missing.
 - [x] Chat-keyword educator for players who type "trapped" or "stuck" in chat without a slash (the `/trapped` command itself is complete).
@@ -208,7 +206,7 @@ Also found while porting, and handled more strictly on Fabric:
 | Silverfish, rabbits, ravagers and withers changing blocks | Silverfish waking/merging and rabbit crop mutation respect the global switches. The common block-destruction hook checks ravagers and withers without optional per-mob injection points. Withers respect the global claimed-explosion switch and the claim's wither toggle. |
 | Mob melee and environmental damage | Damage hooks cover living entities, armor stands and block-attached decorations as well as melee/projectile entry points. Claimed tamed pets retain environmental protection; villagers can still be attacked by zombies/raiders. |
 | Splash and lingering potions | Duration effects and instant healing/harming are checked separately. Harmful effects respect creature trust and player PvP zones/immunity; jump boost and weaving also require permission on claimed creatures. |
-| Open inventories | Recheck block and entity positions on slot clicks, including both chest halves. A storage cart can cross a claim boundary while its menu stays open. Entity inventories follow container trust even when block use is unrestricted. |
+| Open inventories | Check both halves before opening a [double chest](../legacy-tests/modern/README.md#double-chests-across-a-subdivision), including while holding a block. Recheck block and entity positions on slot clicks. A storage cart can cross a claim boundary while its menu stays open. Entity inventories follow container trust even when block use is unrestricted. |
 | Hoppers and death loot | Normal dropped-item collection works in claims. Reserved death drops cannot be collected by hoppers or hopper minecarts or destroyed by damage. `Claims.HoppersRequireBuildTrust` gates transfers across claim boundaries, including both halves of double chests and loose items that overlap a hopper or hopper minecart. The setting defaults to false. Death-drop ownership uses `ProtectItemsDroppedOnDeath.PvPWorlds` / `NonPvPWorlds`. |
 | Sulfur cube and cushion edges | Sulfur cube movement is not confined, as on Paper: cubes may be walked/pushed in and out of claims, and the hit and damage checks protect them from the claim they are currently in. `Claims.PreventCushionMount` optionally requires container trust to sit on a claimed cushion. |
 | Fresh-spawn PvP immunity | Empty-inventory joins and death respawns gain immunity with `PvP.ProtectFreshSpawns`; inventory acquisition, creative mode or `griefprevention.nopvpimmunity` ends/bypasses it. Immune players cannot attack or be attacked by other players. |
