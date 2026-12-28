@@ -127,10 +127,14 @@ func main() {
 				}
 			case *packet.Text:
 				fmt.Println("TEXT", m.Message, m.Parameters)
+			case *packet.AddActor:
+				if strings.HasSuffix(m.EntityType, "_minecart") {
+					fmt.Println("CART", m.EntityType, m.EntityRuntimeID, m.EntityUniqueID, m.Position)
+				}
 			case *packet.ContainerOpen:
 				win = m
 				chest = nil
-				fmt.Printf("OPEN %d %d %v\n", m.WindowID, m.ContainerType, m.ContainerPosition)
+				fmt.Printf("OPEN %d %d %v %d\n", m.WindowID, m.ContainerType, m.ContainerPosition, m.ContainerEntityUniqueID)
 			case *packet.ContainerClose:
 				win = nil
 				fmt.Println("CLOSE", m.WindowID)
@@ -223,6 +227,13 @@ func main() {
 				request -= 2
 				r := protocol.ItemStackRequest{RequestID: request, Actions: []protocol.StackRequestAction{a}, FilterCause: -1}
 				must(c.WritePacket(&packet.ItemStackRequest{Requests: []protocol.ItemStackRequest{r}}))
+			} else if strings.HasPrefix(line, "interact ") {
+				var target uint64
+				_, err := fmt.Sscanf(line, "interact %d", &target)
+				must(err)
+				use := protocol.UseItemOnEntityTransactionData{TargetEntityRuntimeID: target, ActionType: protocol.UseItemOnEntityActionInteract, HeldItem: held, Position: pos}
+				must(c.WritePacket(&packet.InventoryTransaction{TransactionData: &use}))
+				fmt.Println("INTERACT", target)
 			} else if strings.HasPrefix(line, "attack ") {
 				var target uint64
 				_, err := fmt.Sscanf(line, "attack %d", &target)

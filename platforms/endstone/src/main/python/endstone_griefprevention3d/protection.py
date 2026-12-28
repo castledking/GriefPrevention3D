@@ -1,4 +1,5 @@
 """Translate native, cancellable events into GP3D decisions."""
+from dataclasses import dataclass
 from functools import wraps
 from time import monotonic
 
@@ -6,8 +7,8 @@ from endstone import Player
 from endstone.event import (
     ActorDamageEvent, ActorExplodeEvent, BlockBreakEvent, BlockExplodeEvent, BlockFormEvent, BlockFromToEvent,
     BlockPistonExtendEvent, BlockPistonRetractEvent, BlockPlaceEvent, EventPriority,
-    PacketSendEvent, PlayerDeathEvent, PlayerDimensionChangeEvent, PlayerDropItemEvent, PlayerInteractActorEvent,
-    PlayerInteractEvent, PlayerItemHeldEvent, event_handler,
+    PacketReceiveEvent, PacketSendEvent, PlayerDeathEvent, PlayerDimensionChangeEvent, PlayerDropItemEvent,
+    PlayerInteractActorEvent, PlayerInteractEvent, PlayerItemHeldEvent, event_handler,
 )
 from endstone.level import Dimension
 
@@ -44,6 +45,8 @@ def guard(method):
 
 
 CHESTS = {"minecraft:chest", "minecraft:trapped_chest"}
+CARTS = {"minecraft:chest_minecart", "minecraft:hopper_minecart"}
+RAILS = {"minecraft:rail", "minecraft:golden_rail", "minecraft:detector_rail", "minecraft:activator_rail"}
 IGNITERS = {"minecraft:flint_and_steel", "minecraft:fire_charge", "minecraft:lava_bucket"}
 CONTAINERS = CHESTS | {
     "minecraft:barrel", "minecraft:furnace", "minecraft:lit_furnace", "minecraft:blast_furnace",
@@ -76,6 +79,15 @@ def faces(block, offset):
 
 
 def connected(block, other, offset):
+    # A hopper cart can extract from above the track without a transfer
+    # event. Hoppers can also drain a cart sitting on a rail above them.
+    if block.type in RAILS or other.type in RAILS:
+        if not offset[1]:
+            return False
+        lower, upper = (block.type, other.type) if offset[1] > 0 else (other.type, block.type)
+        return (lower in RAILS and container(upper)) or (lower == "minecraft:hopper" and upper in RAILS)
+    if not container(block.type) or not container(other.type):
+        return False
     return transfers(block, offset) or transfers(other, tuple(-n for n in offset))
 
 
@@ -83,7 +95,7 @@ def automated_chest(block, x, z, chunks):
     for dx, dy, dz in FACES:
         if ((x + dx) >> 4, (z + dz) >> 4) not in chunks:
             return None
-        if transfers(block.get_relative(dx, dy, dz), (-dx, -dy, -dz)):
+        if connected(block, block.get_relative(dx, dy, dz), (dx, dy, dz)):
             return True
     return False
 
@@ -148,10 +160,8 @@ def inspect_boundary(dimension, columns, floor, ceiling):
                 other = block.get_relative(*offset)
                 if other.type == DISPENSER and faces(other, (-dx, -dy, -dz)):
                     return "dispenser"
-                if not container(kind) or not container(other.type):
-                    continue
                 if connected(block, other, offset):
-                    return "linked"
+                    return "rail" if kind in RAILS or other.type in RAILS else "linked"
                 # Either half of a double chest can feed a hopper on its own side.
                 if not dy and block.type in CHESTS and other.type == block.type:
                     halves = automated_chest(block, x, z, chunks), automated_chest(other, x + dx, z + dz, chunks)
@@ -164,6 +174,14 @@ def inspect_boundary(dimension, columns, floor, ceiling):
 
 def item_name(stack):
     return stack.type if isinstance(stack.type, str) else stack.type.id
+
+
+@dataclass
+class ContainerView:
+    dimension: str
+    pos: tuple[int, int, int]
+    neighbors: tuple = ()
+    cart_id: int | None = None
 
 
 class Protection:
@@ -189,26 +207,56 @@ class Protection:
         if event.packet_id == 46:
             origin = self.pending.pop(token, None)
             if origin:
-                self.viewers[token] = (window, *origin)
+                self.viewers[token] = (window, origin)
         elif token in self.viewers and self.viewers[token][0] == window:
             self.forget(token)
 
+    def _can_view(self, player, view, movement=False):
+        if view.cart_id is not None:
+            # Never keep a native entity reference across ticks. A cart may be
+            # removed, unloaded or moved while its inventory is still open.
+            dimension = player.dimension
+            if world(dimension) != view.dimension:
+                return False
+            cart = next((a for a in dimension.actors if a.id == view.cart_id), None)
+            if cart is None or not cart.is_valid or cart.type not in CARTS:
+                return False
+            current = point(cart.location)
+            if movement and current == view.pos:
+                return True
+            view.pos = current
+        if not self.plugin.request("use", player, world=view.dimension, point=view.pos)["allowed"]:
+            return False
+        return not view.neighbors or self.plugin.request(
+            "cross", world=view.dimension, point=view.pos, targets=view.neighbors)["allowed"]
+
+    def _check_viewer(self, player, token, view, movement=False):
+        if self._can_view(player, view, movement):
+            return True
+        # Endstone 0.11 has no server-side inventory close. A client-only close
+        # leaves the server accepting item transfers against the previous menu.
+        self.forget(token)
+        player.kick("Container access changed. Reconnect to continue playing.")
+        return False
+
     def recheck(self):
-        if not self.viewers:
-            return
-        for player in self.plugin.server.online_players:
-            token = str(player.runtime_id)
-            if token not in self.viewers:
-                continue
-            _, dimension, pos, neighbors = self.viewers[token]
-            allowed = self.plugin.request("use", player, world=dimension, point=pos)["allowed"]
-            if neighbors and allowed:
-                allowed = self.plugin.request("cross", world=dimension, point=pos, targets=neighbors)["allowed"]
-            if not allowed:
-                # Endstone 0.11 has no server-side inventory close. A client-only close
-                # leaves the server accepting item transfers against the previous menu.
-                self.forget(token)
-                player.kick("Container access changed. Reconnect to continue playing.")
+        if self.viewers:
+            for player in self.plugin.server.online_players:
+                token = str(player.runtime_id)
+                if token in self.viewers:
+                    self._check_viewer(player, token, self.viewers[token][1])
+
+    @guard
+    def cart_transfer(self, event: PacketReceiveEvent):
+        # Bedrock 26.71 InventoryTransaction, PlayerAuthInput (can carry a
+        # stack request) and ItemStackRequest. Check before the server acts.
+        if not self.viewers or event.packet_id not in (30, 144, 147) or not event.player:
+            return True
+        token = str(event.player.runtime_id)
+        if token not in self.viewers:
+            return True
+        view = self.viewers[token][1]
+        return view.cart_id is None or self._check_viewer(event.player, token, view, movement=event.packet_id == 144)
 
     def allowed(self, op, loc, player=None, targets=()):
         result = self.plugin.request(op, player, loc, targets=targets)
@@ -235,7 +283,7 @@ class Protection:
     def inventory_links(cls, destination, state):
         # Endstone 0.11 has no transfer event. Check either placement order, including
         # a container moved next to an existing hopper by a piston within the same plot.
-        if not container(state.type):
+        if not container(state.type) and state.type not in RAILS:
             return []
         targets = cls.adjacent_chests(destination, state.type)
         for dx, dy, dz in FACES:
@@ -244,8 +292,6 @@ class Protection:
             # dispenser, including air that could receive fire or a bucket.
             if state.type == DISPENSER and faces(state, (dx, dy, dz)):
                 targets.append(point(other.location))
-            if not container(other.type):
-                continue
             if connected(state, other, (dx, dy, dz)):
                 targets.append(point(other.location))
                 targets.extend(cls.adjacent_chests(other, other.type))
@@ -296,7 +342,7 @@ class Protection:
             if not player.is_sneaking or not item:
                 if not self.allowed("use", block.location, player):
                     return False
-                self.pending[token] = (world(block.dimension), point(block.location), neighbors)
+                self.pending[token] = ContainerView(world(block.dimension), point(block.location), tuple(neighbors))
                 return True
         if kind == "minecraft:lever" or kind.endswith(("_button", "_door", "_trapdoor", "_fence_gate")):
             if not player.is_sneaking or not item:
@@ -344,7 +390,15 @@ class Protection:
 
     @guard
     def entity(self, event: PlayerInteractActorEvent):
-        return self.allowed("build", event.actor.location, event.player)
+        actor, player = event.actor, event.player
+        token = str(player.runtime_id)
+        self.pending.pop(token, None)
+        if actor.type not in CARTS:
+            return self.allowed("build", actor.location, player)
+        if not self.allowed("use", actor.location, player):
+            return False
+        self.pending[token] = ContainerView(world(actor.dimension), point(actor.location), cart_id=actor.id)
+        return True
 
     @guard
     def damage(self, event: ActorDamageEvent):
@@ -402,7 +456,7 @@ class Protection:
             targets.append(point(block.location))
             if not pulling and block.type == "minecraft:air":
                 break
-            if container(block.type) and distance not in (-1, 13):
+            if (container(block.type) or block.type in RAILS) and distance not in (-1, 13):
                 destination = event.block.get_relative(event.direction, distance + 1)
                 targets.extend(self.inventory_links(destination, block))
         return self.allowed("cross", event.block.location, targets=targets)

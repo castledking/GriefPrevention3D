@@ -634,6 +634,55 @@ class ClaimTests(unittest.TestCase):
         hooks.retract(event)
         event.cancel.assert_not_called()
 
+    def test_cart_window_follows_current_location_and_ends_on_lost_container_trust(self):
+        self.command("claim")
+        dimension = SimpleNamespace(type=Dimension.Type.OVERWORLD, level=SimpleNamespace(name="Bedrock level"))
+        player = SimpleNamespace(runtime_id=7, dimension=dimension, kick=Mock())
+        loc = SimpleNamespace(block_x=6, block_y=-12, block_z=0, dimension=dimension)
+        cart = SimpleNamespace(id=12, type="minecraft:chest_minecart", dimension=dimension, location=loc, is_valid=True)
+        dimension.actors = [cart]
+
+        def request(op, viewer, location=None, **fields):
+            if location:
+                fields.update(world=world(location.dimension), point=(location.block_x, location.block_y, location.block_z))
+            return self.engine.call(op, session="b", **fields)
+
+        plugin = SimpleNamespace(request=request, show=Mock(), server=SimpleNamespace(online_players=[player]))
+        hooks = Protection(plugin)
+        interact = SimpleNamespace(actor=cart, player=player, cancel=Mock())
+        window = SimpleNamespace(packet_id=46, payload=bytes([9]), player=player)
+        for packet_id in (30, 144, 147):
+            loc.block_x = 6
+            hooks.entity(interact)
+            interact.cancel.assert_not_called()
+            hooks.window(window)
+            incoming = SimpleNamespace(packet_id=packet_id, player=player, cancel=Mock())
+            hooks.cart_transfer(incoming)
+            incoming.cancel.assert_not_called()
+            loc.block_x = 5
+            hooks.cart_transfer(incoming)
+            incoming.cancel.assert_called_once()
+            player.kick.assert_called_once()
+            player.kick.reset_mock()
+            self.assertFalse(hooks.viewers)
+
+        self.command("containertrust", "Other Player")
+        cart.type = "minecraft:hopper_minecart"
+        hooks.entity(interact)
+        interact.cancel.assert_not_called()
+        hooks.window(window)
+        hooks.recheck()
+        player.kick.assert_not_called()
+        # A different close must not untrack the cart. Removing the cart
+        # cannot transfer viewing rights to another cart at the same block.
+        hooks.window(SimpleNamespace(packet_id=47, payload=bytes([8]), player=player))
+        cart.id = 13
+        hooks.recheck()
+        player.kick.assert_called_once()
+        cart.type = "minecraft:armor_stand"
+        hooks.entity(interact)
+        interact.cancel.assert_called_once()
+
     def test_inventory_placement_checks_existing_and_new_automation(self):
         self.command("claim")
         blocks = {}
@@ -681,6 +730,11 @@ class ClaimTests(unittest.TestCase):
         self.assertCountEqual(hooks.inventory_links(pos, pos), [(6, -11, 0), (5, -11, 0)])
         blocks[5, -11, 0] = "trapped_chest", None
         self.assertEqual(hooks.inventory_links(pos, pos), [(6, -11, 0)])
+        for rail in ("rail", "golden_rail", "activator_rail", "detector_rail"):
+            blocks[6, -12, 0] = rail, None
+            track, chest = block(6, -12, 0), block(6, -11, 0)
+            self.assertEqual(hooks.inventory_links(track, track), [(6, -11, 0)])
+            self.assertEqual(hooks.inventory_links(chest, chest), [(6, -12, 0)])
 
     def test_existing_automation_inspects_only_boundary_blocks_and_permits_unconnected_neighbors(self):
         blocks = {}
@@ -709,6 +763,13 @@ class ClaimTests(unittest.TestCase):
         self.assertEqual("clear", inspect_boundary(world, columns, -3, -1))
         blocks[2, -3, 0] = "hopper", 0
         self.assertEqual("linked", inspect_boundary(world, columns, -3, -1))
+        blocks[2, -3, 0] = "rail", None
+        self.assertEqual("linked", inspect_boundary(world, columns, -3, -1))
+        blocks.clear()
+        blocks[0, -4, 0] = "hopper", 0
+        blocks[0, -3, 0] = "detector_rail", None
+        self.assertEqual("rail", inspect_boundary(world, columns, -3, -1))
+        self.assertEqual("clear", inspect_boundary(world, columns, -4, -1))
         blocks.clear()
         blocks[0, -3, 0] = "chest", None
         blocks[0, -4, 0] = "hopper", 0

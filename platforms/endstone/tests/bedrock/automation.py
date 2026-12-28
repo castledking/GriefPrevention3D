@@ -27,6 +27,50 @@ def wide_boundary(server, owner, staff):
     log('PASS 13x13 full-height plot checked high hopper and outside dispenser, reversed outputs allowed')
 
 
+def cart_intake(server, owner, guest):
+    # The rail is inside the proposed room. Only the chest is above its ceiling.
+    server.send('fill -2 200 1 2 200 1 stone', 'blocks filled')
+    for x in (-2, 2):
+        server.send(f'setblock {x} 201 1 stone', 'Block placed')
+    server.send('fill -1 201 1 1 201 1 golden_rail ["rail_direction"=1]', 'blocks filled')
+    server.send('setblock 1 201 1 rail ["rail_direction"=1]', 'Block placed')
+    server.send('setblock 1 202 1 chest', 'Block placed')
+    server.send('replaceitem block 1 202 1 slot.container 0 diamond 3', 'Replaced')
+    denial = 'This boundary separates a rail from a connected inventory'
+    owner.send('/claim sub 1 2', denial)
+    server.send('setblock 1 201 1 air', 'Block placed')
+    owner.send('/claim sub 1 2', 'Subdivision created')
+    owner.send('/trust TestGuest', 'Granted TestGuest')
+    server.send('give TestGuest rail 2')
+    guest.wait(r'SLOT \d+ 2')
+    guest.send('click 1 200 1', 'ACT click')
+    check_block(server, '1 201 1', 'air')
+    server.send('clear TestGuest rail 0 0', 'TestGuest has 2 items')
+    log('PASS proposed ceiling and guest rail placement both protected the chest above the room')
+
+    owner.send('/claim resize 1 3', 'Claim resized')
+    guest.send('click 1 200 1', 'ACT click')
+    guest.wait(r'SLOT \d+ 1')
+    check_block(server, '1 201 1', 'rail')
+    owner.send('/claim resize 1 2', denial)
+    server.send('summon hopper_minecart -0.5 201 1.5', 'successfully summoned')
+    cart = guest.wait('CART minecraft:hopper_minecart').split()[2]
+    server.send('setblock -1 200 1 redstone_block', 'Block placed')
+    time.sleep(1.6)
+    guest.send('interact ' + cart, r'OPEN \d+ 8 \[1 201 1\]')
+    guest.wait('CHEST 3 0')
+    guest.send('take 0', 'RESULT 0 ')
+    guest.send('close', 'CLOSE')
+    server.send('clear TestGuest diamond', 'Cleared the inventory of TestGuest, removing 3 items')
+    server.send('clear TestGuest rail', 'Cleared')
+    log('PASS same-room rail placement and moving hopper cart delivered three diamonds, shrink denied')
+    server.send('kill @e[type=hopper_minecart]')
+    time.sleep(.3)
+    server.send('kill @e[type=item]')
+    server.send('fill -2 200 1 2 202 1 air', 'blocks filled')
+    owner.send('/abandonclaim', 'abandoned')
+
+
 def existing_links(server, owner, guest):
     # Both inventories are in the parent before the room is drawn.
     denied = 'This boundary splits a hopper or dropper connection'
@@ -218,6 +262,7 @@ def exercise(folder, restart):
             return
         wide_boundary(server, owner, join('TestStaff'))
         owner.send('/claim', 'Claim created')
+        cart_intake(server, owner, guest)
         existing_links(server, owner, guest)
         intakes(server, owner, guest)
         server.send('fill -3 200 -2 3 203 3 air', 'blocks filled')

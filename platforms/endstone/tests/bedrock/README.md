@@ -37,6 +37,21 @@ The staff client has no Xbox ID in this isolated world. Bedrock logs `Missing id
 
 These checks exercise server behavior and packet contents. They do not establish client rendering, Xbox identity, public connectivity, or full protection coverage.
 
+## Minecart inventories
+
+Run the separate [minecart fixture](carts.py) with the environment above.
+
+```bash
+bash platforms/endstone/tests/bedrock/run.sh /absolute/path/to/stock/bedrock_server \
+  platforms/endstone/build/dist/endstone_griefprevention3d-20.0.0-py3-none-any.whl --carts
+```
+
+The fixture exercises a chest cart and a hopper cart with two server starts and eight offline client connections, including rejoins. Each open must match the unique ID and block position of the expected cart. Denials wait for the actual permission message, since a chat command can overtake a queued interaction.
+
+- Open in wilderness. Create a claim. Require denials without trust and with access trust alone.
+- With container trust, take three of eight diamonds. Revoke trust with the window open. Verify the guest reconnects with three diamonds and the owner sees five in the cart. Repeat with a closed menu and require the guest to stay online.
+- After restart confirm both saved stacks and denials. Open each cart outside at X=7 and use powered rails to carry it into the claim at X=5. Confirm an untrusted guest loses access and the owner finds all five diamonds inside the claim. Return the cart to X=7, grant container trust and repeat. The guest must receive all five diamonds through the original open window.
+
 ## Hopper and piston tests
 
 Run the [automation fixture](automation.py) with the same environment and a fresh copy of the server.
@@ -47,6 +62,7 @@ bash platforms/endstone/tests/bedrock/run.sh /absolute/path/to/stock/bedrock_ser
 ```
 
 - Staff grants 1,000 bonus blocks to the owner and loses operator status. A hopper pointing at a barrel at Y=243 must stop `/claim 6`. Reverse the hopper and put a dispenser at Y=275 just outside the proposed 13×13 plot with its outlet pointing at air inside. The claim must still fail. Reversing that outlet must allow creation and abandonment.
+- Place a chest at Y=202 over a rail at Y=201. A two-block-high subdivision must fail. Remove the rail and grant the guest build trust in the new room. The denied track placement must leave both rails in the guest's inventory. After enlarging the room to include the chest, place the track and verify that shrinking the room fails. Power a hopper cart down the track and take all three diamonds from it inside the enlarged room.
 - With the player at Y=200, put a hopper facing a barrel at Y=14 across the proposed wall. A full-height `/claim sub 1` must fail. Reverse the outlet and repeat. The subdivision must succeed, then allow abandonment.
 - Before the 3D subdivision exists, install a hopper at Y=202 under a parent chest at Y=203. On the previous build the guest could take three diamonds through this hopper after the owner created a room ending at Y=202 and granted local build trust. The new fixture requires `/claim sub 1 3` at Y=200 to fail. Install a dropper facing a barrel through the proposed wall. Even a taller room must fail until the dropper faces away.
 - Create the four-block-high room and trust the guest. Shrinking it through the hopper link must fail. Verify the guest can still open the top chest and retrieve three diamonds through the hopper. Remove the hopper and retry `/claim resize 1 3`. Afterward the guest must lose access to the chest.
