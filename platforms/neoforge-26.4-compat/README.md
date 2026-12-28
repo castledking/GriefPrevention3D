@@ -2,6 +2,36 @@
 
 **Minecraft 26.4 and 26.4.1 remain on release hold.** The 20.0.0 development split now includes the login fix. Install only `GriefPrevention3D-NeoForge-20.0.0.jar` on a test server. The [version check](src/ranged/java/com/griefprevention/neocompat/FilterVersionGate.java) enables it only on the five game and loader pairs below. The Universal reference and older adapters remain unchanged.
 
+## December 28 retest
+
+The 2,610,651-byte NeoForge split (SHA-256 `7b98df159dadd37e2706764da2381de85b8350ce5fff59f1705bafe52427e22b`) passed two protection runs on each of the five builds in the December 27 table. One used GP3D alone and the other added the optional payload fixture below. Both used normal startup, default transport and compression. Each run verified 124 joins and departures by player name over two boots.
+
+Across the ten runs, all 1,240 joins had matching departures without retries. The clients verified 300 payload exchanges, 40 offline trust swaps, 240 movement checks and the resident protection scenarios, including open chest revocation, water, pistons and TNT. No duplicate or missing filter errors or movement warnings occurred. The isolated Linux hosts logged offline service discovery failures and a debug appender error loading the macOS/BSD kqueue library.
+
+Separate Java NIO checks with compression off recorded 50 more joins and matching departures. All five builds enabled the filter, with one server-thread and two event-loop registrations per connection. The excluded 26.4.0.33-beta booted with the filter off. These tests cover the named builds and a server mod with optional payloads. Full NeoForge client negotiation, authenticated accounts and other networking mods remain unverified.
+
+### Optional mod payloads
+
+The [echo fixture](tests/echo/EchoMod.java) is a separate test mod for the [modern client runner](../legacy-tests/modern/smoke.py). It registers one optional play payload using NeoForge's public API. In each batch, half of the visitors register the channel and send a unique sequence number. The client must receive exactly one matching reply before the mod's chat confirmation. The others join without that channel. Each returning name switches roles on the next batch, including both visitors whose container trust changes while offline.
+
+To repeat on Linux, supply JDK 25, an installed NeoForge server with an accepted EULA and the development split. Compile the fixture outside the project build. Keep it out of live servers and distribution files.
+
+```bash
+server=/path/to/26.4.1-26.4.1.7-beta
+gp=build/experimental/split/GriefPrevention3D-NeoForge-20.0.0.jar
+fixture=platforms/neoforge-26.4-compat/tests/echo
+scratch=$(mktemp -d)
+classpath=$(find "$server/libraries" -type f -name '*.jar' -printf '%p:' | sed 's/:$//')
+javac -proc:none -classpath "$classpath" -d "$scratch/classes" "$fixture/EchoMod.java"
+jar cf "$scratch/echo.jar" -C "$fixture" META-INF -C "$scratch/classes" test
+python3 -B platforms/legacy-tests/modern/smoke.py 26.4.1 "$gp" \
+  --server-dir "$server" --platform neoforge --normal-startup \
+  --protection --churn-pairs 30 --concurrent-pairs 5 --rejoin-trust \
+  --neo-echo-test-jar "$scratch/echo.jar"
+```
+
+Omit the final option to run the same protection checks with GP3D alone. Change both the Minecraft version and the server directory for 26.4.
+
 ## December 27 development build
 
 The unmodified control reproduced the [upstream login race](https://github.com/neoforged/NeoForge/issues/3879) on all five builds. Two failed during simultaneous logins alone. Three completed those 60 logins and then failed with the same duplicate handler during gameplay. Each of the two split columns reports successful joins **and** matching departures across two boots, without retries.

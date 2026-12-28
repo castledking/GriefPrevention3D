@@ -17,7 +17,7 @@ import time
 import urllib.request
 from zipfile import ZipFile
 
-from client26 import VERSIONS, connect, glow, protection, varint
+from client26 import VERSIONS, connect, glow, protection, string, varint
 from shaped import shaped_subdivisions, verify_saved_shape, verify_saved_nested
 
 INSTALLER = "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-installer/0.15.1/quilt-installer-0.15.1.jar"
@@ -78,7 +78,34 @@ def returning_visitors(step, owner, first, second, console):
         print(f"Verified offline trust swap and diamond counts for {first.name} and {second.name}", flush=True)
 
 
-def concurrent_logins(wire, port, total, pairs, console, wait_for, *, gameplay=None, owner=None):
+def optional_channel(player, sequence):
+    """Check an independent NeoForge mod's optional play payload on 26.4/26.4.1."""
+    channel = "gp3d_echo_test:ping"
+    prefix = string(channel)
+    request = prefix + varint(sequence)
+    replies = []
+
+    class Observer:
+        def observe(self, wire, packet_id, frame):
+            if packet_id == 25:  # clientbound custom payload
+                data = frame.read()
+                if data.startswith(prefix):
+                    replies.append(data)
+
+    previous = player.markers
+    player.markers = Observer()
+    try:
+        player.send(22, string("minecraft:register") + channel.encode("ascii"))
+        player.send(22, request)
+        player.wait("chat", b"neo test ping accepted")
+        if replies != [request]:
+            raise RuntimeError(f"Expected one echo of {sequence} for {player.name}, got {replies!r}")
+    finally:
+        player.markers = previous
+    print(f"Verified optional channel for {player.name} sequence {sequence}", flush=True)
+
+
+def concurrent_logins(wire, port, total, pairs, console, wait_for, *, gameplay=None, owner=None, echo=False):
     """Overlap the configuration-to-play transitions of several local clients."""
     names = [f"LegacyQA{i:02}" for i in range(2 * pairs)]
     residents = 2 if gameplay else 0
@@ -89,11 +116,16 @@ def concurrent_logins(wire, port, total, pairs, console, wait_for, *, gameplay=N
                 # cleanup, even if one login failed while others were connecting.
                 ready = threading.Barrier(len(names) + (1 if gameplay else 0))
 
-                def join(name, stack):
+                def join(index, name, stack):
                     ready.wait(timeout=15)
-                    return stack.enter_context(connect(wire, port, name))
+                    player = stack.enter_context(connect(wire, port, name))
+                    # Alternate the role of each returning name on every batch.
+                    if echo and (index + start // pairs) % 2 == 0:
+                        optional_channel(player, 2 * start + index)
+                    return player
 
-                futures = [pool.submit(join, name, sessions.enter_context(ExitStack())) for name in names]
+                futures = [pool.submit(join, i, name, sessions.enter_context(ExitStack()))
+                           for i, name in enumerate(names)]
                 try:
                     if gameplay:
                         # The controller alone reads console replies. Start its trust
@@ -303,7 +335,8 @@ def run(args, directory, port, phase, launch):
 
             def churn(gameplay, owner):
                 concurrent_logins(wire, port, args.churn_pairs, args.concurrent_pairs, console, wait_for,
-                                  gameplay=gameplay, owner=owner if args.rejoin_trust else None)
+                                  gameplay=gameplay, owner=owner if args.rejoin_trust else None,
+                                  echo=bool(args.neo_echo_test_jar))
 
             protection(wire, port, phase, console, not args.allow_cross_claim_hoppers,
                        churn=churn if args.churn_pairs else None)
@@ -414,6 +447,8 @@ def main():
                         help="Verify the login mixin in a single experimental 26.4 NeoForge server JAR")
     compat.add_argument("--neo-ranged", action="store_true",
                         help="Check the ranged JAR's filter decision against the installed NeoForge version")
+    parser.add_argument("--neo-echo-test-jar", type=Path,
+                        help="Add the optional payload fixture to NeoForge 26.4/26.4.1 protection runs")
     parser.add_argument("--quilt-standalone", action="store_true",
                         help="Use the dedicated Quilt 26.4 adapter without Fabric API")
     mode = parser.add_mutually_exclusive_group()
@@ -440,7 +475,10 @@ def main():
     if args.rejoin_trust and (not args.churn_pairs or args.churn_pairs % (3 * args.concurrent_pairs)):
         parser.error("--rejoin-trust requires groups of three --churn-pairs batches")
     if args.normal_startup and (not args.churn_pairs or args.neo_compat or args.neo_standalone or args.neo_ranged):
-        parser.error("--normal-startup requires --churn-pairs and a single JAR without --neo-* verification flags")
+        parser.error("--normal-startup requires --churn-pairs without GP3D verification flags")
+    if args.neo_echo_test_jar and (args.platform != "neoforge" or args.minecraft not in ("26.4", "26.4.1")
+                                  or not args.churn_pairs):
+        parser.error("--neo-echo-test-jar requires NeoForge 26.4 or 26.4.1 and --churn-pairs")
     if args.allow_cross_claim_hoppers and not args.protection:
         parser.error("--allow-cross-claim-hoppers requires --protection")
     if args.menu and (args.platform == "neoforge" or args.minecraft not in ("1.14", "1.14.4", "1.15.2", "1.16.5")):
@@ -484,7 +522,8 @@ def main():
     print(f"Testing {args.platform} {args.minecraft} with "
           f"{'Java NIO' if args.nio else 'default transport'}, "
           f"{'no compression' if args.no_compression else 'default compression'} and "
-          + (", ".join(jar.name for jar in (args.jar, args.neo_compat) if jar) or "no mods"), flush=True)
+          + (", ".join(jar.name for jar in (args.jar, args.neo_compat, args.neo_echo_test_jar) if jar)
+             or "no mods"), flush=True)
     if args.normal_startup:
         print("Normal startup without GP3D Mixin diagnostics", flush=True)
     build = Path("build/modern-client-test").resolve()
@@ -529,6 +568,8 @@ def main():
                 shutil.copy(jar, server / "mods")
         if args.neo_compat:
             shutil.copy(args.neo_compat, server / "mods")
+        if args.neo_echo_test_jar:
+            shutil.copy(args.neo_echo_test_jar, server / "mods")
         if args.jar:
             shutil.copy(args.jar, server / "mods")
             config = server / "plugins/GriefPreventionData/config.yml"
