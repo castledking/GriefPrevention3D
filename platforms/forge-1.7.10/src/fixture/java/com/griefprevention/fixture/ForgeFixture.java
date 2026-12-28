@@ -22,6 +22,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntityDispenser;
 import net.minecraft.tileentity.TileEntityHopper;
+import net.minecraft.world.NextTickListEntry;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.MinecraftForge;
@@ -34,6 +35,7 @@ import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.world.BlockEvent;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Random;
 
 /** Test-only mod. Never added to the GP3D artifact. Uses the real event bus and vanilla world tick. */
@@ -43,6 +45,7 @@ public final class ForgeFixture
     // Keep the saved chest far outside spawn and all player view distances.
     private static final int DISTANT_X = 16384 + 8;
     private static Block machine;
+    private static Block timer;
 
     @Mod.EventHandler public void init(FMLPreInitializationEvent event)
     {
@@ -51,10 +54,18 @@ public final class ForgeFixture
             @Override public TileEntity func_149915_a(World world, int meta) { return new Machine(); }
         }.func_149663_c("gp3d_test_machine");
         GameRegistry.registerBlock(machine, "gp3d_test_machine");
+        timer = new Block(Material.field_151576_e) {}.func_149663_c("gp3d_test_timer");
+        GameRegistry.registerBlock(timer, "gp3d_test_timer");
         GameRegistry.registerTileEntity(Machine.class, "gp3d_test_tile");
         MachineProbe.register();
         QueuedProbe.register();
         RandomProbe.register();
+    }
+
+    private static boolean queued(World world, int x, int y, int z)
+    {
+        List<?> ticks = world.func_72920_a(world.func_72938_d(x, z), false);
+        return ticks != null && ticks.contains(new NextTickListEntry(x, y, z, timer));
     }
 
     public static final class Machine extends QueuedProbe.Source
@@ -77,6 +88,13 @@ public final class ForgeFixture
                 check(world.func_147439_a(DISTANT_X, 4, 8) == Blocks.field_150486_ae, "saved chest block");
                 IInventory chest = (IInventory) world.func_147438_o(DISTANT_X, 4, 8);
                 check(chest != null && diamonds(chest) == 13, "saved chest contents after machine load");
+                check(queued(world, DISTANT_X + 1, 4, 8), "saved timer after machine load");
+                // A direct call to the loader's public queue method is still a machine action.
+                world.func_147446_b(6, 8, 2, timer, 12000, 0);
+                world.func_147446_b(2, 8, 0, timer, 12000, 0);
+                check(queued(world, 6, 8, 2), "local timer missing");
+                check(!queued(world, 2, 8, 0), "machine queued foreign timer via load path");
+                System.out.println("GP3D restored saved timer and denied foreign scheduling");
                 check(world.func_147438_o(2, 4, 0) == null, "machine scope lost during chunk load");
                 System.out.println("GP3D machine loaded saved chest and retained claim protection");
             }
@@ -256,10 +274,14 @@ public final class ForgeFixture
                     break;
                 case "platform": w.func_147449_b(23, 5, 7, Blocks.field_150348_b); break;
                 case "seedDistantChest":
+                    w.func_147449_b(DISTANT_X + 1, 4, 8, timer);
+                    w.func_147446_b(DISTANT_X + 1, 4, 8, timer, 12000, 0);
                     w.func_147449_b(DISTANT_X, 4, 8, Blocks.field_150486_ae);
                     ((IInventory) w.func_147438_o(DISTANT_X, 4, 8)).func_70299_a(0, new ItemStack(Items.field_151045_i, 13));
                     break;
                 case "loadDistantChest":
+                    w.func_147449_b(6, 8, 2, timer);
+                    w.func_147449_b(2, 8, 0, timer);
                     ((Machine) w.func_147438_o(6, 4, 2)).loadSavedChest = true;
                     break;
                 case "rails":

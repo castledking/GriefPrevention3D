@@ -206,6 +206,9 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                 MethodInsnNode add = requireCall(method, "net/minecraft/world/chunk/Chunk", "func_150813_a", "(" + TILE + ")V");
                 method.instructions.set(add, new MethodInsnNode(INVOKESTATIC, MACHINE, "restoreTile",
                         "(" + CHUNK + TILE + ")V", false));
+                MethodInsnNode tick = requireCall(method, "net/minecraft/world/World", "func_147446_b", "(III" + BLOCK + "II)V");
+                method.instructions.set(tick, new MethodInsnNode(INVOKESTATIC, MACHINE, "restoreTick",
+                        "(" + WORLD + "III" + BLOCK + "II)V", false));
                 changes++;
             }
             if (chunk)
@@ -232,20 +235,25 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                 }
             }
             if (server && (key.equals("func_147454_a(III" + BLOCK + "II)V")
+                    || key.equals("func_147446_b(III" + BLOCK + "II)V")
                     || key.equals("func_72955_a(Z)Z") || key.equals("func_147456_g()V")))
             {
-                // Immediate, pending and random ticks invoke the same Block.updateTick.
-                // Only the priority overload is also a scheduling entry point.
-                if (method.name.equals("func_147454_a"))
+                // Both scheduling methods are public. Only Anvil's exact restoration
+                // may queue a custom tick on behalf of a different claim.
+                boolean load = method.name.equals("func_147446_b");
+                if (load || method.name.equals("func_147454_a"))
                 {
                     InsnList prefix = new InsnList();
                     prefix.add(new VarInsnNode(ALOAD, 0));
                     for (int i = 1; i <= 3; ++i) prefix.add(new VarInsnNode(ILOAD, i));
                     prefix.add(new VarInsnNode(ALOAD, 4));
-                    prefix.add(new MethodInsnNode(INVOKESTATIC, MACHINE, "schedule", "(" + WORLD + "III" + BLOCK + ")Z", false));
+                    prefix.add(new MethodInsnNode(INVOKESTATIC, MACHINE, load ? "loadTick" : "schedule",
+                            "(" + WORLD + "III" + BLOCK + ")Z", false));
                     insertGuard(method, prefix, RETURN);
                     changes++;
+                    if (load) continue;
                 }
+                // Immediate, pending and random ticks invoke the same Block.updateTick.
                 MethodInsnNode call = requireCall(method, "net/minecraft/block/Block", "func_149674_a", TICK);
                 method.instructions.set(call, new MethodInsnNode(INVOKESTATIC, MACHINE, "scheduled",
                         "(" + BLOCK + TICK.substring(1), false));
@@ -284,7 +292,7 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                     break;
             }
         }
-        int expected = world ? 6 : server ? 4 : chunk ? 5 : inventory ? 4 : fire || lightning ? 2 : custom ? declaredSlots : 1;
+        int expected = world ? 6 : server ? 5 : chunk ? 5 : inventory ? 4 : fire || lightning ? 2 : custom ? declaredSlots : 1;
         if (hopper) expected += machinesOnly ? 1 : 5; // shared insertion, native lookups, drop scan and pickup
         if (changes != expected)
             throw new IllegalStateException("GP3D did not find all required protection hooks in " + type + " (" + changes + ")");

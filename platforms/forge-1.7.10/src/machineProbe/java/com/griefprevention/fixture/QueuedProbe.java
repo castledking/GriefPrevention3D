@@ -57,6 +57,7 @@ final class QueuedProbe
             int y = level(x, restart);
             if (!restart) world.func_147449_b(x, 4, Z, machine);
             world.func_147449_b(x, y, Z, delayed);
+            world.func_147449_b(EDGE, y + 32, Z, delayed);
             world.func_147449_b(EDGE, y, Z, Blocks.field_150348_b);
             world.func_147449_b(EDGE, y + 1, Z, Blocks.field_150486_ae);
             IInventory chest = (IInventory) world.func_147438_o(EDGE, y + 1, Z);
@@ -108,6 +109,9 @@ final class QueuedProbe
                 remote.field_77994_a--;
                 local.field_77994_a--;
             }
+            // A direct call to the public reload API must respect the original boundary.
+            // Keep the allowed request pending through the subsequent resize and restart.
+            func_145831_w().func_147446_b(EDGE, queueLevel + 32, Z, delayed, 12000, 0);
             func_145831_w().func_147464_a(field_145851_c, queueLevel, Z, delayed, 60);
             System.out.println("GP3D machine queued x=" + field_145851_c + " y=" + queueLevel);
             queueLevel = 0;
@@ -125,6 +129,8 @@ final class QueuedProbe
         for (int x : new int[]{EDGE - 2, EDGE + 2})
         {
             int y = level(x, restart);
+            boolean loadQueued = ticks != null && ticks.contains(new NextTickListEntry(EDGE, y + 32, Z, delayed));
+            check(loadQueued == initiallyTogether(x, restart), "direct load queue from " + x + "," + y);
             boolean queued = ticks != null && ticks.contains(new NextTickListEntry(x, y, Z, delayed));
             check(queued == pending, "scheduled update at " + x + "," + y);
             check(world.func_147439_a(x, y + 1, Z) == (pending ? Blocks.field_150350_a : Blocks.field_150340_R),

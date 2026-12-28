@@ -42,6 +42,7 @@ public final class MachineHooks
         private TileEntity machine;
         private Chunk restoringChunk;
         private TileEntity restoringTile;
+        private SavedTick restoringTick;
 
         private Origin(World world, int x, int y, int z)
         {
@@ -140,6 +141,57 @@ public final class MachineHooks
     {
         // A remote machine must not start a protected custom block as a new local actor.
         return MACHINE.get() == null || vanilla(block) || machine(world, x, y, z);
+    }
+
+    private static final class SavedTick
+    {
+        final World world;
+        final int x, y, z;
+        final Block block;
+
+        SavedTick(World world, int x, int y, int z, Block block)
+        {
+            this.world = world;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.block = block;
+        }
+    }
+
+    // Forge loads the queue before publishing this chunk. A normal policy check
+    // here could both discard legitimate ticks and load the same chunk again.
+    public static void restoreTick(World world, int x, int y, int z, Block block, int delay, int priority)
+    {
+        Origin source = MACHINE.get();
+        if (source == null)
+        {
+            world.func_147446_b(x, y, z, block, delay, priority);
+            return;
+        }
+        SavedTick previous = source.restoringTick;
+        source.restoringTick = new SavedTick(world, x, y, z, block);
+        try
+        {
+            world.func_147446_b(x, y, z, block, delay, priority);
+        }
+        finally
+        {
+            source.restoringTick = previous;
+        }
+    }
+
+    public static boolean loadTick(World world, int x, int y, int z, Block block)
+    {
+        Origin source = MACHINE.get();
+        if (source == null) return true;
+        SavedTick tick = source.restoringTick;
+        if (tick != null && tick.world == world && tick.x == x && tick.y == y && tick.z == z && tick.block == block)
+        {
+            source.restoringTick = null;
+            return true;
+        }
+        return schedule(world, x, y, z, block);
     }
 
     public static void scheduled(Block block, World world, int x, int y, int z, Random random)
