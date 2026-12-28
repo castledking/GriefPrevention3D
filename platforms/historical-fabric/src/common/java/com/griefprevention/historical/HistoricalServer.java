@@ -372,8 +372,19 @@ public final class HistoricalServer
             execute((ServerPlayerEntity) player, x, y, z, new String[]{"show"});
             return false;
         }
+        // A held item may still open a chest. Validate the other half before either action.
+        int chest = Game.chestId(level, x, y, z);
+        if (chest != 0)
+        {
+            for (int side = 2; side < 6; side++)
+            {
+                int tx = x + DX[side], tz = z + DZ[side];
+                if (Game.blockId(level, tx, y, tz) != chest || claims.canUse(id, world(level), tx, y, tz)) continue;
+                denied(player, world(level), tx, y, tz, MessageKey.NO_CONTAINERS_PERMISSION);
+                return false;
+            }
+        }
         // Use the weaker trust levels only when no held item can fall through to placement.
-        if (!safeChest(level, x, y, z)) return false;
         if (item == null && Game.container(level, x, y, z))
         {
             if (claims.canUse(id, world(level), x, y, z)) return true;
@@ -398,10 +409,11 @@ public final class HistoricalServer
         return true;
     }
 
-    // A double chest can be opened or drained from either half. Don't cross claim boundaries.
+    // Automation has no viewer trust. A combined inventory must stay within one claim.
     static boolean safeChest(World level, int x, int y, int z)
     {
-        return claims.safeChest(world(level), x, y, z, (tx, ty, tz) -> Game.chest(level, tx, ty, tz));
+        int chest = Game.chestId(level, x, y, z);
+        return chest == 0 || claims.safeChest(world(level), x, y, z, (tx, ty, tz) -> Game.blockId(level, tx, ty, tz) == chest);
     }
 
     public static boolean transfer(World level, int x, int y, int z, int face)

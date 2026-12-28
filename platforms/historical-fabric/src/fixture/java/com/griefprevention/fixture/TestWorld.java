@@ -23,6 +23,7 @@ import static com.griefprevention.fixture.Blocks.put;
 public final class TestWorld
 {
     private static Entity cart;
+    private static int beforeSplit;
 
     public static void run(ServerPlayerEntity player, String action)
     {
@@ -225,6 +226,38 @@ public final class TestWorld
                 cart.remove();
                 cart = null;
                 break;
+            case "splitChest":
+                player.inventory.selectedSlot = 8;
+                player.inventory.items[8] = null;
+                beforeSplit = diamondBlocks(player);
+                put(world, 10, 104, 109, 54, 0);
+                put(world, 11, 104, 109, 54, 0);
+                stock((Inventory) world.getBlockEntity(10, 104, 109));
+                break;
+            case "splitCarried":
+            case "splitRetained":
+                boolean carried = action.equals("splitCarried");
+                verifyWindow(player, (Inventory) world.getBlockEntity(10, 104, 109),
+                        carried ? 90 : 0, beforeSplit + (carried ? 0 : 3), action);
+                break;
+            case "splitTrusted":
+                ItemStack taken = player.inventory.getCursorItem();
+                check(player.menu.slots.size() == 90 && taken != null
+                        && taken.getItem() == new ItemStack(byId(57)).getItem() && taken.size == 5, "trusted click");
+                check(((Inventory) world.getBlockEntity(10, 104, 109)).getItem(1) == null, "trusted transfer");
+                break;
+            case "splitClosed":
+                check(player.menu == player.playerMenu && player.inventory.getCursorItem() == null, "revoked split menu");
+                check(diamondBlocks(player) == beforeSplit + 8, "split chest total");
+                System.out.println("[GP3D test] Split chest verified, 3 returned after creation, 5 after revocation");
+                break;
+            case "trappedNeighbor": // Only 1.7.10 has trapped chests.
+                put(world, 10, 104, 109, 0, 0);
+                put(world, 10, 104, 109, 146, 0);
+                break;
+            case "singleChest":
+                check(player.menu.slots.size() == 63, "trapped and normal chests should not join");
+                break;
             case "stock":
                 put(world, 9, 103, 109, 1, 0);
                 put(world, 9, 105, 109, 0, 0);
@@ -233,7 +266,7 @@ public final class TestWorld
                 break;
             case "revoked":
                 // This must already be closed before the client sends a stale click.
-                check(player.menu == player.playerMenu, "stationary menu after de-op");
+                check(player.menu == player.playerMenu, "stationary menu after access revoked");
                 break;
             case "carried":
             case "retained":
@@ -322,14 +355,21 @@ public final class TestWorld
         inventory.setItem(1, new ItemStack(byId(57), 5));
     }
 
+    private static int diamondBlocks(ServerPlayerEntity player)
+    {
+        ItemStack block = new ItemStack(byId(57));
+        int count = 0;
+        for (ItemStack stack : player.inventory.items)
+            if (stack != null && stack.getItem() == block.getItem()) count += stack.size;
+        return count;
+    }
+
     private static void verifyWindow(ServerPlayerEntity player, Inventory inventory, int slots, int expected, String action)
     {
         boolean open = slots != 0;
         ItemStack cursor = player.inventory.getCursorItem();
         ItemStack block = new ItemStack(byId(57));
-        int count = 0;
-        for (ItemStack stack : player.inventory.items)
-            if (stack != null && stack.getItem() == block.getItem()) count += stack.size;
+        int count = diamondBlocks(player);
         check(open ? player.menu.slots.size() == slots : player.menu == player.playerMenu, "window " + action);
         check(open ? cursor != null && cursor.getItem() == block.getItem() && cursor.size == 3 : cursor == null,
                 "cursor " + action);

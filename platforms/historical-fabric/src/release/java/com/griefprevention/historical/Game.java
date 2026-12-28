@@ -114,10 +114,10 @@ public final class Game
         return world.getBlock(x, y, z) == Blocks.PISTON;
     }
 
-    static boolean chest(World world, int x, int y, int z)
+    static int chestId(World world, int x, int y, int z)
     {
         Block block = world.getBlock(x, y, z);
-        return block == Blocks.CHEST || block == Blocks.TRAPPED_CHEST;
+        return block == Blocks.CHEST || block == Blocks.TRAPPED_CHEST ? Block.getId(block) : 0;
     }
 
     static boolean container(World world, int x, int y, int z)

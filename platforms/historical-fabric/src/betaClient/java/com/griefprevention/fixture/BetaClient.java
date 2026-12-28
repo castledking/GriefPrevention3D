@@ -297,6 +297,33 @@ public final class BetaClient implements Closeable
         System.out.println("Verified scroll volume, restricted child and notch, restart=" + restart);
     }
 
+    private void splitChest(BetaClient guest) throws IOException
+    {
+        fixture("prepare");
+        guest.fixture("splitChest");
+        guest.keepOpen = true;
+        guest.chestAt(11, 104, true);
+        guest.keepOpen = false;
+        guest.take(0, 3);
+        guest.fixture("splitCarried");
+        command("/claim 2", CREATED); // x10 claimed, x11 wilderness
+        guest.fixture("revoked");
+        guest.take(1, 5);
+        guest.fixture("splitRetained");
+        guest.chestAt(11, 104, false);
+        command("/ct GuestTester", "§aGranted GuestTester");
+        guest.chestAt(10, 104, true);
+        guest.keepOpen = true;
+        guest.chestAt(11, 104, true);
+        guest.keepOpen = false;
+        guest.take(1, 5);
+        guest.fixture("splitTrusted");
+        command("/untrust GuestTester", "§aRevoked GuestTester's access to this claim.");
+        guest.fixture("splitClosed");
+        guest.chestAt(11, 104, false);
+        command("/claim abandon", "§aClaim abandoned.");
+    }
+
     private void take(int slot, int count) throws IOException
     {
         InventoryMenuClickSlotPacket click = new InventoryMenuClickSlotPacket();
@@ -620,6 +647,7 @@ public final class BetaClient implements Closeable
                 owner.command("/claim abandon", "§aClaim abandoned.");
                 owner.command("/claim show", "§bNo one has claimed this block.");
                 staffAccess(port, owner);
+                owner.splitChest(guest);
             }
         }
     }

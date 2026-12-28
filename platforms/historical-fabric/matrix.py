@@ -359,6 +359,34 @@ def release_clients(port, restart, log, permissions):
         def take(player, window, slot, count):
             player.send(0x0E, window + struct.pack(">hbhbhbhh", slot, 0, slot + 1, 0, 57, count, 0, -1))
 
+        def split_chest():
+            fixture(owner, "prepare")
+            fixture(guest, "splitChest")
+            # Open the wilderness side and pick up a stack from the side about to be claimed.
+            chest(True, hold=True, at=(11, 104, 109))
+            window = guest.opened[-1][:1]
+            take(guest, window, 0, 3)
+            fixture(guest, "splitCarried")
+            command(owner, "/claim 2", CREATED)  # x10 claimed, x11 wilderness
+            fixture(guest, "revoked")
+            take(guest, window, 1, 5)
+            fixture(guest, "splitRetained")
+            chest(False, at=(11, 104, 109))
+            command(owner, "/ct GuestTester", "§aGranted GuestTester")
+            chest(True, at=(10, 104, 109))
+            chest(True, hold=True, at=(11, 104, 109))
+            take(guest, guest.opened[-1][:1], 1, 5)
+            fixture(guest, "splitTrusted")
+            command(owner, "/untrust GuestTester", "§aRevoked GuestTester's access to this claim.")
+            fixture(guest, "splitClosed")
+            chest(False, at=(11, 104, 109))
+            fixture(guest, "trappedNeighbor")
+            chest(True, hold=True, at=(11, 104, 109))
+            fixture(guest, "singleChest")
+            guest.send(0x0D, guest.opened[-1][:1])
+            chest(False, at=(10, 104, 109))
+            command(owner, "/claim abandon", "§aClaim abandoned.")
+
         def staff_accounts():
             with release_session("StaffTester", port, log) as staff:
                 fixture(staff, "prepare")
@@ -555,6 +583,7 @@ def release_clients(port, restart, log, permissions):
             command(owner, "/claim abandon", "§aClaim abandoned.")
             command(owner, "/claim show", "§bNo one has claimed this block.")
             staff_access()
+            split_chest()
 
 
 def check(args, loader, platform, game):

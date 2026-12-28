@@ -54,6 +54,7 @@ final class OpenWindows
     {
         if (inventory instanceof DoubleInventory)
         {
+            // Check the actual open halves independently. A viewer can have trust on both sides of a border.
             DoubleInventoryAccessor halves = (DoubleInventoryAccessor) inventory;
             return allowed(claims, player, halves.gp3d$first(), id) && allowed(claims, player, halves.gp3d$second(), id);
         }
@@ -61,7 +62,7 @@ final class OpenWindows
         {
             BlockEntity tile = (BlockEntity) inventory;
             World level = Game.world(tile);
-            if (level == null || !HistoricalServer.safeChest(level, tile.x, tile.y, tile.z)) return false;
+            if (level == null) return false;
             String world = HistoricalServer.world(level);
             return Game.container(level, tile.x, tile.y, tile.z)
                     ? claims.canUse(id, world, tile.x, tile.y, tile.z)
