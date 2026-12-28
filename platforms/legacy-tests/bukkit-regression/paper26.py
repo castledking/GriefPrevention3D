@@ -89,6 +89,30 @@ def exercise(port, console, restart, root):
             kit_checks(guest, console, root / "plugins/GriefPreventionData/config.yml")
 
 
+def double_chest_hopper(console, open_chest, left, hopper_x, allowed):
+    # The L's narrow leg ends at X 100. A combined inventory has one midpoint,
+    # but its two actual block positions can be in different claims.
+    first, second = f"{left} -58 98", f"{left + 1} -58 98"
+    hopper = f"{hopper_x} -59 98"
+    source = first if hopper_x == left + 1 else second
+    for pos, side in ((first, "left"), (second, "right")):
+        item = '{Items:[{Slot:0b,id:"minecraft:diamond",count:1}]}' if pos == source else ''
+        console(f"setblock {pos} chest[facing=north,type={side}]{item}", "Changed the block")
+    for pos, side in ((first, "left"), (second, "right")):
+        console(f"execute if block {pos} chest[type={side}]", "Test passed")
+    console(f"execute if items block {source} container.0 diamond", "Test passed")
+    # The guest has container trust at X 100 but not in the notch at X 101.
+    open_chest(100, -58, 98, allowed)
+    console(f"setblock {hopper} hopper", "Changed the block")
+    time.sleep(.75)
+    for pos, occupied in ((hopper, allowed), (source, not allowed)):
+        console(f"execute {'if' if occupied else 'unless'} items block {pos} container.0 diamond", "Test passed")
+    console(f"item replace block {hopper if allowed else source} container.0 with air")
+    for pos in (hopper, first, second):
+        console(f"setblock {pos} air", "Changed the block")
+    print(f"PASS double chest X {left}/{left + 1} hopper X {hopper_x} transfer={allowed}", flush=True)
+
+
 def shaped_volume(port, console, restart):
     outline = [(98, 98), (100, 98), (100, 100), (102, 100), (102, 102), (98, 102)]
 
@@ -98,11 +122,7 @@ def shaped_volume(port, console, restart):
         client.send(66, varint(0) + hit + varint(client.sequence))
 
     with connect(VERSIONS[VERSION], port) as owner, connect(VERSIONS[VERSION], port, "LegacyGuest") as guest:
-        def chest(x, y, z, allowed):
-            pos = f"{x} {y} {z}"
-            if y < -61:
-                console(f"setblock {x} -61 {z} air", "Changed the block")
-            console(f"setblock {pos} chest", "Changed the block")
+        def open_chest(x, y, z, allowed):
             click(guest, x, y, z)
             if allowed:
                 guest.wait("chest")
@@ -110,6 +130,13 @@ def shaped_volume(port, console, restart):
                 guest.wait("ack", guest.sequence)
                 # Any unexpected window, including one queued after the ack, fails the next round trip.
                 guest.command("claimslist", b"1000 total")
+
+        def chest(x, y, z, allowed):
+            pos = f"{x} {y} {z}"
+            if y < -61:
+                console(f"setblock {x} -61 {z} air", "Changed the block")
+            console(f"setblock {pos} chest", "Changed the block")
+            open_chest(x, y, z, allowed)
             console(f"setblock {pos} {'stone' if y <= -61 else 'air'}", "Changed the block")
             if y < -61:
                 console(f"setblock {x} -61 {z} stone", "Changed the block")
@@ -187,6 +214,16 @@ def shaped_volume(port, console, restart):
         chest(99, -56, 99, False)
         chest(99, -61, 99, True)
         chest(99, -62, 99, False)
+        # Independent single chests can touch across the same boundary on modern Paper.
+        for x in (100, 101):
+            console(f"setblock {x} -58 98 chest[type=single]", "Changed the block")
+        open_chest(100, -58, 98, True)
+        open_chest(101, -58, 98, False)
+        for x in (100, 101):
+            console(f"setblock {x} -58 98 air", "Changed the block")
+        double_chest_hopper(console, open_chest, 99, 99, True)
+        double_chest_hopper(console, open_chest, 100, 100, False)
+        double_chest_hopper(console, open_chest, 100, 101, False)
         if restart:
             owner.command("untrust LegacyGuest", b"revoked")
             chest(99, -60, 99, False)
@@ -293,7 +330,7 @@ def main():
             config = root / "plugins/GriefPreventionData/config.yml"
             config.parent.mkdir()
             config.write_text("GriefPrevention:\n  Claims:\n    InitialBlocks: 1000\n"
-                              + ("    AllowShapedSubClaims: true\n" if args.volume else ""))
+                              + ("    AllowShapedSubClaims: true\n    HoppersRequireBuildTrust: true\n" if args.volume else ""))
         for restart in (False, True):
             boot(root, args.java.resolve(strict=True), port, restart, test_glow=args.glow, test_volume=args.volume)
 

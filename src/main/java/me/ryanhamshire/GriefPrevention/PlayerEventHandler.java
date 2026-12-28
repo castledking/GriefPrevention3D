@@ -2386,9 +2386,9 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
             // check if player is in a claim for pvp and permission checks below
             Claim claim = this.dataStore.getClaimAt(clickedBlock.getLocation(), false, playerData.lastClaim);
 
-            // An existing double chest may straddle a boundary after a resize. Opening
-            // the unclaimed half on 1.7-1.12 also opens the claimed half.
-            Block otherHalf = BlockEventHandler.legacyChestNeighbor(clickedBlock);
+            // A subdivision or resize can put the other half of an existing chest
+            // under different permissions. Opening either side reveals both.
+            Block otherHalf = BlockEventHandler.connectedChestNeighbor(clickedBlock);
             if (otherHalf != null) {
                 Claim adjacent = this.dataStore.getClaimAt(otherHalf.getLocation(), false, claim);
                 if (claim == null) {

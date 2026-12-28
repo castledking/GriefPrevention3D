@@ -64,6 +64,14 @@ Subdivision-only container trust opened chests on both faces and inside the volu
 
 The same development JAR also passed the standard two-player restart suites on PaperSpigot 1.7.10 and Spigot 1.8.8, and both Folia 1.21.11 region suites in the offline setup above. Those regression runs cover existing gameplay. The shaped-volume scenario itself ran on Paper 26.4.1.
 
+### Double chests across a subdivision
+
+The `--volume` scenario enables `GriefPrevention.Claims.HoppersRequireBuildTrust` in its disposable configuration. On Paper 26.4.1 build 91, a double chest at Y −58 and Z 98 had one half inside the L at X 100 and the other in the notch at X 101. The old build let a hopper under X 100 pull a diamond from X 101. Checking both halves stopped the transfer, but the guest with container trust only inside the L could still open the combined window by clicking X 100.
+
+The December 27 development JAR (`a3a3c068c863` SHA-256 prefix) passed before and after restart. Neither hopper position could pull from the opposite half, the diamond stayed in its source slot and the guest received no window. A double chest entirely inside the L allowed both opening and transfer. Two touching single chests kept their independent permissions. [Unit tests](../../../src/test/java/me/ryanhamshire/GriefPrevention/ShapedVolumeTest.java) also check pushes, disabling transfer checks and resizing the subdivision to include both halves.
+
+The same JAR passed the two-player restart suites on PaperSpigot 1.7.10 ab9e48b, Spigot 1.8.8, Paper 1.21.11 build 133, Purpur 1.21.11 build 2568 and Folia 1.21.11 build 14. The new hopper scenario ran on Paper 26.4.1. PaperSpigot's existing probe checks both transfer directions with Bukkit events.
+
 ## Folia region changes
 
 First run the ordinary test with Folia and GP3D alone. Keep its printed temporary directory for the second run. Use the same Folia build and a full Java 21 JDK with `java`, `javac` and `jar` in the same directory.

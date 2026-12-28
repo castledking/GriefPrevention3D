@@ -113,9 +113,9 @@ public class BlockEventHandler implements Listener {
     }
 
     private boolean crossesHopperBoundary(Inventory inventory, @Nullable Claim hopperClaim) {
-        // Legacy DoubleChest is neither a BlockState nor an Entity. Check both halves,
-        // including the one on the far side of a resized claim.
-        if (LEGACY_CHESTS && inventory instanceof DoubleChestInventory) {
+        // A double chest's midpoint can be inside the hopper's claim while one
+        // half is in a separate subdivision. The event can transfer from either half.
+        if (inventory instanceof DoubleChestInventory) {
             DoubleChestInventory chest = (DoubleChestInventory) inventory;
             return crossesHopperBoundary(chest.getLeftSide(), hopperClaim)
                 || crossesHopperBoundary(chest.getRightSide(), hopperClaim);
@@ -131,8 +131,7 @@ public class BlockEventHandler implements Listener {
 
     private static @NotNull Location occupiedBlock(Location location) {
         if (location.getY() == location.getBlockY()) return location;
-        // Claim.contains rounds fractional player heights up. Carts and drops at
-        // 5.1 occupy block 5, below a subdivision floor at 6.
+        // Carts and drops at 5.1 occupy block 5, below a subdivision floor at 6.
         return new Location(location.getWorld(), location.getBlockX(), location.getBlockY(), location.getBlockZ());
     }
 
@@ -479,7 +478,7 @@ public class BlockEventHandler implements Listener {
 
         // Before 1.13 adjacent chests always join. The only way to prevent a cross-claim
         // double chest is to reject the placement, since there is no SINGLE block state.
-        Block otherHalf = legacyChestNeighbor(block);
+        Block otherHalf = LEGACY_CHESTS ? connectedChestNeighbor(block) : null;
         if (otherHalf != null && !sameClaimOwner(claim, dataStore.getClaimAt(otherHalf.getLocation(), true, claim))) {
             placeEvent.setCancelled(true);
             return;
@@ -762,10 +761,18 @@ public class BlockEventHandler implements Listener {
 
     private static final boolean LEGACY_CHESTS = !CompatUtil.classExists("org.bukkit.block.data.BlockData");
 
-    static @Nullable Block legacyChestNeighbor(Block block) {
-        if (!LEGACY_CHESTS) return null;
+    static @Nullable Block connectedChestNeighbor(Block block) {
         Material type = block.getType();
         if (type != Material.CHEST && type != Material.TRAPPED_CHEST) return null;
+        if (!LEGACY_CHESTS) {
+            // Adjacent modern chests can be separate. Follow only the connected side.
+            String side = BlockDataCompat.getChestTypeName(block);
+            if (side == null || "SINGLE".equals(side)) return null;
+            BlockFace face = getConnectedFace(side, BlockDataCompat.getChestFacing(block));
+            if (face == null) return null;
+            Block adjacent = block.getRelative(face);
+            return adjacent.getType() == type ? adjacent : null;
+        }
         for (BlockFace face : HORIZONTAL_DIRECTIONS) {
             Block adjacent = block.getRelative(face);
             if (adjacent.getType() == type) return adjacent;
@@ -880,7 +887,7 @@ public class BlockEventHandler implements Listener {
         player.sendBlockChange(relativeBlock.getLocation(), relativeBlock.getBlockData());
     }
 
-    private @Nullable BlockFace getConnectedFace(String type, @Nullable BlockFace facing) {
+    private static @Nullable BlockFace getConnectedFace(String type, @Nullable BlockFace facing) {
         if (facing == null) return null;
         if ("LEFT".equals(type)) return rotateClockwise(facing);
         if ("RIGHT".equals(type)) return rotateCounterClockwise(facing);

@@ -18,12 +18,18 @@ import org.bukkit.World;
 import org.bukkit.WorldBorder;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
+import org.bukkit.block.Hopper;
 import org.bukkit.event.block.BlockSpreadEvent;
+import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.DoubleChestInventory;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.plugin.PluginManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -162,6 +168,44 @@ class ShapedVolumeTest {
         root.ownerID = UUID.randomUUID();
         assertFalse(store.commitShapedResize(player, data, beforeTransfer, box, 20, 27).succeeded);
         assertEquals(25, child.getMaxY());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void doubleChestTransfersCheckBothSidesOfANewSubdivision(boolean push) {
+        GriefPrevention.instance.config_claims_hoppersRequireBuildTrust = true;
+        BlockEventHandler handler = new BlockEventHandler(store);
+        Inventory left = mock(Inventory.class);
+        Inventory right = mock(Inventory.class);
+        DoubleChestInventory chest = mock(DoubleChestInventory.class);
+        when(chest.getLeftSide()).thenReturn(left);
+        when(chest.getRightSide()).thenReturn(right);
+        when(chest.getLocation()).thenReturn(new Location(world, 4.5, 45, 2));
+        when(left.getLocation()).thenReturn(new Location(world, 4, 45, 2));
+        when(right.getLocation()).thenReturn(new Location(world, 5, 45, 2));
+        Inventory hopper = mock(Inventory.class);
+        Hopper holder = mock(Hopper.class);
+        when(hopper.getHolder()).thenReturn(holder);
+        when(hopper.getLocation()).thenReturn(new Location(world, 4, push ? 46 : 44, 2));
+        InventoryMoveItemEvent event = mock(InventoryMoveItemEvent.class);
+        when(event.getInitiator()).thenReturn(hopper);
+        when(event.getSource()).thenReturn(push ? hopper : chest);
+        when(event.getDestination()).thenReturn(push ? chest : hopper);
+
+        handler.onInventoryMoveItem(event);
+        verify(event, never()).setCancelled(true);
+        Claim room = create(root, polygon, 44, 46);
+        // The hopper and the chest midpoint are in the room. The right half is in the notch.
+        handler.onInventoryMoveItem(event);
+        verify(event).setCancelled(true);
+        clearInvocations(event);
+        GriefPrevention.instance.config_claims_hoppersRequireBuildTrust = false;
+        handler.onInventoryMoveItem(event);
+        verify(event, never()).setCancelled(true);
+        GriefPrevention.instance.config_claims_hoppersRequireBuildTrust = true;
+        assertTrue(store.updateShapedClaim(player, data, room, OrthogonalPolygon.fromRectangle(0, 0, 10, 10)).succeeded);
+        handler.onInventoryMoveItem(event);
+        verify(event, never()).setCancelled(true);
     }
 
     @Test
