@@ -499,7 +499,7 @@ def main():
             # so the explosion control must succeed independently of claim protection.
             surface = "  BlockSurfaceOtherExplosions: false\n" if args.protection else ""
             hoppers = ""
-            if args.protection:
+            if args.protection or args.shaped_subdivisions:
                 hoppers = "    HoppersRequireBuildTrust: " + ("false" if args.allow_cross_claim_hoppers else "true") + "\n"
             shaped = ("    AllowShapedClaims: false\n    AllowShapedSubClaims: true\n    Allow3DSubdivisions: true\n"
                       if args.shaped_subdivisions or args.nested_subdivisions else "")

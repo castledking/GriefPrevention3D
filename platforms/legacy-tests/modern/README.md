@@ -41,10 +41,32 @@ python3 -B "$test" 26.4.1 platforms/quilt-26.4/build/libs/GriefPrevention3D-Quil
 
 Two players exercise `/3dssc`, `/3dshapedsubdivideclaims` and `/claim mode 3dshaped`. They check
 wilderness and nonowner denial, cancel with the shovel and with `/basicclaims`, draw an L and select
-its height from outside the outline. A wheel packet raises the ceiling by one. Sixteen chest interactions
+its height from outside the outline. A wheel packet raises the ceiling by one. Sixteen single-chest interactions
 check the guest's access before and after trust changes, on both faces, in the notch and immediately
 outside the height range across restart. The second boot also checks `/ssc` and a 2D subdivision in
 the notch. Both shutdowns check the stored polygon and height limits.
+
+### Double chests across a subdivision
+
+On both boots the guest can open only the trusted one of two touching single chests. With build trust
+inside the L, the guest can open a double chest there. Clicking the trusted half must never open a
+window when the other half sits in the untrusted notch. The guest tries each chest empty-handed and
+while holding stone so the normal block placement check passes on the trusted side. With both
+halves trusted, the guest shift-clicks three diamonds out of the second half. The owner revokes trust
+while the menu is open. A second shift-click must leave all five remaining diamonds in the chest.
+
+The disposable shaped test enables `HoppersRequireBuildTrust`. A hopper below either half must pull
+an emerald from the opposite half inside the L. Across the boundary the emerald must remain in the
+chest and the hopper must stay empty.
+
+Before the fix, all three loaders exposed the combined window. A separate check found that shift-clicks
+still left both stacks intact. The following local 20.0.0 builds passed the checks above and the restart.
+
+| Minecraft | Loader | JAR SHA-256 prefix |
+| --- | --- | --- |
+| 26.4.1 | Fabric 0.20.1 | `fef9326d9ba63ef3` |
+| 26.4.1 | Quilt 0.31.0-beta.9 | `0fd2da549b8062f6` |
+| 26.3 | NeoForge 26.3.0.118 | `4c7d06e8ba67c60d` |
 
 ## Nested subdivisions
 

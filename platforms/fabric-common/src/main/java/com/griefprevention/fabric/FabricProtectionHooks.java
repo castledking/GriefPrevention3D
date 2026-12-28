@@ -56,6 +56,7 @@ import net.minecraft.world.level.block.CakeBlock;
 import net.minecraft.world.level.block.CandleCakeBlock;
 import net.minecraft.world.level.block.CaveVinesBlock;
 import net.minecraft.world.level.block.CaveVinesPlantBlock;
+import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.ComparatorBlock;
 import net.minecraft.world.level.block.DaylightDetectorBlock;
 import net.minecraft.world.level.block.DoorBlock;
@@ -72,6 +73,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.block.SweetBerryBushBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.phys.BlockHitResult;
@@ -138,6 +140,17 @@ final class FabricProtectionHooks
         ItemStack stack = player.getItemInHand(hand);
         BlockState clickedState = level.getBlockState(clickedPos);
         Block clicked = clickedState.getBlock();
+        // Opening either half sends both inventories before the first menu click.
+        // Even a player holding a block can open the chest instead of placing it.
+        if (clicked instanceof ChestBlock && clickedState.getValue(ChestBlock.TYPE) != ChestType.SINGLE)
+        {
+            ClaimTrustLevel trust = this.settings.blockUse().requiredTrust(BlockUseKind.CONTAINER);
+            if (trust != null && !canUseClaim(level, player,
+                    clickedPos.relative(ChestBlock.getConnectedDirection(clickedState)), trust))
+            {
+                return InteractionResult.FAIL;
+            }
+        }
         if (stack.is(Items.ENDER_EYE) && isEndPortalFrame(clickedState, false))
         {
             return mayFillEndPortalFrame(level, player, clickedPos) ? InteractionResult.PASS : InteractionResult.FAIL;

@@ -26,6 +26,84 @@ def raise_ceiling(owner, console):
     click(owner, 99, -61, 100, b"claim resized")
 
 
+def double_chest_hopper(console, source, below_x, allowed):
+    hopper = f"{below_x} -59 101"
+    console(f"item replace block {source} container.0 with emerald")
+    console(f"execute if items block {source} container.0 emerald", "Test passed")
+    console(f"setblock {hopper} hopper", "Changed the block")
+    console("tick sprint 20", "Sprint completed")
+    for pos, occupied in ((hopper, allowed), (source, not allowed)):
+        console(f"execute {'if' if occupied else 'unless'} items block {pos} container.0 emerald", "Test passed")
+    console(f"item replace block {hopper if allowed else source} container.0 with air")
+    console(f"setblock {hopper} air", "Changed the block")
+    print(f"Verified hopper X {below_x} opposite half transfer={allowed}", flush=True)
+
+
+def split_chest(owner, guest, console):
+    # At Z 101 the L ends at X 100. The guest can use X 100 but not the notch at X 101.
+    for x in (100, 101):
+        console(f"setblock {x} -58 101 chest[type=single]", "Changed the block")
+    click(guest, 100, -58, 101)
+    guest.wait("chest")
+    click(guest, 101, -58, 101)
+    guest.wait("ack", guest.sequence)
+    guest.command("claimslist", b"1000 total")
+    for x in (100, 101):
+        console(f"setblock {x} -58 101 air", "Changed the block")
+    print("Verified separate trust on touching single chests", flush=True)
+
+    # Give build trust in just the L so the ordinary placement check passes.
+    owner.command("trust LegacyGuest", b"permission to build in this claim")
+    for left, allowed in ((99, True), (100, False)):
+        first, second = f"{left} -58 101", f"{left + 1} -58 101"
+        for pos, side in ((first, "left"), (second, "right")):
+            console(f"setblock {pos} chest[facing=north,type={side}]", "Changed the block")
+        for pos, side in ((first, "left"), (second, "right")):
+            console(f"execute if block {pos} chest[type={side}]", "Test passed")
+        double_chest_hopper(console, second, left, allowed)
+        double_chest_hopper(console, first, left + 1, allowed)
+        for slot, count in enumerate((3, 5)):
+            console(f"item replace block {second} container.{slot} with diamond {count}")
+        console(f"execute if items block {second} container.1 diamond", "Test passed")
+        for holding in (False, True):
+            if holding:
+                console("give LegacyGuest stone", "Gave ")
+                console("execute if items entity LegacyGuest weapon.mainhand minecraft:stone", "Test passed")
+            click(guest, 100, -58, 101)
+            if allowed:
+                guest.wait("chest")
+            else:
+                guest.wait("ack", guest.sequence)
+                guest.command("claimslist", b"1000 total")
+            if holding:
+                console("clear LegacyGuest stone", "Removed 1")
+        if not allowed:
+            # Grant the parent too, then revoke it mid-window.
+            console("tp LegacyQA 102.5 -60 102.5")
+            owner.wait("position", (102.5, -60, 102.5))
+            owner.command("containertrust LegacyGuest", b"permission to access containers")
+        click(guest, 100, -58, 101)
+        window = guest.wait("hold chest")
+        guest.shift_click(window, 0)
+        console(f"execute unless items block {second} container.0 *", "Test passed")
+        owner.command("untrust LegacyGuest", b"revoked")
+        guest.shift_click(window, 1)
+        guest.send(19, varint(window))
+        console("clear LegacyGuest diamond", "Removed 3 item")
+        if allowed:
+            owner.command("trust LegacyGuest", b"permission to build in this claim")
+        else:
+            console("tp LegacyQA 99.5 -60 100.5")
+            owner.wait("position", (99.5, -60, 100.5))
+        console(f'execute if data block {second} Items[{{Slot:1b,id:"minecraft:diamond",count:5}}]', "Test passed")
+        console(f"item replace block {second} container.1 with air")
+        for pos in (first, second):
+            console(f"setblock {pos} air", "Changed the block")
+        print(f"Verified double chest X {left}/{left + 1} open={allowed} and stack counts", flush=True)
+    owner.command("untrust LegacyGuest", b"revoked")
+    owner.command("containertrust LegacyGuest", b"permission to access containers")
+
+
 def shaped_subdivisions(wire, port, phase, console, nested_directory=None):
     console("tick sprint 30", "Sprint completed")
     with connect(wire, port) as owner, connect(wire, port, "LegacyGuest") as guest:
@@ -96,6 +174,7 @@ def shaped_subdivisions(wire, port, phase, console, nested_directory=None):
         chest(99, -56, 99, False)
         chest(99, -61, 99, True)
         chest(99, -62, 99, False)
+        split_chest(owner, guest, console)
         if phase == "restart":
             owner.command("untrust LegacyGuest", b"revoked")
             chest(99, -60, 99, False)
