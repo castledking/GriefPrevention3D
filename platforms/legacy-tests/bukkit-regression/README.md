@@ -39,25 +39,41 @@ For a local compatibility check, supply the two addon source trees and a previou
 
 Check that both optional addon compilation tasks ran. The comparison reads the Bukkit packages without starting a server. It requires each baseline public class to keep its flags, superclass, direct interfaces and public or protected declarations, including JVM field and return types. Additions are allowed. A changed declaration needs review even when the change is source compatible. This check cannot verify event order, behavior or third-party use of private internals.
 
-On 2026-12-28 the local Bukkit build with SHA-256 `20e86e9ba191cdea1adadec0413468217530704f008646ae45b8bb87ee912a71` retained all 280 classes and 2,901 members checked from 19.3.9. The pre-refactor v20 build (`a3a3c068c863`) and the new build matched across 283 classes and 2,954 members. A control that changed a field and a protected return type from `ArrayList` to `List` failed on both descriptors.
+On 2026-12-28 the Bukkit build with SHA-256 `e39658d916aad106cd946cb7cba25eb514b6d4ba7c98249b1b9ecc3b1c50e7fc` retained all 280 classes and 2,901 members checked from 19.3.9. It also retained all 283 classes and 2,954 members of the preceding v20 build (`20e86e9ba191`) and added nine members for older addons. A control that changed a field and a protected return type from `ArrayList` to `List` failed on both descriptors.
 
 Two older differences deserve separate treatment.
 
 - Against 19.3.6–19.3.8, the strict check reports a changed interface list and a moved `PlayerEventHandler.onPlayerInteractAtEntity`. The method is inherited from `ArmorStandInteraction` so 1.7.10 can load the handler. Java 8 callers compiled against each of 19.3.6–19.3.9 invoked it successfully on both 19.3.9 and v20. Reflection using `getDeclaredMethod` only sees methods declared directly on the class.
-- Addons that use the retired 19.3.6 corner-selection API still need review. Seven scroll helpers and two message constants disappeared before 19.3.9. Calls to `allFaces`, `Face.opposite`, `Messages.ScrollResizeStartCorner` and `MessageKey.SCROLL_RESIZE_START_CORNER` worked on 19.3.6 and failed on all later local builds tested, including the unmodified v20 baseline. Neither GPExpansion nor GPFlags referenced these symbols.
+- The seven scroll methods from 19.3.6 are available again. An unchanged Java 8 caller compiled against 19.3.6 produced 165,588 matching geometry results. Current sessions retain free targeting. The old `Messages.ScrollResizeStartCorner` and `MessageKey.SCROLL_RESIZE_START_CORNER` fields point to the current localized instruction. This restores compiled field reads and preserves the current enum ordering. The old names are unavailable to `Enum.valueOf` and source-level enum switch labels. The strict comparison with 19.3.6 still reports the change in enum field flags.
+
+Run the [scroll probe](ScrollAddonProbe.java) from the repository root with Java 8. Keep only one plugin JAR on each runtime classpath so an older copy cannot supply missing members.
+
+```sh
+set -eu
+out=$(mktemp -d)
+old=/path/to/GriefPrevention3D-Universal-19.3.6.jar
+javac -proc:none -cp "$old" -d "$out" platforms/legacy-tests/bukkit-regression/ScrollAddonProbe.java
+java -cp "$out:$old" ScrollAddonProbe >"$out/baseline"
+java -cp "$out:build/libs/GriefPrevention3D.jar" ScrollAddonProbe >"$out/candidate"
+cmp "$out/baseline" "$out/candidate"
+```
 
 | Check | Observed result |
 | --- | --- |
-| Command and shovel tests | All 18 creation outcomes matched the earlier behavior across the classic, default and named routes. The existing extra `griefprevention.createclaims` check on `/claim create` remains distinct from bare `/claim`. Both interaction paths matched the baseline on 2,070 shaped resize proposals each. Tests exercised cancellable creation, subdivision and resize starts with main, off-hand and legacy hand input. Cancellation left no new selection or markers. |
+| Command and shovel tests | The original refactor matched all 18 creation outcomes. The permission correction below applies to every creation route. Both interaction paths matched the baseline on 2,070 shaped resize proposals each. Tests exercised cancellable creation, subdivision and resize starts with main, off-hand and legacy hand input. Cancellation left no new selection or markers. |
 | PaperSpigot 1.7.10 ab9e48b | A Java 8 probe compiled against 19.3.9 ran unchanged. It read `managers` and child lists, received the selected claim, cancelled exactly one shovel resize, re-registered and read the persisted claim after restart. |
-| GPExpansion on Paper 1.21.11 build 133 | The 1.2.10 development build created one snapshot through `/land`. Both `/claim` and `/land` returned the same ID before and after re-registration and restart. All 46,464 block records matched the fixture. Three starts covered nine re-registrations, six client completion requests and zero callbacks remaining after each disable. |
+| GPExpansion on Paper 1.21.11 build 133 | The snapshot fix passed both as an isolated change on the 1.2.9 source tree and with the 1.2.10 development changes. Each run used three starts, nine re-registrations and 24 completion requests. Both `/claim` and `/land` returned the same snapshot ID. With restoration enabled, expiry and eviction each restored all 46,464 blocks in a test rental. Four exterior markers stayed intact. An independent read of the saved chunk confirmed the result. |
 | Two-player regression runs | CraftBukkit, Spigot, PaperSpigot and Crucible 5.4 on 1.7.10, Spigot 1.8.8, and Paper, Purpur and Folia 1.21.11 passed gameplay and restart. Folia also passed separate-region and concurrent claim and resize runs. Thermos 57 and 58 used the dedicated Thermos build. Paper 26.4.1 passed standard, glow and shaped volume runs including cross-boundary double chests. |
 
 Update GPExpansion together with GP3D for snapshot execution through root aliases. GP3D can remove a legacy proxy even if its equality check fails, but the old GPExpansion proxy cannot consume the command context. The updated proxy also accepts the earlier positional callback. Native commands keep priority. Addon-only argument completion requires an exact subcommand advertised to that sender on that root.
 
-**Creation permission review.** On a fresh Paper 1.21.11 server, a non-operator granted `griefprevention.claims` and denied `griefprevention.createclaims` received a denial for `/claim create 5` but created a claim with `/claim`. Both 19.3.9 and v20 behaved this way with default routing. Decide the intended policy separately from the addon refactor.
+**Creation permission.** On 19.3.9 and the preceding v20 build, a non-operator with `griefprevention.claims` could create land with bare `/claim` even when `griefprevention.createclaims` was denied. The shared creation action now checks that node before looking up the world or claim data. The classic executor, bare command, radius, explicit create, translated command and configured fallback have regression tests. On Paper 1.21.11 the player could still use `/claim list`, received a denial on all three default creation routes and successfully used bare `/claim` after the grant. The [1.7.10 probe](../../bukkit-1.7.10/README.md#what-the-checks-establish) verifies that denials leave claim blocks unchanged.
 
-These were isolated offline protocol clients and targeted addon probes. Snapshot restoration, graphical rendering, authenticated login and arbitrary third-party addons remain separate checks.
+**Snapshot administration.** Earlier GPExpansion builds let a non-owner with `griefprevention.restoresnapshot` list all snapshot IDs and delete another owner's snapshot. GPExpansion commit `bd284cb` limits that node to owned claims and their subdivisions. Global access requires both `griefprevention.restoresnapshot` and `griefprevention.admin`. Update GPExpansion before delegating the snapshot node.
+
+On Paper 1.21.11 an ordinary guest with the snapshot node saw no foreign IDs in listings or completion packets, including in wilderness. Removal of a known foreign ID failed. The owner could remove a snapshot from wilderness. The same guest with both nodes could list, complete and remove another owner's snapshot. We tested `/claim` and the `/land` alias with Bukkit permission attachments and disposable rental records. The test called the rental reset handlers directly, without processing payments or waiting for a scheduled expiry.
+
+These were isolated offline protocol clients and targeted addon probes. Graphical rendering, authenticated login and arbitrary third-party addons remain separate checks.
 
 ## 20.0.0+paper candidate
 
