@@ -110,7 +110,7 @@ val probeJar by tasks.registering(Jar::class) {
     destinationDirectory.set(layout.buildDirectory.dir("probes"))
 }
 val java8 = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(8)) }
-fun forgeCheck(name: String, summary: String, vararg flags: String) = tasks.register<Exec>(name) {
+fun forgeCheck(name: String, summary: String, vararg flags: String, buildCraft: Boolean = false) = tasks.register<Exec>(name) {
     group = "verification"
     description = summary
     dependsOn(tasks.jar, probeJar)
@@ -121,10 +121,17 @@ fun forgeCheck(name: String, summary: String, vararg flags: String) = tasks.regi
             eula.orNull ?: throw GradleException("Pass -PlegacyEula=/path/to/accepted/eula.txt"))
         if (offline) args("--offline")
         args(*flags)
+        if (buildCraft) {
+            val combined = providers.gradleProperty("buildCraftJar").orNull
+                ?: throw GradleException("Pass -PbuildCraftJar=/path/to/buildcraft-7.1.27.jar")
+            args("--buildcraft", rootProject.file(combined))
+        }
     }
 }
 forgeCheck("checkForgeServer", "Two loopback FML clients, modded machine and world probes on Forge 1614.")
 forgeCheck("checkForgeTools", "Shovel drawing, scroll resizing, inspection and trust across restart on Forge 1614.", "--tools")
+
+forgeCheck("checkForgeBuildCraft", "Test BuildCraft 7.1.27 fluid transfers across a 3D claim ceiling.", buildCraft = true)
 
 // A hybrid runs the normal plugin. Package just the tile hooks and the bridge to its live API.
 val crucible = sourceSets.create("crucible") {

@@ -36,6 +36,7 @@ final class QueuedProbe
     static void register()
     {
         GameRegistry.registerBlock(delayed, "gp3d_queued");
+        RetainedInventories.register();
     }
 
     private static int level(int x, boolean restart)

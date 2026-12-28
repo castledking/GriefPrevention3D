@@ -1,6 +1,15 @@
 package com.griefprevention.fixture;
 
+import cpw.mods.fml.common.registry.GameRegistry;
 import net.minecraft.block.Block;
+import net.minecraft.block.BlockContainer;
+import net.minecraft.block.material.Material;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraftforge.common.util.ForgeDirection;
+import net.minecraftforge.fluids.FluidRegistry;
+import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fluids.IFluidHandler;
+import net.minecraftforge.fluids.TileFluidHandler;
 import net.minecraft.entity.item.EntityMinecartChest;
 import net.minecraft.entity.item.EntityMinecartContainer;
 import net.minecraft.entity.item.EntityMinecartHopper;
@@ -19,6 +28,22 @@ final class RetainedInventories
     private final ItemStack[] reads = new ItemStack[targets.length];
     private final ItemStack[] writes = new ItemStack[targets.length];
 
+    private static final ForgeDirection FACE = ForgeDirection.UP;
+    private static Block tank;
+    private final IFluidHandler cached;
+
+    public static final class TestTank extends TileFluidHandler {}
+
+    static void register()
+    {
+        tank = new BlockContainer(Material.field_151576_e)
+        {
+            @Override public TileEntity func_149915_a(World world, int meta) { return new TestTank(); }
+        }.func_149663_c("gp3d_test_tank");
+        GameRegistry.registerBlock(tank, "gp3d_test_tank");
+        GameRegistry.registerTileEntity(TestTank.class, "gp3d_test_tank");
+    }
+
     private static int y(boolean restart, int i)
     {
         return (restart ? 150 : 110) + 4 * i;
@@ -26,6 +51,9 @@ final class RetainedInventories
 
     RetainedInventories(World world, int x, int z, boolean restart)
     {
+        int tankY = y(restart, targets.length);
+        world.func_147449_b(x, tankY, z, tank);
+        cached = (IFluidHandler) world.func_147438_o(x, tankY, z);
         // Leave a gap above and below every hopper. No fuel, redstone or recipes.
         for (int i = 0; i < BLOCKS.length; i++)
         {
@@ -48,6 +76,8 @@ final class RetainedInventories
 
     void capture()
     {
+        if (cached.fill(FACE, new FluidStack(FluidRegistry.WATER, 700), true) != 700)
+            throw new AssertionError("Could not fill the initial tank");
         for (int i = 0; i < targets.length; i++)
         {
             reads[i] = targets[i].func_70301_a(0);
@@ -60,6 +90,9 @@ final class RetainedInventories
 
     void mutate()
     {
+        // Reuse the handler after the resize, without looking up its tile again.
+        cached.drain(FACE, 300, true);
+        cached.fill(FACE, new FluidStack(FluidRegistry.WATER, 100), true);
         for (ItemStack stack : reads) stack.func_151001_c("After");
         for (ItemStack stack : writes) if (stack != null) stack.field_77994_a--;
     }
@@ -78,6 +111,11 @@ final class RetainedInventories
 
     static void verify(World world, int x, int z, boolean restart, boolean loaded, boolean allowed)
     {
+        IFluidHandler fluid = (IFluidHandler) world.func_147438_o(x, y(restart, BLOCKS.length + 2), z);
+        FluidStack contents = fluid.drain(FACE, 1000, false);
+        if (contents == null || contents.amount != (allowed ? 500 : 700))
+            throw new AssertionError("GP3D retained fluid mismatch x=" + x + " amount=" + (contents == null ? 0 : contents.amount));
+        System.out.println("GP3D retained fluid passed x=" + x + " amount=" + contents.amount + " allowed=" + allowed);
         int total = 0;
         StringBuilder failed = new StringBuilder();
         for (int i = 0; i < BLOCKS.length + 2; i++)

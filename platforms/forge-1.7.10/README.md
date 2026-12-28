@@ -24,6 +24,40 @@ Use JDK 21 to run Gradle, a Java 8 server toolchain and Python 3. Run from the r
 
 The build pins the server, Forge, MCP SRG, SpecialSource, LaunchWrapper and ASM inputs and checks their SHA-256 values. Gradle maps only the compilation classpath into the SRG names FML loads. This avoids running ForgeGradle 1.2 in the modern Gradle process. The integration runner checks its additional runtime libraries against [libraries.sha256](libraries.sha256) and uses a fresh loopback-only server. After populating the cache the tasks can run with `--offline`.
 
+## BuildCraft tank tests
+
+Use the [combined BuildCraft 7.1.27 JAR](https://www.mod-buildcraft.com/releases/BuildCraft/7.1.27/buildcraft-7.1.27.jar) in a disposable environment. Both runners check SHA-256 `7a0b4c6b394c5caf7adf72fe93493d63e7bc6851ccc432381f8e5319034f0bd0`. GP3D does not bundle BuildCraft.
+
+```sh
+./gradlew -PlegacyPlatforms=true :forge-1.7.10:checkForgeBuildCraft :forge-1.7.10:crucibleJar \
+  -PlegacyEula=/path/to/accepted/eula.txt -PbuildCraftJar=/path/to/buildcraft-7.1.27.jar
+```
+
+For each hybrid, pass the Java 8 executable, server JAR, server libraries directory, matching Bukkit or Thermos plugin, Crucible companion, fixture, BuildCraft and accepted EULA file in that order.
+
+```sh
+python3 -B platforms/legacy-tests/buildcraft_tanks.py "$java8" "$server" "$libraries" \
+  "$plugin" "$bridge" platforms/forge-1.7.10/build/probes/ForgeFixture.jar "$buildcraft" "$eula"
+```
+
+The native runner uses a non-operator FML client to create a 3D claim before installing BuildCraft. The [hybrid runner](../legacy-tests/buildcraft_tanks.py) seeds the equivalent claim at X/Z −2 through 2, Y 4 through 8, and enables tile ticks without players in its temporary world. The [tank fixture](src/fixture/java/com/griefprevention/fixture/BuildCraftProbe.java) runs with no players connected. It primes the mod's neighbor cache, lets the server tick, then inspects each physical tank after 25 ticks and after restart.
+
+Before the fix, filling or draining an upper tank could affect the protected tank below it. Overflow traveled in the other direction. Gravity alone also crossed the ceiling on native Forge. The guards now check each vertical BuildCraft link, even outside a machine tick, and check Forge `IFluidHandler` fills and both drain overloads during machine access. Simulated and committed transfers follow the same rule.
+
+On December 27, Forge 1614, Crucible 5.4 and Thermos 57 and 58 alpha produced the following results both live and after restart. Pairs show lower and upper tank contents in mB.
+
+| Operation | Across the 3D ceiling | Same claim and wilderness controls |
+| --- | ---: | ---: |
+| Gravity | 0 / 2,000 | 2,000 / 0 |
+| Fill from above | 0 / 3,000 | 3,000 / 0 |
+| Drain from above | 4,000 / 0 | 3,000 / 0 |
+| Overflow from below | 16,000 / 0 | 16,000 / 2,000 |
+| Cached handler on one tank | 1,000 | 1,250 |
+
+A separate [two-player test](src/machineProbe/java/com/griefprevention/fixture/RetainedInventories.java) uses a Forge fluid handler without BuildCraft. It retains a reference before a claim changes, then tries to drain 300 mB and add 100 mB. The old native build left 500 mB in a protected tank. All four updated hosts kept 700 mB when denied and 500 mB when allowed through the resize and restart checks.
+
+BuildCraft warns about Cauldron-derived servers on the hybrids. These checks cover the tested tank operations. Modded client login, GUIs, pipes, other fluids and complete modpacks still need testing.
+
 ## Data and messages
 
 The native server reads `plugins/GriefPreventionData/` even when no Bukkit plugins are installed. Before upgrading, stop the server and back up the existing store. On the first startup, GP3D checks the identity mode and moves the old `config/GriefPrevention3D/` directory as a unit. Both paths must be on the same filesystem. Two populated stores, a missing identity marker on existing claims, incompatible identity modes or symbolic links require offline review.

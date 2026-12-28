@@ -835,7 +835,7 @@ def vanilla_rejection(port, clients, send, wait):
     print("Verified explicit vanilla rejection and normal FML login with the fixture mod", flush=True)
 
 
-def run(root, java, port, restart, login_compat=None, *, vanilla=False, extra_mod=False, tools=False):
+def run(root, java, port, restart, login_compat=None, *, vanilla=False, extra_mod=False, tools=False, buildcraft=None):
     process = subprocess.Popen([java, "-Xmx896m", "-XX:ActiveProcessorCount=2",
                                 "-Dlog4j2.formatMsgNoLookups=true", "-jar", "forge.jar", "nogui"],
                                cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -887,7 +887,22 @@ def run(root, java, port, restart, login_compat=None, *, vanilla=False, extra_mo
         wait("players online")
         check_status(port)
         names = ("ForgeOwner", "ForgeVisitor")
-        if vanilla:
+        if buildcraft == "seed":
+            clients.append(FmlClient(names[0], port))
+            owner = clients[0]
+            send("tp ForgeOwner 0 4.0 0")
+            owner.wait(lambda: owner.loc[0] == owner.loc[2] == 0.5 and abs(owner.loc[1] - 4) < 0.01, "BuildCraft claim position")
+            expect_command(owner, "claim 3d 2 5", CREATED)
+        elif buildcraft:
+            from buildcraft_tanks import check_tanks
+
+            def console(command, marker):
+                if command:
+                    send(command)
+                wait(marker)
+
+            check_tanks(console, restart)
+        elif vanilla:
             if extra_mod:
                 vanilla_rejection(port, clients, send, wait)
             else:
@@ -955,7 +970,13 @@ def main():
     parser.add_argument("--vanilla-login", action="store_true",
                         help="Test opt-in vanilla access, restart and refusal with an extra mod (offline only)")
     parser.add_argument("--tools", action="store_true", help="Use shovel and stick tools across a restart")
+    parser.add_argument("--buildcraft", type=Path, help="Test the supplied BuildCraft 7.1.27 on a saved 3D claim")
     args = parser.parse_args()
+    if args.buildcraft:
+        if args.login_compat or args.vanilla_login or args.tools:
+            parser.error("Run --buildcraft separately")
+        from buildcraft_tanks import check_buildcraft
+        check_buildcraft(args.buildcraft)
     if args.tools and args.vanilla_login:
         parser.error("Run --tools and --vanilla-login separately")
     if args.vanilla_login and not args.login_compat:
@@ -987,6 +1008,13 @@ def main():
         (root / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nlevel-type=FLAT\nallow-flight=true\n"
             "view-distance=3\nspawn-protection=0\nonline-mode=false\ngenerate-structures=false\ngamemode=1\n")
+        if args.buildcraft:
+            run(root, java, port, False, buildcraft="seed")
+            shutil.copy(args.buildcraft, root / "mods")
+            for restart in (False, True):
+                run(root, java, port, restart, buildcraft="tanks")
+            print("PASS Forge 1614 BuildCraft 7.1.27 tanks, cached fluid transfer and restart")
+            return
         if args.tools:
             # Keep default minimum sizes. Reserve enough blocks for a legal resize.
             (data / "config.yml").write_text("GriefPrevention:\n  Claims:\n    InitialBlocks: 200\n")

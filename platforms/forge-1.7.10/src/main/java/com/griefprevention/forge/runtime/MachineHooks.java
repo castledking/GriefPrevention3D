@@ -20,6 +20,7 @@ import net.minecraft.tileentity.TileEntityFurnace;
 import net.minecraft.tileentity.TileEntityHopper;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
+import net.minecraftforge.fluids.IFluidHandler;
 
 import java.lang.reflect.Field;
 import java.util.Collections;
@@ -309,6 +310,33 @@ public final class MachineHooks
         // The transformer matches declarations without loading mod classes. Require an actual
         // IInventory at runtime and re-check its current location on every access.
         if (MACHINE.get() == null || !(target instanceof IInventory)) return true;
+        return located(target);
+    }
+
+    // A machine can retain an IFluidHandler, skipping the guarded world lookup on later ticks.
+    // Simulations and commits must agree so the sender never consumes a rejected transfer.
+    public static boolean fluid(Object target)
+    {
+        return MACHINE.get() == null || !(target instanceof IFluidHandler) || located(target);
+    }
+
+    // BuildCraft 7.1 traverses cached vertical links even outside tile ticks, e.g. a bucket
+    // used on the top tank can drain the bottom tank. Stop traversal at each claim boundary.
+    public static boolean tankLink(TileEntity source, int step)
+    {
+        World world = source.func_145831_w();
+        if (world == null || source.func_145837_r()) return false;
+        if (world.field_72995_K) return true;
+        int x = source.field_145851_c, y = source.field_145848_d, z = source.field_145849_e;
+        if (!world.func_72899_e(x, y + step, z)) return false;
+        try (Origin ignored = new Origin(world, x, y, z))
+        {
+            return machine(world, x, y + step, z);
+        }
+    }
+
+    private static boolean located(Object target)
+    {
         if (target instanceof TileEntity)
         {
             TileEntity tile = (TileEntity) target;

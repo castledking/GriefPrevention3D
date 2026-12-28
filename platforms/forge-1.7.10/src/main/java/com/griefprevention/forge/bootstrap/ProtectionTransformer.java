@@ -33,6 +33,9 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
     private static final String CHUNK = "Lnet/minecraft/world/chunk/Chunk;";
     private static final String INVENTORY = "Lnet/minecraft/inventory/IInventory;";
     private static final String OBJECT = "Ljava/lang/Object;";
+    private static final String DIRECTION = "Lnet/minecraftforge/common/util/ForgeDirection;";
+    private static final String FLUID_STACK = "Lnet/minecraftforge/fluids/FluidStack;";
+    private static final String TANK = "Lbuildcraft/factory/TileTank;";
     private static final String HOPPER = "Lnet/minecraft/tileentity/IHopper;";
     private static final String HOPPER_CLASS = "net/minecraft/tileentity/TileEntityHopper";
     private static final String LIST = "Ljava/util/List;";
@@ -74,15 +77,15 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                 || potion || lightning || lava || dispenser))) return bytes;
 
         ClassReader reader = new ClassReader(bytes);
-        int declaredSlots = 0;
+        int declaredTransfers = 0;
         if (custom)
         {
             // Do not resolve a mod's class hierarchy while FML is still loading it.
-            // Scan declarations only. Subclasses can override just one of the four methods.
-            SlotMethods slots = new SlotMethods();
-            reader.accept(slots, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-            declaredSlots = slots.count;
-            if (declaredSlots == 0) return bytes;
+            // A subclass may override a single slot or fluid method.
+            TransferMethods transfers = new TransferMethods(type.equals("buildcraft.factory.TileTank"));
+            reader.accept(transfers, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+            declaredTransfers = transfers.count;
+            if (declaredTransfers == 0) return bytes;
         }
         ClassNode node = new ClassNode();
         reader.accept(node, 0);
@@ -189,6 +192,22 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                 prefix.add(new VarInsnNode(ALOAD, 0));
                 prefix.add(new MethodInsnNode(INVOKESTATIC, MACHINE, "inventory", "(" + OBJECT + ")Z", false));
                 insertGuard(method, prefix, ARETURN, new VarInsnNode(ALOAD, 1));
+                changes++;
+            }
+            if (custom && fluidMethod(method.access, key))
+            {
+                guard(method, MACHINE, "fluid", OBJECT, 0, 0, key.endsWith("I") ? IRETURN : ARETURN);
+                changes++;
+            }
+            if (type.equals("buildcraft.factory.TileTank") && tankLink(method.access, key))
+            {
+                // BuildCraft also moves fluid between physical tanks via private storage,
+                // without calling the neighboring tile's IFluidHandler methods.
+                InsnList prefix = new InsnList();
+                prefix.add(new VarInsnNode(ALOAD, 0));
+                prefix.add(new InsnNode(method.name.equals("getTankBelow") ? ICONST_M1 : ICONST_1));
+                prefix.add(new MethodInsnNode(INVOKESTATIC, MACHINE, "tankLink", "(" + TILE + "I)Z", false));
+                insertGuard(method, prefix, ARETURN);
                 changes++;
             }
             if ((inventory || custom) && slotMethod(method.access, key))
@@ -304,7 +323,7 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                     break;
             }
         }
-        int expected = world ? 6 : server ? 5 : chunk ? 5 : inventory ? 4 : fire || lightning || connection ? 2 : custom ? declaredSlots : 1;
+        int expected = world ? 6 : server ? 5 : chunk ? 5 : inventory ? 4 : fire || lightning || connection ? 2 : custom ? declaredTransfers : 1;
         if (hopper) expected += machinesOnly ? 1 : 5; // shared insertion, native lookups, drop scan and pickup
         if (changes != expected)
             throw new IllegalStateException("GP3D did not find all required protection hooks in " + type + " (" + changes + ")");
@@ -313,17 +332,34 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
         return writer.toByteArray();
     }
 
-    private static final class SlotMethods extends ClassVisitor
+    private static final class TransferMethods extends ClassVisitor
     {
         private int count;
 
-        private SlotMethods() { super(ASM5); }
+        private final boolean tank;
+        private TransferMethods(boolean tank) { super(ASM5); this.tank = tank; }
 
         @Override public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] exceptions)
         {
-            if (name.startsWith("func_70") && slotMethod(access, name + desc)) ++count;
+            if (name.startsWith("func_70") && slotMethod(access, name + desc)
+                    || (name.equals("fill") || name.equals("drain")) && fluidMethod(access, name + desc)
+                    || tank && tankLink(access, name + desc)) ++count;
             return null;
         }
+    }
+
+    private static boolean tankLink(int access, String key)
+    {
+        return (access & (ACC_STATIC | ACC_ABSTRACT | ACC_NATIVE)) == ACC_STATIC
+                && (key.equals("getTankBelow(" + TANK + ")" + TANK) || key.equals("getTankAbove(" + TANK + ")" + TANK));
+    }
+
+    private static boolean fluidMethod(int access, String key)
+    {
+        if ((access & (ACC_PUBLIC | ACC_STATIC | ACC_ABSTRACT | ACC_NATIVE)) != ACC_PUBLIC) return false;
+        return key.equals("fill(" + DIRECTION + FLUID_STACK + "Z)I")
+                || key.equals("drain(" + DIRECTION + FLUID_STACK + "Z)" + FLUID_STACK)
+                || key.equals("drain(" + DIRECTION + "IZ)" + FLUID_STACK);
     }
 
     private static boolean slotMethod(int access, String key)

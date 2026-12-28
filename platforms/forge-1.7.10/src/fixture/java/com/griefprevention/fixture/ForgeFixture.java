@@ -74,10 +74,12 @@ public final class ForgeFixture
         private HopperProbe.Retained retained;
         private IInventory foreignChest, localChest;
         private boolean loadSavedChest;
+        BuildCraftProbe fluids;
 
         @Override public void func_145845_h()
         {
             super.func_145845_h();
+            if (fluids != null) fluids.tick();
             if (loadSavedChest)
             {
                 loadSavedChest = false;
@@ -218,6 +220,7 @@ public final class ForgeFixture
         {
             switch (args[0])
             {
+                case "buildcraft": BuildCraftProbe.run(w, machine, args[1]); break;
                 case "kit":
                     ItemStack[] slots = guest.field_71071_by.field_70462_a;
                     check(slots[0] != null && slots[0].func_77973_b() == Item.func_150899_d(284)
