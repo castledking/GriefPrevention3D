@@ -133,9 +133,9 @@ Keep GP3D's combat timeout above zero. Both combatants use that timer, even when
   Use `/claimkit` or `/claim kit` to receive a golden shovel and a stick once per day by default. Administrators can [change the items and delay](platforms/LEGACY-PLATFORMS.md#claim-kits).
 ####
 - **Server downloads**
-  19.x uses the Universal JAR. The [20.0.0 candidates](platforms/LEGACY-PLATFORMS.md#packaging-and-release-policy) provide separate server JARs for the Bukkit family, Fabric, NeoForge, Babric, Quilt, Legacy Fabric and Ornithe. Install one matching file. On Ornithe, match both the Minecraft version and your server’s mapping generation.
+  When upgrading from the 19.x Universal JAR, back up your claims and replace that JAR with [one 20.0.0 build](#server-downloads-for-2000) matching your server. Players do not need GP3D on their clients.
 - **Bedrock testing**
-  The [experimental Endstone plugin](platforms/endstone/README.md) provides a separate server wheel for Bedrock. It uses the shared GP3D claim engine and stays outside the 20.0.0 release candidates.
+  The [experimental Endstone plugin](platforms/endstone/README.md) is a GitHub-only wheel labeled `20.0.0+bedrock`. Install the `.whl` in `plugins/` and keep online authentication enabled. Natural fire can still spread into claims by default.
 ####
 ### Subtle Changes
   - **Per-Player Locale**: Enabled by default. Players receive messages in their client language when a translation is available, falling back to English. See [Supported Languages](#supported-languages) for the full list. Disable with `PerPlayerLocale: false` in config.yml.
@@ -200,15 +200,23 @@ Keep `{0}` in `SurvivalBasicsVideo2`, `CreativeBasicsVideo2`, `SubdivisionVideo2
 where the corresponding link should appear. With per-player locales enabled, each player receives
 the link from their own language file.
 
-## Supported Platforms: NeoForge, Fabric, Spigot, Paper, Purpur, and Folia.
-### GriefPrevention3D targets and supports 1.8 - latest available version for Bukkit/Spigot/Paper/Purpur/Folia servers.
-### Fabric support covers 1.14 - latest (requires Fabric API).
-### NeoForge support covers 1.20.2 - 1.21.11 and 26.1.2 - latest (server-side only).
+## Server downloads for 20.0.0
 
-**Experimental compatibility work** covers Beta 1.7.3, release 1.7.10, historical Fabric and Quilt, and selected modern Quilt releases. See the [test matrix, exact server builds and installation rules](platforms/LEGACY-PLATFORMS.md) before testing. These targets are outside the published support ranges.
+Choose the loader and Minecraft version on [Modrinth](https://modrinth.com/plugin/griefprevention-3d#download). Every Java Edition download there is named `GriefPrevention3D.jar`. [GitHub releases](https://github.com/castledking/GriefPrevention3D/releases) include the platform in each filename.
 
-## Download
-### [⬇ Download the GriefPrevention3D.jar plugin here.](https://github.com/castledking/GriefPrevention3D/releases)
+| Version suffix | Server and Minecraft versions |
+| --- | --- |
+| `+bukkit` | Bukkit, Spigot, Paper, Purpur and Folia from 1.7.10 through 26.4.1 where available |
+| `+fabric` | Fabric 1.14–26.4.1 with matching Fabric API |
+| `+neoforge` | NeoForge 1.20.2–1.21.11, 26.1.2, 26.2 and 26.3. The 26.4.x builds remain on hold. |
+| `+quilt` | [14 Quilt versions](platforms/quilt-26.4/README.md#ranged-quilt-candidate). Install matching Fabric API through 26.3. Omit it for 26.4 and 26.4.1. |
+| `+bukkit-b1.7.3` | Beta 1.7.3 CraftBukkit, Project Poseidon and UberBukkit |
+| `+babric` | Beta 1.7.3 with Babric mappings |
+| `+forge` | Native Forge 1.7.10 |
+| `+legacy-fabric` | Legacy Fabric 1.7.10 |
+| `+ornithe` | Beta 1.7.3 and 1.7.10 on Fabric or Quilt. One JAR selects Gen1 or Gen2. [Beta Gen2 Quilt](platforms/historical-fabric/README.md#ornithe-gen2-beta-on-quilt) requires a server mappings overlay. |
+
+The historical and Quilt builds are experimental. Check the [tested server builds and known limits](platforms/LEGACY-PLATFORMS.md#packaging-and-release-policy) before upgrading. Forge/Bukkit hybrid builds remain outside this release.
 
 ## Documentation
 For usage instructions, see the official [GriefPrevention documentation](https://r.griefprevention.com/docs).
