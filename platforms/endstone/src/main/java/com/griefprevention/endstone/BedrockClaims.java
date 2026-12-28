@@ -214,12 +214,13 @@ public final class BedrockClaims {
         return out;
     }
 
-    // Endstone exposes the player's ignition but no fire-to-block burn event. Protect
-    // the immediate neighbors, including other owners' vertical subdivisions.
+    // Fire can catch in air next to fuel. The Bedrock probe burned wool two blocks
+    // across and five above an ignition. Cover the potential fire cells and their
+    // adjacent fuel in the claim index, without fetching terrain or loading chunks.
     private boolean ignite(UUID id, String world, int x, int y, int z, Reply out) {
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                for (int dy = -2; dy <= 5; dy++) {
                     if (claims.canBuild(id, world, x + dx, y + dy, z + dz)) continue;
                     ClaimSnapshot denied = claims.at(world, x + dx, y + dy, z + dz);
                     out.messages.add("§c" + messages.text(MessageKey.NO_BUILD_PERMISSION, claims.ownerName(denied)));

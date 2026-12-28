@@ -19,8 +19,11 @@ class Engine:
         env = {k: v for k, v in os.environ.items()
                if k not in {"LD_PRELOAD", "LD_LIBRARY_PATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS"}}
         java = env.get("GP3D_JAVA", "java")
+        # Stdout carries one JSON reply per request. A HotSpot warning (e.g.
+        # shared /tmp/hsperfdata across PID namespaces) can precede the greeting.
         self._server = subprocess.Popen(
-            [java, "-Xms16m", "-Xmx256m", "-XX:ActiveProcessorCount=2", "-jar",
+            [java, "-Xlog:all=off:stdout", "-Xlog:all=warning:stderr",
+             "-Xms16m", "-Xmx256m", "-XX:ActiveProcessorCount=2", "-jar",
              str(Path(__file__).with_name("claims.jar").resolve()), str(directory.resolve()),
              "online" if online else "offline-test"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, text=True, encoding="utf-8",

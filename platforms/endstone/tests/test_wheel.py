@@ -1,6 +1,7 @@
 """Run the delivered engine from the built wheel, without a running Bedrock server."""
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -440,23 +441,31 @@ class ClaimTests(unittest.TestCase):
         with self.assertRaises(EngineError):
             configure_fire_tick(server, logger, config)
 
-    def test_igniters_honor_adjacent_build_trust_including_floors_and_ceilings(self):
+    def test_igniters_require_build_trust_across_air_gaps(self):
         self.command("claim")
         self.assertFalse(self.allowed("ignite", None, (7, -12, 0)))
         self.assertFalse(self.allowed("ignite", point=(6, -12, 6)))
-        self.assertTrue(self.allowed("ignite", point=(7, -12, 6)))
+        for x, z in ((7, 6), (7, 7), (7, 0), (0, 7)):
+            self.assertFalse(self.allowed("ignite", point=(x, -12, z)))
+        self.assertTrue(self.allowed("ignite", point=(8, -12, 6)))
         self.assertTrue(self.allowed("ignite", "a", (6, -12, 6)))
         self.command("ct", "Other Player")
-        self.assertFalse(self.allowed("ignite", point=(6, -12, 0)))
+        self.assertFalse(self.allowed("ignite", point=(7, -12, 0)))
         self.command("tr", "Other Player")
-        self.assertTrue(self.allowed("ignite", point=(6, -12, 0)))
+        self.assertTrue(self.allowed("ignite", point=(7, -12, 0)))
+        self.command("ut", "Other Player")
+        self.assertFalse(self.allowed("ignite", point=(7, -12, 0)))
+
+    def test_ignition_checks_fuel_above_and_below_restricted_rooms(self):
+        self.command("claim")
+        self.command("tr", "Other Player")
         self.command("claim", "sub", "1", "2")
-        self.assertTrue(self.allowed("ignite", point=(0, -13, 0)))
+        self.assertTrue(self.allowed("ignite", point=(0, -17, 0)))
         self.command("rsc")
-        for y in (-13, -10):
+        for y in (-17, -13, -10, -9):
             self.assertTrue(self.allowed("build", point=(0, y, 0)))
             self.assertFalse(self.allowed("ignite", point=(0, y, 0)))
-        for y in (-14, -9):
+        for y in (-18, -8):
             self.assertTrue(self.allowed("ignite", point=(0, y, 0)))
 
     def test_events_use_native_locations_and_the_destination_of_every_effect(self):
@@ -540,6 +549,19 @@ class ClaimTests(unittest.TestCase):
         self.start()
         self.assertFalse(give(2)["allowed"])
         self.assertTrue(give(2, bypass=True)["allowed"])
+
+    def test_vm_startup_output_does_not_replace_the_engine_greeting(self):
+        # Simulate launcher defaults that would write JVM startup details to stdout.
+        launch = subprocess.Popen
+
+        def noisy_launcher(args, **kwargs):
+            return launch([args[0], "-Xlog:startuptime=info:stdout", *args[1:]], **kwargs)
+
+        with patch("endstone_griefprevention3d.engine.subprocess.Popen", noisy_launcher):
+            engine = Engine(self.data.parent.parent / "second" / "claims", True)
+        self.addCleanup(engine.close)
+        self.assertIn("claim", engine.commands)
+        self.assertTrue(engine.call("join", session="second", name="Visitor", xuid="103")["allowed"])
 
     def test_dead_engine_never_fabricates_allow_decisions(self):
         self.engine.close()
