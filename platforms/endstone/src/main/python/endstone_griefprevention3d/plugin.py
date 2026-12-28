@@ -9,7 +9,7 @@ from endstone.inventory import ItemStack
 from endstone.plugin import Plugin
 
 from .engine import Engine, EngineError
-from .protection import Protection, item_name, point, world
+from .protection import Protection, inspect_boundary, item_name, point, world
 
 COMMANDS = {
     "claim": "Claim land, inspect it, resize it or manage trust",
@@ -119,7 +119,7 @@ class GriefPrevention3D(Plugin):
         self.failed = False
         try:
             data = Path("plugins/GriefPreventionData")
-            self.engine = Engine(data, self.server.online_mode)
+            self.engine = Engine(data, self.server.online_mode, self._inspect)
             configure_fire_tick(self.server, self.logger, data / "config.yml")
             self.protection = Protection(self)
             self.register_events(self)
@@ -141,6 +141,12 @@ class GriefPrevention3D(Plugin):
     def on_disable(self):
         if self.engine is not None:
             self.engine.close()
+
+    def _inspect(self, key, columns, floor, ceiling):
+        for dimension in self.server.level.dimensions:
+            if world(dimension) == key:
+                return inspect_boundary(dimension, columns, floor, ceiling)
+        return "unloaded"
 
     def _join(self, player):
         token = str(player.runtime_id)

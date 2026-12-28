@@ -16,7 +16,7 @@ with ZipFile(os.environ["GP3D_WHEEL"]) as package:
 sys.path.insert(0, unpacked.name)
 from endstone_griefprevention3d.engine import Engine, EngineError
 from endstone_griefprevention3d.plugin import GriefPrevention3D, configure_fire_tick
-from endstone_griefprevention3d.protection import Protection, world
+from endstone_griefprevention3d.protection import Protection, inspect_boundary, world
 from endstone.level import Dimension
 
 WORLD = "bedrock:426564726f636b206c6576656c:overworld"
@@ -36,7 +36,7 @@ class ClaimTests(unittest.TestCase):
         self.start()
 
     def start(self):
-        self.engine = Engine(self.data, True)
+        self.engine = Engine(self.data, True, inspect=Mock(return_value="clear"))
         self.addCleanup(self.engine.close)
         self.assertTrue(self.join("a", "Bedrock Owner", "101"))
         self.assertTrue(self.join("b", "Other Player", "102"))
@@ -124,6 +124,105 @@ class ClaimTests(unittest.TestCase):
         self.command("ct", "Other Player")
         self.assertTrue(self.allowed("use", point=(2, 300, 2)))
         self.assertFalse(self.allowed("use", point=(3, 0, 0)))
+
+    def test_volume_inspection_precedes_write_and_preserves_the_selection_on_denial(self):
+        self.command("claim")
+        self.engine.inspect.reset_mock()
+        self.command("3dsc")
+        self.click(-1, -11, -1)
+        check = self.engine.inspect
+        check.assert_not_called()
+        check.side_effect = [RuntimeError("unavailable terrain"), "linked", "clear"]
+        self.click(1, -13, 1, okay=False)
+        self.click(1, -13, 1, okay=False)
+        self.click(1, -13, 1)
+        key, columns, low, high = check.call_args.args
+        self.assertEqual((WORLD, -13, -11), (key, low, high))
+        self.assertEqual(9, len(columns))
+        self.command("tr", "Other Player")
+        check.side_effect = None
+        check.return_value = "linked"
+        for action in (("claim", "extend", "up", "1"), ("extendclaim", "1"), ("claim", "resize", "2")):
+            self.assertIn("hopper or dropper", str(self.command(*action, okay=False)["messages"]))
+        self.engine.close()
+        self.start()
+        self.assertTrue(self.allowed("build", point=(0, -11, 0)))
+        self.assertFalse(self.allowed("build", point=(0, -10, 0)))
+        self.assertFalse(self.allowed("build", point=(0, -12, 2)))
+
+    def test_full_height_claims_scan_only_valid_edits_and_keep_the_existing_claim_after_denial(self):
+        check = self.engine.inspect
+        check.return_value = "linked"
+        self.command("claim", "20", okay=False)  # over budget
+        check.assert_not_called()
+        self.command("claim", okay=False)
+        key, columns, low, high = check.call_args.args
+        self.assertEqual((WORLD, -64, 319), (key, low, high))
+        self.assertEqual(100, len(columns))
+        self.assertTrue(self.allowed("build"))
+        check.return_value = "clear"
+        self.command("claim")
+        self.command("tr", "Other Player")
+        self.command("acb", "Bedrock Owner", "500", staff=True)
+        check.reset_mock()
+        check.return_value = "linked"
+        self.command("claim", "sub", "1", actor="b", okay=False)
+        check.assert_not_called()
+        self.command("claim", "sub", "1", okay=False)
+        self.click(-4, -10, -4)
+        self.click(-5, -10, -5, okay=False)
+        self.assertEqual(2, check.call_count)
+        self.assertIn([-5, -5], check.call_args.args[1])
+        self.assertTrue(self.allowed("build"))
+        self.assertTrue(self.allowed("use"))
+        check.return_value = "clear"
+        self.click(-5, -10, -5)
+        self.command("ut", "Other Player")
+        self.assertFalse(self.allowed("build", point=(-5, -10, -5)))
+
+    def test_direct_volume_uses_existing_budget_and_warns_before_skipping_a_large_scan(self):
+        self.command("acb", "Bedrock Owner", "10000", staff=True)
+        self.engine.inspect.return_value = "linked"
+        reply = self.command("claim", "3d", "5", "3", okay=False)
+        self.assertIn("hopper or dropper", str(reply["messages"]))
+        self.assertTrue(self.allowed("build"))
+        reply = self.command("claim", "3d", "46", "3")
+        self.assertIn("Large boundary", str(reply["messages"]))
+        self.engine.inspect.assert_called_once()
+        self.assertFalse(self.allowed("build", point=(46, -12, 46)))
+        self.assertTrue(self.allowed("build", point=(46, -9, 46)))
+
+    def test_volume_inspection_uses_exact_shaped_columns_and_rechecks_on_scroll_apply(self):
+        self.command("claim")
+        self.engine.inspect.reset_mock()
+        self.command("3dssc")
+        self.close_volume()
+        check = self.engine.inspect
+        check.assert_not_called()
+        check.return_value = "linked"
+        self.click(0, -14, 0, okay=False)
+        _, columns, low, high = check.call_args.args
+        self.assertEqual((-14, -12), (low, high))
+        self.assertIn([1, 0], columns)
+        self.assertNotIn([1, 1], columns)
+        check.return_value = "clear"
+        self.click(0, -14, 0)
+        self.command("ct", "Other Player")
+
+        def scroll(label):
+            return self.engine.call("scroll", session="a", point=(-4, -14, -2), world=WORLD, label=label,
+                                    ray=(-3.5, -13, -1.5, 1, 0, 0), previousSlot=0, newSlot=1, shovel=True)
+        self.assertTrue(scroll("start")["allowed"])
+        self.assertTrue(scroll("step")["allowed"])
+        check.return_value = "linked"
+        blocked = scroll("apply")
+        self.assertFalse(blocked["allowed"])
+        self.assertTrue(blocked["scrolling"])
+        self.assertIn([-3, -2], check.call_args.args[1])
+        self.assertFalse(self.allowed("use", point=(-3, -13, -2)))
+        check.return_value = "clear"
+        self.assertTrue(scroll("apply")["allowed"])
+        self.assertTrue(self.allowed("use", point=(-3, -13, -2)))
 
     def test_admin_volume_requires_current_authority_at_both_corners(self):
         self.command("3dac", okay=False)
@@ -571,6 +670,52 @@ class ClaimTests(unittest.TestCase):
         self.assertCountEqual(hooks.inventory_links(pos, pos), [(6, -11, 0), (5, -11, 0)])
         blocks[5, -11, 0] = "trapped_chest", None
         self.assertEqual(hooks.inventory_links(pos, pos), [(6, -11, 0)])
+
+    def test_existing_automation_inspects_only_boundary_blocks_and_permits_unconnected_neighbors(self):
+        blocks = {}
+
+        def block(x, y, z):
+            kind, facing = blocks.get((x, y, z), ("air", None))
+            return SimpleNamespace(type="minecraft:" + kind,
+                                   data=SimpleNamespace(block_states={"facing_direction": facing}),
+                                   get_relative=lambda dx, dy, dz: block(x + dx, y + dy, z + dz))
+
+        world = SimpleNamespace(loaded_chunks=[SimpleNamespace(x=x, z=z) for x in (-1, 0) for z in (-1, 0)],
+                                get_block_at=Mock(side_effect=block))
+        columns = [[x, z] for x in range(-1, 2) for z in range(-1, 2)]
+        self.assertEqual("clear", inspect_boundary(world, columns, -3, -1))
+        self.assertEqual(26, world.get_block_at.call_count)
+        for mover in ("hopper", "dropper"):
+            for x, step in ((1, 1), (-1, -1)):
+                blocks.clear()
+                blocks[x, -2, 0] = "barrel", None
+                for direction, result in ((4 if x > 0 else 5, "linked"), (5 if x > 0 else 4, "clear")):
+                    blocks[x + step, -2, 0] = mover, direction
+                    self.assertEqual(result, inspect_boundary(world, columns, -3, -1))
+        blocks.clear()
+        blocks[1, -2, 0] = blocks[2, -2, 0] = "chest", None
+        self.assertEqual("clear", inspect_boundary(world, columns, -3, -1))
+        blocks[2, -3, 0] = "hopper", 0
+        self.assertEqual("linked", inspect_boundary(world, columns, -3, -1))
+        blocks.clear()
+        blocks[0, -3, 0] = "chest", None
+        blocks[0, -4, 0] = "hopper", 0
+        self.assertEqual("linked", inspect_boundary(world, columns, -3, -1))
+        self.assertEqual("clear", inspect_boundary(world, columns, -4, -1))
+        blocks.clear()
+        blocks[14, -1, 2] = blocks[15, -1, 2] = "chest", None
+        self.assertEqual("unloaded", inspect_boundary(world, [[14, 2]], -1, -1))
+        world.get_block_at.reset_mock()
+        self.assertEqual("unloaded", inspect_boundary(world, [[16, 0]], -3, -1))
+        self.assertEqual("large", inspect_boundary(world, [[x, 0] for x in range(64)], -64, 319))
+        world.get_block_at.assert_not_called()
+        blocks.clear()
+        self.assertEqual("clear", inspect_boundary(world, columns, -64, 319))
+        self.assertEqual(8 * 384, world.get_block_at.call_count)
+        # A single-layer 3D room at a world limit still has one exposed surface.
+        blocks[0, 319, 0] = "chest", None
+        blocks[0, 318, 0] = "hopper", 0
+        self.assertEqual("linked", inspect_boundary(world, columns, 319, 319))
 
     def test_kit_for_other_player_checks_authority_capacity_and_receipt_owner(self):
         def grant(**fields):

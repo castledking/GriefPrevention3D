@@ -190,7 +190,14 @@ def subdivision_actions(server, owner, guest, move, reload):
         owner.send('/sr', 'Scroll resize')
         owner.send('scroll-up', r'TEXT .*20 blocks .*199.*201')
         chest(guest, False, pos=low)
+        # Both chests are in the parent until the proposed wall moves. A hopper
+        # added after preview would draw from the one above the new room.
+        server.send('setblock -4 201 -2 hopper', 'Block placed')
+        owner.send('click -3 199 -4', 'This boundary splits a hopper or dropper connection')
+        chest(guest, False, pos=low)
+        server.send('setblock -4 201 -2 air', 'Block placed')
         owner.send('click -3 199 -4', 'Claim resized')
+        log('PASS /sr rechecked a new hopper on confirmation and allowed retry after removal')
         server.send('setblock -3 200 -3 torch', 'Block placed')
         check_block(server, '-3 200 -3', 'torch')
         owner.send('/claim scrollresize', 'Scroll resize')

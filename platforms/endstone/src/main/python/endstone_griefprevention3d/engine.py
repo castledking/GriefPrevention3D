@@ -12,7 +12,8 @@ class EngineError(RuntimeError):
 
 
 class Engine:
-    def __init__(self, directory: Path, online: bool):
+    def __init__(self, directory: Path, online: bool, inspect=None):
+        self.inspect = inspect
         if not online and os.environ.get("GP3D_ENDSTONE_OFFLINE_TEST") != "1":
             raise EngineError("Offline mode requires a separate, isolated GP3D test server")
         # Never load Bedrock's injected native libraries into the JVM.
@@ -70,7 +71,21 @@ class Engine:
             if self._server.poll() is not None:
                 raise EngineError("GP3D claim engine is unavailable")
             self._work.put(json.dumps({"op": op, **fields}, allow_nan=False))
-            return self._receive(3)
+            reply = self._receive(3)
+            if "inspect" in reply:
+                # Read native world state here on the server thread. The worker
+                # only handles pipe I/O and cannot safely access Bedrock blocks.
+                status = "unloaded"
+                if self.inspect:
+                    try:
+                        status = self.inspect(fields["world"], reply["inspect"], reply["floor"], reply["ceiling"])
+                    except Exception:
+                        # Complete the exchange even on a failed block lookup so the
+                        # next request cannot be consumed as an inspection result.
+                        status = "unloaded"
+                self._work.put(status if status in ("linked", "clear", "large") else "unloaded")
+                reply = self._receive(3)
+            return reply
 
     def close(self):
         self._work.put(None)

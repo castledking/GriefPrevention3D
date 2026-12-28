@@ -70,6 +70,66 @@ def transfers(block, offset):
     return type(facing) is not int or facing not in range(6) or FACES[facing] == offset
 
 
+def connected(block, other, offset):
+    return transfers(block, offset) or transfers(other, tuple(-n for n in offset))
+
+
+def automated_chest(block, x, z, chunks):
+    for dx, dy, dz in FACES:
+        if ((x + dx) >> 4, (z + dz) >> 4) not in chunks:
+            return None
+        if transfers(block.get_relative(dx, dy, dz), (-dx, -dy, -dz)):
+            return True
+    return False
+
+
+def inspect_boundary(dimension, columns, floor, ceiling):
+    """Read the proposed surface only. Never load terrain to validate a claim edit."""
+    footprint = {tuple(column) for column in columns}
+    edges = {(x, z) for x, z in footprint
+             if any((x + dx, z + dz) not in footprint for dx, _, dz in FACES[2:])}
+    # A full-height claim has no vertical neighbors. On a 2D edit only
+    # the perimeter columns can split existing inventory connections.
+    ends = set()
+    if floor > -64:
+        ends.add(floor)
+    if ceiling < 319:
+        ends.add(ceiling)
+    cells = len(edges) * (ceiling - floor + 1) + (len(footprint) - len(edges)) * len(ends)
+    if cells > 16384:
+        return "large"
+    chunks = {(chunk.x, chunk.z) for chunk in dimension.loaded_chunks}
+    for x, z in footprint:
+        if (x >> 4, z >> 4) not in chunks:
+            return "unloaded"
+        heights = range(floor, ceiling + 1) if (x, z) in edges else ends
+        for y in heights:
+            block = dimension.get_block_at(x, y, z)
+            if not container(block.type):
+                continue
+            for offset in FACES:
+                dx, dy, dz = offset
+                if not -64 <= y + dy <= 319:
+                    continue
+                if floor <= y + dy <= ceiling and (x + dx, z + dz) in footprint:
+                    continue
+                if ((x + dx) >> 4, (z + dz) >> 4) not in chunks:
+                    return "unloaded"
+                other = block.get_relative(*offset)
+                if not container(other.type):
+                    continue
+                if connected(block, other, offset):
+                    return "linked"
+                # Either half of a double chest can feed a hopper on its own side.
+                if not dy and block.type in CHESTS and other.type == block.type:
+                    halves = automated_chest(block, x, z, chunks), automated_chest(other, x + dx, z + dz, chunks)
+                    if any(halves):
+                        return "linked"
+                    if None in halves:
+                        return "unloaded"
+    return "clear"
+
+
 def item_name(stack):
     return stack.type if isinstance(stack.type, str) else stack.type.id
 
@@ -150,7 +210,7 @@ class Protection:
             other = destination.get_relative(dx, dy, dz)
             if not container(other.type):
                 continue
-            if transfers(state, (dx, dy, dz)) or transfers(other, (-dx, -dy, -dz)):
+            if connected(state, other, (dx, dy, dz)):
                 targets.append(point(other.location))
                 targets.extend(cls.adjacent_chests(other, other.type))
         return targets

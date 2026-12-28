@@ -7,6 +7,49 @@ import time
 from smoke import Process, check_block, chest, log
 
 
+def existing_links(server, owner, guest):
+    # Both inventories are in the parent before the room is drawn.
+    denied = 'This boundary splits a hopper or dropper connection'
+    # A full-height subdivision must also inspect the wall far below the player.
+    server.send('setblock 1 14 0 barrel', 'Block placed')
+    server.send('setblock 2 14 0 hopper ["facing_direction"=4]', 'Block placed')
+    owner.send('/claim sub 1', denied)
+    server.send('setblock 2 14 0 hopper ["facing_direction"=5]', 'Block placed')
+    owner.send('/claim sub 1', 'Subdivision created')
+    owner.send('/abandonclaim', 'abandoned')
+    server.send('fill 1 14 0 2 14 0 air', 'blocks filled')
+    log('PASS full-height subdivision detected the buried hopper output and allowed it reversed')
+    server.send('setblock 0 202 1 hopper', 'Block placed')
+    server.send('setblock 0 203 1 chest', 'Block placed')
+    guest.wait(r'BLOCK \[0 203 1\]')
+    owner.send('/claim sub 1 3', denied)
+    server.send('setblock 1 201 -1 barrel', 'Block placed')
+    server.send('setblock 2 201 -1 dropper ["facing_direction"=4]', 'Block placed')
+    owner.send('/claim sub 1 4', denied)
+    server.send('setblock 2 201 -1 dropper ["facing_direction"=5]', 'Block placed')
+    owner.send('/claim sub 1 4', 'Subdivision created')
+    log('PASS existing inward dropper blocked a new wall, reversed outlet allowed it')
+    server.send('fill 1 201 -1 2 201 -1 air', 'blocks filled')
+    owner.send('/trust TestGuest', 'Granted TestGuest')
+    owner.send('/claim resize 1 3', denied)
+    chest(guest, True, '0 0 0', '0 203 1')
+    guest.send('close', 'CLOSE')
+    log('PASS existing vertical link blocked a new ceiling and a resize, taller room allowed')
+    server.send('replaceitem block 0 203 1 slot.container 0 diamond 3')
+    time.sleep(1.6)
+    guest.send('click 0 202 1', 'ACT click')
+    guest.wait(r'OPEN \d+ 8 \[0 202 1\]')
+    guest.wait('CHEST 3 0 0')
+    guest.send('take 0', 'RESULT 0 ')
+    guest.send('close', 'CLOSE')
+    server.send('clear TestGuest diamond', 'Cleared the inventory of TestGuest, removing 3 items')
+    server.send('setblock 0 202 1 air', 'Block placed')
+    owner.send('/claim resize 1 3', 'Claim resized')
+    chest(guest, False, pos='0 203 1')
+    server.send('setblock 0 203 1 air', 'Block placed')
+    log('PASS existing same-room link transferred three diamonds, disconnect allowed resize')
+
+
 def intakes(server, owner, guest):
     # Only the lower three layers of the room belong to the guest's build grant.
     server.send('setblock 0 201 1 stone', 'Block placed')
@@ -154,8 +197,7 @@ def exercise(folder, restart):
             log('PASS restart kept the three protected diamonds and the room permissions')
             return
         owner.send('/claim', 'Claim created')
-        owner.send('/claim sub 1 3', 'Subdivision created')
-        owner.send('/trust TestGuest', 'Granted TestGuest')
+        existing_links(server, owner, guest)
         intakes(server, owner, guest)
         server.send('fill -3 200 -2 3 203 3 air', 'blocks filled')
         move(guest, -1.5, -2.5)

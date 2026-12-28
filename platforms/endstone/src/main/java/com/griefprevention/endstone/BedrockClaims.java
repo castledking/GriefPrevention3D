@@ -21,6 +21,7 @@ import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
+import java.util.function.Function;
 
 /** Private, ordered stdin/stdout channel to a single Endstone process. No network listener. */
 public final class BedrockClaims {
@@ -65,9 +66,12 @@ public final class BedrockClaims {
     private final LegacyMessages messages;
     private final Map<String, Session> online = new HashMap<>();
     private final boolean authenticated;
+    private final Function<ClaimBounds, String> inspect;
+    private boolean largeBoundary;
 
-    private BedrockClaims(Path data, boolean authenticated) throws IOException {
+    private BedrockClaims(Path data, boolean authenticated, Function<ClaimBounds, String> inspect) throws IOException {
         this.authenticated = authenticated;
+        this.inspect = inspect;
         // These keys are deliberately incompatible with Java UUID and historical name stores.
         String mode = authenticated ? "bedrock-xuid-v1" : "bedrock-offline-test-v1";
         Path marker = data.resolve("identity.mode");
@@ -90,7 +94,7 @@ public final class BedrockClaims {
                 }
             }
             return messages.render(key, fallback, arguments);
-        });
+        }, this::checkBoundary);
         claims.commands.enableShovelModes();
     }
 
@@ -129,6 +133,7 @@ public final class BedrockClaims {
 
     private Reply handle(Request r) {
         Reply out = new Reply();
+        largeBoundary = false;
         if ("join".equals(r.op)) {
             out.allowed = join(r);
             return out;
@@ -198,6 +203,10 @@ public final class BedrockClaims {
             }
             default -> false;
         };
+        if (out.allowed && largeBoundary) {
+            out.messages.add("§e" + messages.message("BedrockLargeBoundary",
+                    "Large boundary. Check existing hoppers and droppers along the boundary manually."));
+        }
         out.scrolling = s != null && s.scroll != null;
         if (!out.allowed && s != null) {
             MessageKey denial = switch (r.op) {
@@ -373,6 +382,42 @@ public final class BedrockClaims {
         return true;
     }
 
+    private String checkBoundary(ClaimSnapshot proposed) {
+        ClaimBounds bounds = proposed.bounds();
+        String status = bounds.area() > 8192 || (long) bounds.xLength() * bounds.zLength() > 32768
+                ? "large" : inspect.apply(bounds);
+        return switch (status) {
+            case "clear" -> null;
+            case "large" -> {
+                largeBoundary = true;
+                yield null;
+            }
+            case "linked" -> "§c" + messages.message("BedrockInventoryBoundary",
+                    "This boundary splits a hopper or dropper connection. Disconnect it or move the boundary.");
+            default -> "§c" + messages.message("BedrockUnloadedBoundary",
+                    "Could not inspect the whole boundary. Load the surrounding chunks and try again.");
+        };
+    }
+
+    // Ask the server thread for one bounded scan before writing. The private channel
+    // stays locked until this request and its eventual command reply have both completed.
+    private static String inspect(ClaimBounds b, Gson json, BufferedReader input, PrintStream output) {
+        List<int[]> columns = new ArrayList<>();
+        for (int dx = 0; dx < b.xLength(); dx++) {
+            int x = b.minX() + dx;
+            for (int dz = 0; dz < b.zLength(); dz++) {
+                int z = b.minZ() + dz;
+                if (b.containsColumn(x, z)) columns.add(new int[]{x, z});
+            }
+        }
+        output.println(json.toJson(Map.of("inspect", columns, "floor", b.minY(), "ceiling", b.maxY())));
+        try {
+            return Objects.requireNonNull(input.readLine(), "Endstone stopped during volume inspection");
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     public static void main(String[] args) throws IOException {
         Path data = Path.of(args[0]).toAbsolutePath();
         if (!Set.of("online", "offline-test").contains(args[1])) throw new IOException("Unknown identity mode");
@@ -384,8 +429,9 @@ public final class BedrockClaims {
              var output = new PrintStream(System.out, true, StandardCharsets.UTF_8)) {
             if (lock == null) throw new IOException("Another GP3D engine already owns this directory");
             System.setOut(System.err);
-            BedrockClaims engine = new BedrockClaims(data, args[1].equals("online"));
             Gson json = new Gson();
+            BedrockClaims engine = new BedrockClaims(data, args[1].equals("online"),
+                    b -> inspect(b, json, input, output));
             Set<String> commands = new LinkedHashSet<>(engine.claims.commands.registeredNames());
             Collections.addAll(commands, "scrollresize", "sr", "src", "scrollresizeclaim");
             output.println(json.toJson(Map.of("ready", 1, "kit", kitItems(data), "commands", commands)));

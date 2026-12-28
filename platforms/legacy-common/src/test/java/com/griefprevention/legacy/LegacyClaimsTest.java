@@ -376,6 +376,33 @@ class LegacyClaimsTest
         assertThrows(IOException.class, () -> LegacyClaims.checkIdentityMode(folder, false));
     }
 
+    @Test void platformBoundaryCheckRunsAfterValidationAndBeforeCommit() throws Exception
+    {
+        List<Integer> areas = new ArrayList<>();
+        claims = new LegacyClaims(folder, 0, 127, null, proposed -> {
+            areas.add(proposed.bounds().area());
+            return proposed.bounds().area() == 25 ? null : "Disconnect the hopper first.";
+        });
+        claims.join(alice, "Alice");
+        claims.join(bob, "Bob");
+        assertFalse(run(alice, 0, 64, 0, "claim 20")); // exceeds the balance
+        assertTrue(areas.isEmpty());
+        assertFalse(run(alice, 0, 64, 0, "claim 3"));
+        assertEquals("Disconnect the hopper first.", replies.get(replies.size() - 1));
+        assertNull(claims.at("world", 0, 64, 0));
+        assertTrue(markers.isEmpty());
+        ok("claim 2");
+        ok("trust Bob container");
+        assertFalse(run(bob, 0, 64, 0, "extend west 1"));
+        assertEquals(Arrays.asList(49, 25), areas);
+        assertFalse(run(alice, 0, 64, 0, "extend west 1"));
+        assertEquals(Arrays.asList(49, 25, 30), areas);
+        open();
+        assertTrue(claims.canUse(bob, "world", -2, 64, 0));
+        assertFalse(claims.claimed("world", -3, 64, 0));
+        assertEquals(25, claims.at("world", 0, 64, 0).bounds().area());
+    }
+
     @Test void trustIsLiveAndSurvivesRestart() throws Exception
     {
         ok("claim");

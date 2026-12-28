@@ -58,6 +58,7 @@ public final class LegacyClaims
     private final Properties defaults = new Properties();
     private final Properties messages = new Properties(defaults);
     private final MessageRenderer renderer;
+    private final Function<ClaimSnapshot, String> boundaryCheck;
 
     /** The default renderer uses the shared Paper message catalogs. */
     @FunctionalInterface
@@ -78,6 +79,17 @@ public final class LegacyClaims
 
     public LegacyClaims(Path folder, int minY, int maxY, MessageRenderer renderer) throws IOException
     {
+        this(folder, minY, maxY, renderer, null);
+    }
+
+    /**
+     * An optional platform check runs on the final geometry after validation and before saving.
+     * Return a localized denial or null to allow. The check must not mutate claims.
+     */
+    public LegacyClaims(Path folder, int minY, int maxY, MessageRenderer renderer,
+                        Function<ClaimSnapshot, String> boundaryCheck) throws IOException
+    {
+        this.boundaryCheck = boundaryCheck;
         this.renderer = renderer == null ? LegacyMessages.load(folder) : renderer;
         require(minY <= maxY, "height");
         this.folder = folder;
@@ -552,8 +564,14 @@ public final class LegacyClaims
         }
     }
 
+    private static final class BoundaryConflict extends IllegalArgumentException
+    {
+        BoundaryConflict(String denial) { super(denial); }
+    }
+
     private String rejection(RuntimeException ex)
     {
+        if (ex instanceof BoundaryConflict) return ex.getMessage();
         if (ex instanceof SizeLimit) return format(ex.getMessage(), "", ((SizeLimit) ex).minimum);
         return message(ex.getMessage() == null ? "usage" : ex.getMessage());
     }
@@ -1093,6 +1111,11 @@ public final class LegacyClaims
                 long count = all.stream().filter(c -> !c.subdivision() && owner.equals(c.ownerId())).count();
                 require(count < accounts.claimLimit(), "limit");
             }
+        }
+        if (boundaryCheck != null && (creating || !bounds.equals(index.get(claim.id()).bounds())))
+        {
+            String denial = boundaryCheck.apply(claim);
+            if (denial != null) throw new BoundaryConflict(denial);
         }
         Map<Long, ClaimDocument> updated = new LinkedHashMap<>(documents);
         if (removed != null) updated.remove(removed);
