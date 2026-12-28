@@ -2034,11 +2034,7 @@ public abstract class DataStore {
         // Validate claims are in the same world
         if (!firstClaim.getLesserBoundaryCorner().getWorld().equals(secondClaim.getLesserBoundaryCorner().getWorld())) {
             GriefPrevention.sendMessage(player, TextMode.Err, "Cannot merge claims in different worlds.");
-            playerData.claimMerging = null;
-            playerData.mergeEdgeIndex = null;
-            playerData.mergeSecondEdgeIndex = null;
-            playerData.mergeFirstDepthPoint = null;
-            playerData.mergeSecondDepthPoint = null;
+            ClaimToolInteractionState.clearMergeSelection(playerData);
             playerData.shovelMode = ShovelMode.Basic;
             return;
         }
@@ -2084,11 +2080,7 @@ public abstract class DataStore {
         // Validate merged polygon
         if (mergedPolygon == null) {
             GriefPrevention.sendMessage(player, TextMode.Err, "Failed to merge claims: invalid resulting shape.");
-            playerData.claimMerging = null;
-            playerData.mergeEdgeIndex = null;
-            playerData.mergeSecondEdgeIndex = null;
-            playerData.mergeFirstDepthPoint = null;
-            playerData.mergeSecondDepthPoint = null;
+            ClaimToolInteractionState.clearMergeSelection(playerData);
             playerData.shovelMode = ShovelMode.Basic;
             return;
         }
@@ -2107,11 +2099,7 @@ public abstract class DataStore {
             int blocksRemaining = ownerData.getRemainingClaimBlocks() - areaDifference;
             if (blocksRemaining < 0) {
                 GriefPrevention.sendMessage(player, TextMode.Err, "Not enough claim blocks to merge these claims.");
-                playerData.claimMerging = null;
-                playerData.mergeEdgeIndex = null;
-                playerData.mergeSecondEdgeIndex = null;
-                playerData.mergeFirstDepthPoint = null;
-                playerData.mergeSecondDepthPoint = null;
+                ClaimToolInteractionState.clearMergeSelection(playerData);
                 playerData.shovelMode = ShovelMode.Basic;
                 return;
             }
@@ -2130,11 +2118,7 @@ public abstract class DataStore {
                 OrthogonalPolygon.fromClosedPath(closedPath);
             } catch (Exception e) {
                 GriefPrevention.sendMessage(player, TextMode.Err, "Failed to merge claims: invalid resulting shape.");
-                playerData.claimMerging = null;
-                playerData.mergeEdgeIndex = null;
-                playerData.mergeSecondEdgeIndex = null;
-                playerData.mergeFirstDepthPoint = null;
-                playerData.mergeSecondDepthPoint = null;
+                ClaimToolInteractionState.clearMergeSelection(playerData);
                 playerData.shovelMode = ShovelMode.Basic;
                 return;
             }
@@ -2155,11 +2139,7 @@ public abstract class DataStore {
             for (Claim overlapping : overlappingClaims) {
                 BoundaryVisualization.visualizeClaim(player, overlapping, VisualizationType.CONFLICT_ZONE);
             }
-            playerData.claimMerging = null;
-            playerData.mergeEdgeIndex = null;
-            playerData.mergeSecondEdgeIndex = null;
-            playerData.mergeFirstDepthPoint = null;
-            playerData.mergeSecondDepthPoint = null;
+            ClaimToolInteractionState.clearMergeSelection(playerData);
             playerData.shovelMode = ShovelMode.Basic;
             return;
         }
@@ -2195,11 +2175,7 @@ public abstract class DataStore {
 
         // Clear merge state but keep the player in merge mode so they can
         // merge again without re-running /mergeclaims
-        playerData.claimMerging = null;
-        playerData.mergeEdgeIndex = null;
-        playerData.mergeSecondEdgeIndex = null;
-        playerData.mergeFirstDepthPoint = null;
-        playerData.mergeSecondDepthPoint = null;
+        ClaimToolInteractionState.clearMergeSelection(playerData);
 
         // Re-visualize the merged claim after deleteClaim cleared everything.
         // Use mergeNearbyClaims to ensure the visualization persists alongside

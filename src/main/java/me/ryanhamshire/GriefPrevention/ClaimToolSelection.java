@@ -1,0 +1,110 @@
+package me.ryanhamshire.GriefPrevention;
+
+import com.griefprevention.visualization.BoundaryVisualization;
+import com.griefprevention.visualization.VisualizationType;
+import me.ryanhamshire.GriefPrevention.events.StartClaimCreationEvent;
+import me.ryanhamshire.GriefPrevention.events.StartClaimResizeEvent;
+import me.ryanhamshire.GriefPrevention.events.StartSubdivideClaimCreationEvent;
+import me.ryanhamshire.GriefPrevention.util.BoundingBox;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.block.Block;
+import org.bukkit.entity.Player;
+
+/** Both interaction paths must give addons a chance to cancel before a corner or markers are set. */
+final class ClaimToolSelection {
+    private ClaimToolSelection() {}
+
+    static void startClaim(Player player, PlayerData data, Block block) {
+        StartClaimCreationEvent event = new StartClaimCreationEvent(player, block);
+        Bukkit.getPluginManager().callEvent(event);
+        if (event.isCancelled()) return;
+
+        data.lastShovelLocation = block.getLocation();
+        GriefPrevention.sendMessage(player, TextMode.Instr, Messages.ClaimStart);
+        showCorner(player, block, data.shovelMode == ShovelMode.Admin3D);
+    }
+
+    static void startSubdivision(Player player, PlayerData data, Block block, Claim parent, boolean show2DMarker) {
+        StartSubdivideClaimCreationEvent event = new StartSubdivideClaimCreationEvent(player, block, parent);
+        Bukkit.getPluginManager().callEvent(event);
+        if (event.isCancelled()) return;
+
+        GriefPrevention.sendMessage(player, TextMode.Instr, Messages.SubdivisionStart);
+        data.lastShovelLocation = block.getLocation();
+        boolean volume = data.shovelMode == ShovelMode.Subdivide3D;
+        // The legacy fallback only draws an initial marker for 3D subdivisions.
+        if (volume || show2DMarker) showCorner(player, block, volume);
+        data.claimSubdividing = parent;
+    }
+
+    private static void showCorner(Player player, Block block, boolean volume) {
+        if (volume) {
+            BoundaryVisualization.visualizeArea(player, new BoundingBox(block),
+                    VisualizationType.INITIALIZE_ZONE_3D, block.getY());
+        } else {
+            BoundaryVisualization.visualizeArea(player, new BoundingBox(block), VisualizationType.INITIALIZE_ZONE);
+        }
+    }
+
+    // The caller resolves shared corners first, including the fallback's single-column exception.
+    static void startResize(GriefPrevention instance, Player player, PlayerData playerData,
+                            Claim selection, Block clickedBlock) {
+        StartClaimResizeEvent event = new StartClaimResizeEvent(player, selection, clickedBlock);
+        Bukkit.getPluginManager().callEvent(event);
+        if (event.isCancelled()) {
+            return;
+        }
+
+        playerData.claimResizing = selection;
+        playerData.claimSelectionActive = instance.config_claims_useClaimSelectSessions;
+        playerData.lastShovelLocation = clickedBlock.getLocation();
+        GriefPrevention.sendMessage(player, TextMode.Instr, claimResizeStartMessage(instance, selection));
+
+        VisualizationType visualizationType;
+        if (selection.parent == null) {
+            visualizationType = selection.isAdminClaim() ? VisualizationType.ADMIN_CLAIM : VisualizationType.CLAIM;
+        } else {
+            visualizationType = selection.is3D() ? VisualizationType.SUBDIVISION_3D : VisualizationType.SUBDIVISION;
+        }
+        BoundaryVisualization.visualizeClaim(player, selection, visualizationType, clickedBlock);
+    }
+
+    private static Messages claimResizeStartMessage(GriefPrevention instance, Claim selection)
+    {
+        if (!instance.config_claims_useClaimSelectSessions || !instance.config_claims_useClaimSelectedMessages) {
+            return Messages.ResizeStart;
+        }
+
+        if (selection.parent != null) {
+            return Messages.SubdivisionSelected;
+        }
+
+        boolean hasNoChildren = selection.children == null || selection.children.isEmpty();
+        return hasNoChildren ? Messages.ClaimSelected : Messages.ClaimSelectedTopLevel;
+    }
+
+    static boolean isCornerMatch(Claim claim, Block block) {
+        if (claim == null || block == null) {
+            return false;
+        }
+
+        int blockX = block.getX();
+        int blockZ = block.getZ();
+
+        if (claim.getCornerIndexAt(blockX, blockZ) < 0) {
+            return false;
+        }
+
+        if (!claim.is3D()) {
+            return true;
+        }
+
+        int blockY = block.getY();
+        Location lesser = claim.getLesserBoundaryCorner();
+        Location greater = claim.getGreaterBoundaryCorner();
+        int minY = Math.min(lesser.getBlockY(), greater.getBlockY());
+        int maxY = Math.max(lesser.getBlockY(), greater.getBlockY());
+        return blockY == minY || blockY == maxY;
+    }
+}

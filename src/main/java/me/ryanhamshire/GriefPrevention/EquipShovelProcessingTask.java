@@ -50,11 +50,7 @@ class EquipShovelProcessingTask implements Runnable
         //reset any work he might have been doing
         playerData.lastShovelLocation = null;
         playerData.claimResizing = null;
-        playerData.claimMerging = null;
-        playerData.mergeEdgeIndex = null;
-        playerData.mergeSecondEdgeIndex = null;
-        playerData.mergeFirstDepthPoint = null;
-        playerData.mergeSecondDepthPoint = null;
+        ClaimToolInteractionState.clearMergeSelection(playerData);
 
         // shaped mode should persist while the player is actively using the shovel
         if (playerData.shovelMode != ShovelMode.Basic

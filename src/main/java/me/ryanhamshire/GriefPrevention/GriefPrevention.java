@@ -5550,11 +5550,7 @@ public class GriefPrevention extends JavaPlugin {
         playerData.shovelMode = mode;
         playerData.claimSubdividing = null;
         playerData.claimResizing = null;
-        playerData.claimMerging = null;
-        playerData.mergeEdgeIndex = null;
-        playerData.mergeSecondEdgeIndex = null;
-        playerData.mergeFirstDepthPoint = null;
-        playerData.mergeSecondDepthPoint = null;
+        ClaimToolInteractionState.clearMergeSelection(playerData);
         playerData.lastShovelLocation = null;
         playerData.setClaimEditorSession(null);
 
@@ -7336,11 +7332,7 @@ public class GriefPrevention extends JavaPlugin {
         }
 
         // Standing outside a claim - enter merge mode requiring two clicks
-        playerData.claimMerging = null;
-        playerData.mergeEdgeIndex = null;
-        playerData.mergeSecondEdgeIndex = null;
-        playerData.mergeFirstDepthPoint = null;
-        playerData.mergeSecondDepthPoint = null;
+        ClaimToolInteractionState.clearMergeSelection(playerData);
         playerData.shovelMode = ShovelMode.Merge;
         playerData.claimResizing = null;
         playerData.claimSubdividing = null;

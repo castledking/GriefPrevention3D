@@ -3,15 +3,21 @@ package me.ryanhamshire.GriefPrevention;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 import com.griefprevention.geometry.OrthogonalPoint2i;
 import com.griefprevention.geometry.OrthogonalPolygon;
+import com.griefprevention.visualization.BoundaryVisualization;
+import com.griefprevention.visualization.VisualizationType;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -20,9 +26,16 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedStatic;
 
 @SuppressWarnings("null")
 class MergeClaimsTest
@@ -231,6 +244,201 @@ class MergeClaimsTest
         verify(dataStore).mergeClaims(player, playerData, first, second, null);
         assertNull(playerData.mergeSecondEdgeIndex);
         assertNull(playerData.mergeSecondDepthPoint);
+    }
+
+    @Test
+    void toolPromotesNestedSelectionsAndTreatsFourCornersAsRectangles()
+    {
+        Player player = mock(Player.class);
+        Location location = new Location(null, 2, 64, 2);
+        when(player.getLocation()).thenReturn(location);
+        DataStore store = mock(DataStore.class);
+        PlayerData data = new PlayerData();
+        Claim first = mock(Claim.class);
+        when(first.getID()).thenReturn(1L);
+        when(first.isAdminClaim()).thenReturn(true);
+        when(first.isShaped()).thenReturn(true);
+        when(first.getBoundaryPolygon()).thenReturn(OrthogonalPolygon.fromRectangle(0, 0, 4, 4));
+        Claim child = mock(Claim.class);
+        child.parent = first;
+        Claim nested = mock(Claim.class);
+        nested.parent = child;
+        data.lastClaim = nested;
+        Claim second = mock(Claim.class);
+        when(second.getID()).thenReturn(2L);
+        when(second.getBoundaryPolygon()).thenReturn(OrthogonalPolygon.fromRectangle(12, 12, 16, 16));
+        Set<Claim> nearby = Collections.singleton(second);
+        when(store.getNearbyClaims(location)).thenReturn(nearby);
+
+        try (MockedStatic<BoundaryVisualization> visualization = mockStatic(BoundaryVisualization.class))
+        {
+            click(store, player, data, nested, 2, 2);
+            assertSame(first, data.claimMerging);
+            verify(first).checkPermission(player, ClaimPermission.Edit, null);
+            visualization.verify(() -> BoundaryVisualization.visualizeClaim(player, first, VisualizationType.ADMIN_CLAIM));
+            visualization.verify(() -> BoundaryVisualization.mergeNearbyClaims(player, nearby));
+            click(store, player, data, second, 14, 14);
+            verify(store).mergeClaims(player, data, first, second, null);
+            assertNull(data.mergeFirstDepthPoint);
+            assertNull(data.mergeSecondEdgeIndex);
+            assertNull(data.mergeSecondDepthPoint);
+        }
+    }
+
+    @Test
+    void toolRequiresAnInteriorNibAtBothEndsAndUsesDepthOnlyInsideTheClaim()
+    {
+        Player player = mock(Player.class);
+        when(player.getLocation()).thenReturn(new Location(null, 1, 64, 5));
+        DataStore store = mock(DataStore.class);
+        PlayerData data = new PlayerData();
+        Claim first = mock(Claim.class);
+        when(first.getID()).thenReturn(1L);
+        when(first.getBoundaryPolygon()).thenReturn(claimWithNarrowNib(0, 0));
+        Claim second = mock(Claim.class);
+        when(second.getID()).thenReturn(2L);
+        when(second.getBoundaryPolygon()).thenReturn(claimWithNarrowNib(12, 12));
+
+        try (MockedStatic<BoundaryVisualization> visualization = mockStatic(BoundaryVisualization.class))
+        {
+            click(store, player, data, first, 0, 0);
+            assertNull(data.claimMerging);
+            click(store, player, data, first, 1, 0);
+            assertSame(first, data.claimMerging);
+            assertEquals(0, data.mergeEdgeIndex);
+            assertEquals(new OrthogonalPoint2i(1, 5), data.mergeFirstDepthPoint);
+            visualization.verify(() -> BoundaryVisualization.visualizeClaim(player, first, VisualizationType.CLAIM));
+            click(store, player, data, second, 12, 12);
+            verify(store, never()).mergeClaims(player, data, first, second, 0);
+            click(store, player, data, second, 13, 12);
+            verify(store).mergeClaims(player, data, first, second, 0);
+            assertEquals(0, data.mergeSecondEdgeIndex);
+            assertEquals(new OrthogonalPoint2i(13, 12), data.mergeSecondDepthPoint);
+        }
+    }
+
+    @Test
+    void toolRejectsAnUneditableClaimOnEitherClickAndKeepsTheFirstSelectionForRetry()
+    {
+        Player player = mock(Player.class);
+        DataStore store = mock(DataStore.class);
+        PlayerData data = new PlayerData();
+        Claim denied = mock(Claim.class);
+        when(denied.getID()).thenReturn(2L);
+        when(denied.checkPermission(player, ClaimPermission.Edit, null)).thenReturn(() -> "Denied");
+        click(store, player, data, denied, 2, 2);
+        assertNull(data.claimMerging);
+
+        Claim first = mock(Claim.class);
+        when(first.getID()).thenReturn(1L);
+        data.claimMerging = first;
+        data.mergeEdgeIndex = 3;
+        click(store, player, data, first, 1, 1);
+        click(store, player, data, denied, 2, 2);
+        verify(store, never()).mergeClaims(player, data, first, denied, 3);
+        verify(first, never()).checkPermission(player, ClaimPermission.Edit, null);
+        assertSame(first, data.claimMerging);
+        assertEquals(3, data.mergeEdgeIndex);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void mergeClearsBothNibsAndOnlyStaysInMergeModeOnSuccess(boolean sameWorld)
+    {
+        DataStore store = mock(DataStore.class, withSettings().useConstructor());
+        World world = mock(World.class);
+        when(world.getName()).thenReturn("world");
+        Claim first = claim(1L, null, 0, 0, 4, 4);
+        Claim second = claim(2L, null, 8, 8, 12, 12);
+        putInWorld(first, world);
+        putInWorld(second, sameWorld ? world : mock(World.class));
+        Player player = mock(Player.class);
+        PlayerData data = new PlayerData();
+        data.shovelMode = ShovelMode.Merge;
+        selectMergeEdges(data, first);
+        doCallRealMethod().when(store).mergeClaims(player, data, first, second, 1, null, null);
+
+        try (MockedStatic<BoundaryVisualization> visualization = mockStatic(BoundaryVisualization.class))
+        {
+            store.mergeClaims(player, data, first, second, 1, null, null);
+            if (sameWorld)
+            {
+                verify(store).saveClaim(first);
+                verify(store).deleteClaim(second);
+                visualization.verify(() -> BoundaryVisualization.mergeNearbyClaims(player, Collections.singleton(first)));
+            }
+            else
+            {
+                verify(store, never()).saveClaim(first);
+                verify(store, never()).deleteClaim(second);
+            }
+        }
+        assertEquals(sameWorld ? ShovelMode.Merge : ShovelMode.Basic, data.shovelMode);
+        assertMergeSelectionCleared(data);
+    }
+
+    @Test
+    void equippingTheShovelClearsMergeSelectionButRetainsShapedSubdivisionMode()
+    {
+        Player player = mock(Player.class);
+        PlayerInventory inventory = mock(PlayerInventory.class);
+        ItemStack shovel = mock(ItemStack.class);
+        when(player.getInventory()).thenReturn(inventory);
+        when(inventory.getItemInMainHand()).thenReturn(shovel);
+        when(shovel.getType()).thenReturn(Material.GOLDEN_SHOVEL);
+        when(player.getUniqueId()).thenReturn(OWNER);
+        PlayerData data = mock(PlayerData.class);
+        data.shovelMode = ShovelMode.ShapedSubdivide3D;
+        Claim parent = mock(Claim.class);
+        data.claimSubdividing = parent;
+        selectMergeEdges(data, parent);
+
+        GriefPrevention plugin = mock(GriefPrevention.class);
+        plugin.config_claims_modificationTool = Material.GOLDEN_SHOVEL;
+        plugin.dataStore = mock(DataStore.class);
+        when(plugin.dataStore.getPlayerData(OWNER)).thenReturn(data);
+        GriefPrevention previous = GriefPrevention.instance;
+        try
+        {
+            GriefPrevention.instance = plugin;
+            new EquipShovelProcessingTask(player).run();
+        }
+        finally
+        {
+            GriefPrevention.instance = previous;
+        }
+        assertMergeSelectionCleared(data);
+        assertEquals(ShovelMode.ShapedSubdivide3D, data.shovelMode);
+        assertSame(parent, data.claimSubdividing);
+    }
+
+    private static void selectMergeEdges(PlayerData data, Claim first)
+    {
+        data.claimMerging = first;
+        data.mergeEdgeIndex = 1;
+        data.mergeSecondEdgeIndex = 3;
+        data.mergeFirstDepthPoint = new OrthogonalPoint2i(2, 2);
+        data.mergeSecondDepthPoint = new OrthogonalPoint2i(10, 10);
+    }
+
+    private static void assertMergeSelectionCleared(PlayerData data)
+    {
+        assertNull(data.claimMerging);
+        assertNull(data.mergeEdgeIndex);
+        assertNull(data.mergeSecondEdgeIndex);
+        assertNull(data.mergeFirstDepthPoint);
+        assertNull(data.mergeSecondDepthPoint);
+    }
+
+    private static void click(DataStore store, Player player, PlayerData data, Claim claim, int x, int z)
+    {
+        Block block = mock(Block.class);
+        Location location = new Location(null, x, 64, z);
+        when(block.getLocation()).thenReturn(location);
+        when(block.getX()).thenReturn(x);
+        when(block.getZ()).thenReturn(z);
+        when(store.getClaimAt(location, true, data.lastClaim)).thenReturn(claim);
+        ClaimMergeInteraction.handle(store, player, data, block);
     }
 
     private static OrthogonalPolygon claimWithNarrowNib(int offsetX, int offsetZ)
