@@ -4,16 +4,26 @@ import com.google.common.collect.MapMaker;
 import cpw.mods.fml.relauncher.ReflectionHelper;
 import net.minecraft.block.Block;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.item.EntityMinecartChest;
+import net.minecraft.entity.item.EntityMinecartContainer;
+import net.minecraft.entity.item.EntityMinecartHopper;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.inventory.InventoryLargeChest;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.tileentity.TileEntityBeacon;
+import net.minecraft.tileentity.TileEntityBrewingStand;
 import net.minecraft.tileentity.TileEntityChest;
+import net.minecraft.tileentity.TileEntityDispenser;
+import net.minecraft.tileentity.TileEntityDropper;
+import net.minecraft.tileentity.TileEntityFurnace;
+import net.minecraft.tileentity.TileEntityHopper;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 
 import java.lang.reflect.Field;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
@@ -68,54 +78,94 @@ public final class MachineHooks
             if (!tile.getClass().getName().startsWith("net.minecraft."))
             {
                 origin.machine = tile;
-                ChestReferences.revalidate(tile);
+                InventoryReferences.revalidate(tile);
             }
             tile.func_145845_h();
         }
     }
 
-    public static void shared(ItemStack item, TileEntityChest chest)
+    public static void shared(ItemStack item, IInventory target)
     {
         Origin origin = MACHINE.get();
-        if (item == null || origin == null || origin.machine == null || chest.getClass() != TileEntityChest.class) return;
-        ChestReferences.remember(origin.machine, chest, item);
+        if (item == null || origin == null || origin.machine == null) return;
+        InventoryReferences.remember(origin.machine, target, item);
     }
 
     // Vanilla exposes live ItemStacks. A mod may legitimately edit one without another slot call.
     // Recheck before that same tile runs again, detaching only stacks still in a now-inaccessible
-    // chest. Weak keys keep this bookkeeping from retaining unloaded tiles, worlds or stacks.
-    private static final class ChestReferences
+    // inventory. Weak keys keep this bookkeeping from retaining unloaded tiles, worlds or stacks.
+    private static final class InventoryReferences
     {
-        private static final Field CONTENTS = ReflectionHelper.findField(TileEntityChest.class, "field_145985_p");
-        private static final Map<TileEntity, Map<TileEntityChest, Set<ItemStack>>> shared =
+        private static final Map<Class<?>, Field> CONTENTS = new HashMap<>();
+        private static final Map<TileEntity, Map<IInventory, Set<ItemStack>>> shared =
                 new MapMaker().weakKeys().makeMap();
 
-        static void remember(TileEntity machine, TileEntityChest chest, ItemStack item)
+        static
         {
+            // Only these exact vanilla classes have known storage. Mods may override
+            // accessors and store the same slot somewhere completely different.
+            CONTENTS.put(TileEntityChest.class, ReflectionHelper.findField(TileEntityChest.class, "field_145985_p"));
+            CONTENTS.put(TileEntityHopper.class, ReflectionHelper.findField(TileEntityHopper.class, "field_145900_a"));
+            CONTENTS.put(TileEntityFurnace.class, ReflectionHelper.findField(TileEntityFurnace.class, "field_145957_n"));
+            CONTENTS.put(TileEntityBrewingStand.class, ReflectionHelper.findField(TileEntityBrewingStand.class, "field_145945_j"));
+            CONTENTS.put(TileEntityBeacon.class, ReflectionHelper.findField(TileEntityBeacon.class, "field_146011_o"));
+            Field dispenser = ReflectionHelper.findField(TileEntityDispenser.class, "field_146022_i");
+            CONTENTS.put(TileEntityDispenser.class, dispenser);
+            CONTENTS.put(TileEntityDropper.class, dispenser);
+            Field cart = ReflectionHelper.findField(EntityMinecartContainer.class, "field_94113_a");
+            CONTENTS.put(EntityMinecartChest.class, cart);
+            CONTENTS.put(EntityMinecartHopper.class, cart);
+        }
+
+        static void remember(TileEntity machine, IInventory target, ItemStack item)
+        {
+            if (!CONTENTS.containsKey(target.getClass())) return;
             shared.computeIfAbsent(machine, key -> new WeakHashMap<>())
-                    .computeIfAbsent(chest, key -> Collections.newSetFromMap(new WeakHashMap<>()))
+                    .computeIfAbsent(target, key -> Collections.newSetFromMap(new WeakHashMap<>()))
                     .add(item);
+        }
+
+        private static boolean accessible(IInventory target)
+        {
+            // Never load a chunk just to recheck an old reference. For a moving
+            // cart the current position matters, not where the stack was obtained.
+            if (target instanceof TileEntity)
+            {
+                TileEntity tile = (TileEntity) target;
+                World world = tile.func_145831_w();
+                return !tile.func_145837_r() && world != null
+                        && world.func_72899_e(tile.field_145851_c, tile.field_145848_d, tile.field_145849_e)
+                        && inventory(tile);
+            }
+            Entity cart = (Entity) target;
+            return !cart.field_70128_L && cart.field_70170_p != null
+                    && cart.field_70170_p.func_72899_e((int) Math.floor(cart.field_70165_t),
+                            (int) Math.floor(cart.field_70163_u), (int) Math.floor(cart.field_70161_v))
+                    && inventory(cart);
         }
 
         static void revalidate(TileEntity machine)
         {
-            Map<TileEntityChest, Set<ItemStack>> targets = shared.get(machine);
+            Map<IInventory, Set<ItemStack>> targets = shared.get(machine);
             if (targets == null) return;
             targets.entrySet().removeIf(entry -> {
-                TileEntityChest chest = entry.getKey();
+                IInventory target = entry.getKey();
                 Set<ItemStack> items = entry.getValue();
                 if (items.isEmpty()) return true;
-                // The normal chest permission check reads neighboring blocks. Never
-                // reload an unloaded target just to recheck an old reference.
-                World world = chest.func_145831_w();
-                if (!chest.func_145837_r() && world != null
-                        && world.func_72899_e(chest.field_145851_c, chest.field_145848_d, chest.field_145849_e)
-                        && inventory(chest)) return false;
+                if (accessible(target)) return false;
                 try
                 {
                     // Replace in place without notifying neighbors, clamping counts or
                     // calling a guarded setter under the machine's revoked permissions.
-                    ItemStack[] contents = (ItemStack[]) CONTENTS.get(chest);
+                    Field field = CONTENTS.get(target.getClass());
+                    Object storage = field.get(target);
+                    if (target instanceof TileEntityBeacon)
+                    {
+                        // The beacon has a single payment stack instead of an array.
+                        if (storage != null && items.contains(storage)) field.set(target, ((ItemStack) storage).func_77946_l());
+                        return true;
+                    }
+                    ItemStack[] contents = (ItemStack[]) storage;
                     for (int i = 0; i < contents.length; i++)
                     {
                         ItemStack item = contents[i];
@@ -124,7 +174,7 @@ public final class MachineHooks
                 }
                 catch (IllegalAccessException failure)
                 {
-                    throw new IllegalStateException("Cannot detach retained chest items", failure);
+                    throw new IllegalStateException("Cannot detach retained inventory items", failure);
                 }
                 return true;
             });

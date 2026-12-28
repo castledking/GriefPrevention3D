@@ -69,6 +69,9 @@ final class QueuedProbe
                 local.func_70299_a(1, new ItemStack(Items.field_151045_i, 5));
                 chest.func_70299_a(1, new ItemStack(Items.field_151045_i, 5));
                 chest.func_70299_a(3, new ItemStack(Items.field_151045_i, 2));
+                Source source = (Source) world.func_147438_o(x, 4, Z);
+                source.localStock = new RetainedInventories(world, x, Z, restart);
+                source.edgeStock = new RetainedInventories(world, EDGE, Z, restart);
             }
             ((Source) world.func_147438_o(x, 4, Z)).queueLevel = y;
         }
@@ -79,6 +82,7 @@ final class QueuedProbe
         private int queueLevel;
         private int chestY;
         private ItemStack remote, local, inserted, extracted;
+        private RetainedInventories localStock, edgeStock;
 
         @Override public void func_145845_h()
         {
@@ -91,6 +95,8 @@ final class QueuedProbe
                 extracted.field_77994_a--;
                 inserted.field_77994_a--;
                 inserted.func_151001_c("Changed");
+                localStock.mutate();
+                edgeStock.mutate();
                 remote = local = extracted = inserted = null;
                 System.out.println("GP3D retained references exercised x=" + field_145851_c);
             }
@@ -108,6 +114,8 @@ final class QueuedProbe
                 own.func_70299_a(3, extracted);
                 remote.field_77994_a--;
                 local.field_77994_a--;
+                localStock.capture();
+                edgeStock.capture();
             }
             // A direct call to the public reload API must respect the original boundary.
             // Keep the allowed request pending through the subsequent resize and restart.
@@ -151,6 +159,9 @@ final class QueuedProbe
                 ItemStack inserted = remote.func_70301_a(2);
                 check(inserted.field_77994_a == 7 && "Original".equals(inserted.func_82833_r()), "inserted stack after resize");
                 check(remote.func_70301_a(3) == null && own.func_70301_a(3).field_77994_a == 1, "extracted stack after resize");
+                Source source = (Source) world.func_147438_o(x, 4, Z);
+                RetainedInventories.verify(world, x, Z, restart, source.localStock == null, true);
+                RetainedInventories.verify(world, EDGE, Z, restart, source.edgeStock == null, false);
                 System.out.println("GP3D retained stack count, name and extraction checks passed x=" + x);
             }
         }
