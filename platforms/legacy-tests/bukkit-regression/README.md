@@ -26,6 +26,39 @@ On 2026-12-26 the [1.7.10 combat, siege and lightning fixes](../../bukkit-1.7.10
 
 A failed assertion or timeout gives a nonzero exit code. The printed temporary directory contains the disposable world, `initial.log`, `restart.log` and `clients.log` for diagnosis. Remove that directory after reviewing the logs. These checks cover specific Bukkit regressions. They do not establish complete protection coverage or verify rendering in a graphical client.
 
+## Addon and shovel regressions
+
+For a local compatibility check, supply the two addon source trees and a previously released JAR. Run Gradle with JDK 21 and the standalone [class file comparison](CheckAddonApi.java) with JDK 25.
+
+```sh
+./gradlew :jar :test :checkLegacyCompatibility :checkAddonCompatibility \
+  -PgpFlagsRepo=/path/to/GPFlags -PgpExpansionRepo=/path/to/GPExpansion
+/path/to/jdk25/bin/java platforms/legacy-tests/bukkit-regression/CheckAddonApi.java \
+  /path/to/GriefPrevention3D-Universal-19.3.9.jar build/libs/GriefPrevention3D.jar
+```
+
+Check that both optional addon compilation tasks ran. The comparison reads the Bukkit packages without starting a server. It requires each baseline public class to keep its flags, superclass, direct interfaces and public or protected declarations, including JVM field and return types. Additions are allowed. A changed declaration needs review even when the change is source compatible. This check cannot verify event order, behavior or third-party use of private internals.
+
+On 2026-12-28 the local Bukkit build with SHA-256 `20e86e9ba191cdea1adadec0413468217530704f008646ae45b8bb87ee912a71` retained all 280 classes and 2,901 members checked from 19.3.9. The pre-refactor v20 build (`a3a3c068c863`) and the new build matched across 283 classes and 2,954 members. A control that changed a field and a protected return type from `ArrayList` to `List` failed on both descriptors.
+
+Two older differences deserve separate treatment.
+
+- Against 19.3.6–19.3.8, the strict check reports a changed interface list and a moved `PlayerEventHandler.onPlayerInteractAtEntity`. The method is inherited from `ArmorStandInteraction` so 1.7.10 can load the handler. Java 8 callers compiled against each of 19.3.6–19.3.9 invoked it successfully on both 19.3.9 and v20. Reflection using `getDeclaredMethod` only sees methods declared directly on the class.
+- Addons that use the retired 19.3.6 corner-selection API still need review. Seven scroll helpers and two message constants disappeared before 19.3.9. Calls to `allFaces`, `Face.opposite`, `Messages.ScrollResizeStartCorner` and `MessageKey.SCROLL_RESIZE_START_CORNER` worked on 19.3.6 and failed on all later local builds tested, including the unmodified v20 baseline. Neither GPExpansion nor GPFlags referenced these symbols.
+
+| Check | Observed result |
+| --- | --- |
+| Command and shovel tests | All 18 creation outcomes matched the earlier behavior across the classic, default and named routes. The existing extra `griefprevention.createclaims` check on `/claim create` remains distinct from bare `/claim`. Both interaction paths matched the baseline on 2,070 shaped resize proposals each. Tests exercised cancellable creation, subdivision and resize starts with main, off-hand and legacy hand input. Cancellation left no new selection or markers. |
+| PaperSpigot 1.7.10 ab9e48b | A Java 8 probe compiled against 19.3.9 ran unchanged. It read `managers` and child lists, received the selected claim, cancelled exactly one shovel resize, re-registered and read the persisted claim after restart. |
+| GPExpansion on Paper 1.21.11 build 133 | The 1.2.10 development build created one snapshot through `/land`. Both `/claim` and `/land` returned the same ID before and after re-registration and restart. All 46,464 block records matched the fixture. Three starts covered nine re-registrations, six client completion requests and zero callbacks remaining after each disable. |
+| Two-player regression runs | CraftBukkit, Spigot, PaperSpigot and Crucible 5.4 on 1.7.10, Spigot 1.8.8, and Paper, Purpur and Folia 1.21.11 passed gameplay and restart. Folia also passed separate-region and concurrent claim and resize runs. Thermos 57 and 58 used the dedicated Thermos build. Paper 26.4.1 passed standard, glow and shaped volume runs including cross-boundary double chests. |
+
+Update GPExpansion together with GP3D for snapshot execution through root aliases. GP3D can remove a legacy proxy even if its equality check fails, but the old GPExpansion proxy cannot consume the command context. The updated proxy also accepts the earlier positional callback. Native commands keep priority. Addon-only argument completion requires an exact subcommand advertised to that sender on that root.
+
+**Creation permission review.** On a fresh Paper 1.21.11 server, a non-operator granted `griefprevention.claims` and denied `griefprevention.createclaims` received a denial for `/claim create 5` but created a claim with `/claim`. Both 19.3.9 and v20 behaved this way with default routing. Decide the intended policy separately from the addon refactor.
+
+These were isolated offline protocol clients and targeted addon probes. Snapshot restoration, graphical rendering, authenticated login and arbitrary third-party addons remain separate checks.
+
 ## 20.0.0+paper candidate
 
 On 2026-12-26, the staged JAR with SHA-256 `a569db8f9b52ce9718fe81c7a4fc1a7f30a075d6d2fd4a34f0235902018e6871` passed the following two-player gameplay and restart checks. The servers ran on isolated local networks with protocol clients. No online authentication or external plugins were tested.
