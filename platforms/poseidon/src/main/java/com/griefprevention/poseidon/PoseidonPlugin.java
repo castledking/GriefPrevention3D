@@ -4,6 +4,8 @@ import com.griefprevention.legacy.LegacyClaims;
 import com.griefprevention.legacy.LegacyCommands;
 import com.griefprevention.legacy.LegacyKit;
 import com.griefprevention.legacy.LegacyMessages;
+import com.griefprevention.legacy.LegacyScroll;
+import com.griefprevention.legacy.LegacyShovelMode;
 import com.griefprevention.messages.MessageKey;
 import net.minecraft.server.EntityPlayer;
 import net.minecraft.server.Item;
@@ -88,7 +90,8 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
             Path data = store.folder;
             settings = BetaSettings.load(data);
             claims = new LegacyClaims(data, 0, 127, settings.messages);
-            if (claims.commands.registeredNames().size() > LegacyCommands.names().size())
+            claims.commands.enableShovelModes();
+            if (claims.commands.registeredNames().stream().anyMatch(claims.commands::isKitAlias))
             {
                 getServer().getPluginManager().registerEvent(Event.Type.PLAYER_COMMAND_PREPROCESS, this,
                         (listener, event) -> kitAlias((PlayerCommandPreprocessEvent) event), Event.Priority.Highest, this);
@@ -97,7 +100,7 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
             shovel = new BetaShovel(this, claims, settings, inspection);
             getServer().getPluginManager().registerEvent(Event.Type.PLAYER_ITEM_HELD, this, (listener, raw) -> {
                 PlayerItemHeldEvent change = (PlayerItemHeldEvent) raw;
-                if (change.getPreviousSlot() != change.getNewSlot()) shovel.cancel(change.getPlayer());
+                shovel.switchSlot(change.getPlayer(), change.getPreviousSlot(), change.getNewSlot());
             }, Event.Priority.Monitor, this);
             windows = new BetaWindows(claims);
             new BetaProtection(this, claims, windows).register();
@@ -200,6 +203,18 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
         Player player = (Player) sender;
         Location at = player.getLocation();
         if (!ready) { denyCommand(player); return true; }
+        int scroll = LegacyScroll.commandLength(new String[]{command.getName(), args.length == 0 ? "" : args[0]});
+        if (scroll > 0)
+        {
+            if (actor(player) == null || !BetaScroll.permitted(player)) denyCommand(player);
+            else if (args.length == scroll - 1) shovel.startScroll(player, actor(player));
+            else if (args.length == scroll && "cancel".equalsIgnoreCase(args[scroll - 1]))
+            {
+                if (!shovel.cancelScroll(player)) send(player, "§e" + settings.messages.text(MessageKey.SCROLL_RESIZE_CANCELLED));
+            }
+            else send(player, "§e/sr [cancel]");
+            return true;
+        }
         String[] action = claims.commands.resolve(command.getName(), args, at.getYaw(), at.getPitch());
         if (action == null) return false;
         if (actor(player) != null && player.hasPermission("griefprevention.claims"))
@@ -254,8 +269,18 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
         if (id == null || !player.hasPermission("griefprevention.claims")) denyCommand(player);
         else if (settings.toolId == type)
             inspection.inspect(player, target, player.isSneaking() && player.hasPermission("griefprevention.visualizenearbyclaims"));
-        else if (shovel.click(player, id, target)) players.forEach(windows::recheck);
+        else if (shovel.click(player, id, target)) recheckWindows();
         return true;
+    }
+
+    boolean scrollClick(Player player, boolean apply)
+    {
+        return apply ? shovel.applyScroll(player) : shovel.cancelScroll(player);
+    }
+
+    void recheckWindows()
+    {
+        players.forEach(windows::recheck);
     }
 
     void denied(Player player, Location at, MessageKey reason)
@@ -268,7 +293,9 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
         UUID id = actor(player);
         String staffPermission = LegacyCommands.staffPermission(args);
         String required = staffPermission == null ? permission(args) : staffPermission;
-        if (!player.hasPermission("griefprevention." + required))
+        boolean mode = args.length == 2 && "mode".equals(args[0]);
+        if (!player.hasPermission("griefprevention." + required)
+                || (mode && !BetaShovel.canDraw(player, LegacyShovelMode.fromCommand(args[1]))))
         {
             denyCommand(player);
             return;
@@ -293,10 +320,10 @@ public final class PoseidonPlugin extends JavaPlugin implements Listener
                 message -> send(player, message), ignored -> {});
         // A previously accessible inventory can become protected on creation,
         // subdivision, resize or a change in trust. Close it before the next client click.
-        if (success && (LegacyCommands.changesAccess(args) || "adminmode".equals(args[0]) || "basicmode".equals(args[0])))
+        if (success && (mode || LegacyCommands.changesAccess(args) || "adminmode".equals(args[0]) || "basicmode".equals(args[0])))
         {
             shovel.resetSelection(player);
-            if (LegacyCommands.changesAccess(args)) players.forEach(windows::recheck);
+            if (LegacyCommands.changesAccess(args)) recheckWindows();
         }
     }
 

@@ -392,7 +392,12 @@ public final class BetaFixture extends JavaPlugin implements Listener
                         "expandclaim", "resizeclaim", "mergeclaim", "ignoreclaims", "ic", "adminclaims", "ac",
                         "aclaims", "basicclaims", "bc", "adminclaimslist", "adjustbonusclaimblocks", "acb",
                         "setaccruedclaimblocks", "scb", "deleteclaim", "makeadmin", "makebasic",
-                        "transferclaim", "giveclaim"})
+                        "transferclaim", "giveclaim", "sc", "subdivideclaim", "subdivideclaims", "3dsc",
+                        "3dsubdivideclaim", "3dsubdivideclaims", "sc3d", "subdivide3d", "3dsubdivide",
+                        "shapedclaim", "shapedclaims", "shapedsubdivideclaims", "shapedsubdivideclaim", "ssc",
+                        "shapedsubdivide", "3dssc", "3dshapedsubdivideclaims", "3dshapedsubdivideclaim",
+                        "shapedsubdivide3d", "3dac", "3dadminclaims", "adminclaim3d", "adminclaims3d", "3dadminclaim",
+                        "scrollresize", "sr", "src", "scrollresizeclaim"})
                 {
                     PluginCommand mapped = getServer().getPluginCommand(alias);
                     if (mapped == null || mapped.getPlugin() != claims)
@@ -429,6 +434,30 @@ public final class BetaFixture extends JavaPlugin implements Listener
                 }
                 if (!player.teleport(new Location(world, 81.5, 100, 100.5)))
                     throw new AssertionError("Unable to reach the shovel test area");
+                break;
+            case "height":
+                world.getBlockAt(83, 102, 102).setTypeId(1);
+                break;
+            case "ceiling":
+                player.getInventory().setItem(8, new ItemStack(1, 1));
+                player.teleport(new Location(world, 80.5, 100, 100.5, 0, -90));
+                break;
+            case "unplaced":
+                if (world.getBlockAt(82, 100, 99).getTypeId() != 0 || player.getItemInHand().getTypeId() != 1
+                        || player.getItemInHand().getAmount() != 1) throw new AssertionError("Scroll apply placed stone");
+                break;
+            case "denyvolume":
+                trustDeny = player.addAttachment(this, "griefprevention.3dsubdivideclaims", false);
+                break;
+            case "denyscroll":
+                trustDeny = player.addAttachment(this, "griefprevention.scrollresize", false);
+                if (player.hasPermission("griefprevention.scrollresize")) throw new AssertionError("Deny ineffective");
+                break;
+            case "allowscroll":
+            case "allowvolume":
+            case "allowct":
+                player.removeAttachment(trustDeny);
+                trustDeny = null;
                 break;
             case "held":
                 if (player.getInventory().getHeldItemSlot() != Integer.parseInt(args[1])
@@ -482,10 +511,6 @@ public final class BetaFixture extends JavaPlugin implements Listener
             case "denyct":
                 trustDeny = player.addAttachment(this, "griefprevention.containertrust", false);
                 if (player.hasPermission("griefprevention.containertrust")) throw new AssertionError("Deny ineffective");
-                break;
-            case "allowct":
-                player.removeAttachment(trustDeny);
-                trustDeny = null;
                 break;
             case "distant":
                 for (int x = 106; x <= 136; x++)

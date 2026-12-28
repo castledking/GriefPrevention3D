@@ -87,6 +87,41 @@ commands:
     usage: /adminclaims
     permission: griefprevention.adminclaims
     aliases: [ac, aclaims]
+  3dadminclaims:
+    description: Draw a height-limited administrative claim
+    usage: /3dadminclaims
+    permission: griefprevention.3dadminclaims
+    aliases: [adminclaim3d, adminclaims3d, 3dadminclaim, 3dac]
+  subdivideclaims:
+    description: Draw a full-height subdivision
+    usage: /subdivideclaims
+    permission: griefprevention.subdivideclaims
+    aliases: [sc, subdivideclaim]
+  3dsubdivideclaims:
+    description: Draw a height-limited subdivision
+    usage: /3dsubdivideclaims
+    permission: griefprevention.3dsubdivideclaims
+    aliases: [3dsubdivideclaim, 3dsc, sc3d, subdivide3d, 3dsubdivide]
+  shapedclaims:
+    description: Draw an orthogonal claim outline
+    usage: /shapedclaims
+    permission: griefprevention.shapedclaims
+    aliases: [shapedclaim]
+  shapedsubdivideclaims:
+    description: Draw a shaped subdivision
+    usage: /shapedsubdivideclaims
+    permission: griefprevention.shapedsubdivideclaims
+    aliases: [shapedsubdivideclaim, ssc, shapedsubdivide]
+  3dshapedsubdivideclaims:
+    description: Draw a shaped subdivision and choose its height
+    usage: /3dshapedsubdivideclaims
+    permission: griefprevention.3dshapedsubdivideclaims
+    aliases: [shapedsubdivide3d, 3dshapedsubdivideclaim, 3dssc]
+  scrollresize:
+    description: Preview and resize a shaped subdivision
+    usage: /scrollresize [cancel]
+    permission: griefprevention.scrollresize
+    aliases: [sr, src, scrollresizeclaim]
   basicclaims:
     description: Return to personal claim creation
     usage: /basicclaims
@@ -141,6 +176,10 @@ permissions:
     default: op
   griefprevention.adminclaims:
     default: op
+    children:
+      griefprevention.3dadminclaims: true
+  griefprevention.3dadminclaims:
+    default: op
   griefprevention.createclaims:
     default: true
   griefprevention.trust:
@@ -174,6 +213,10 @@ permissions:
   griefprevention.3dsubdivideclaims:
     default: true
   griefprevention.shapedsubdivideclaims:
+    default: true
+  griefprevention.3dshapedsubdivideclaims:
+    default: true
+  griefprevention.scrollresize:
     default: true
   griefprevention.ignoreclaims:
     default: op

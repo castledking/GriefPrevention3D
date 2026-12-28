@@ -5,6 +5,10 @@ GriefPrevention:
   Claims:
     MinimumWidth: 5
     MinimumArea: 100
+    Allow3DSubdivisions: true
+    AllowShapedClaims: true
+    AllowShapedSubClaims: true
+    AllowNestedSubClaims: true
     ShapedMinimumWidth: 1
     ShapedMinimumArea: 25
     InitialBlocks: 100

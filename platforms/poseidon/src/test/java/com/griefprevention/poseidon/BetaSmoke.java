@@ -382,7 +382,7 @@ public final class BetaSmoke implements Closeable
         guest.command("/claimkit", "§aYou received your claim kit.");
         guest.command("/claim kit", "§cYou can claim another kit in ");
         guest.command("/gpfixture kit", "ready=kit");
-        guest.claimTools();
+        guest.claimTools(process, owner);
         owner.command("/claim help", "/claim create");
         owner.command("/claim blocks", "§eYou may claim up to");
         owner.command("/claim create 4", "§aClaim created!");
@@ -456,9 +456,14 @@ public final class BetaSmoke implements Closeable
 
     private void ground(int x, int z, int item, String expected) throws IOException
     {
+        toolClick(x, 99, z, item, expected);
+    }
+
+    private void toolClick(int x, int y, int z, int item, String expected) throws IOException
+    {
         Packet15Place click = new Packet15Place();
         click.a = x;
-        click.b = 99;
+        click.b = y;
         click.c = z;
         click.face = 1;
         click.itemstack = new net.minecraft.server.ItemStack(item, 1, 0);
@@ -471,7 +476,7 @@ public final class BetaSmoke implements Closeable
         waitFor(p -> p instanceof Packet3Chat && ((Packet3Chat) p).message.contains(expected), expected);
     }
 
-    private void claimTools() throws IOException
+    private void claimTools(Process process, BetaSmoke observer) throws IOException
     {
         command("/gpfixture toolpad", "ready=toolpad");
         selectSlot(1);
@@ -502,11 +507,123 @@ public final class BetaSmoke implements Closeable
         command("/claimslist", ": x79, z98(-30 blocks)");
         selectSlot(1);
         ground(84, 100, 280, "§bThat block has been claimed by GuestTest.");
+        selectSlot(0);
+        drawingModes(observer);
         command("/abandonclaim", "§aClaim abandoned.");
+
+        command("/shapedclaim", "Shaped claim mode.");
+        drawL("Shaped claim created!");
+        observer.build("80 101 101", false);
+        observer.build("82 101 101", true);
+        command("/abandonclaim", "§aClaim abandoned.");
+        observer.role(process, "staff");
+        command("/3dac", "3D Administrative claims mode");
+        ground(79, 98, 284, "Claim corner set!");
+        toolClick(83, 102, 102, 284, "Claim created!");
+        observer.build("80 102 101", false);
+        observer.build("80 103 101", true);
+        command("/deleteclaim", "§aClaim deleted.");
+        observer.role(process, "ordinary");
+        command("/bc", "Returned to basic claim creation mode.");
+        selectSlot(1);
         ground(81, 100, 280, "§bNo one has claimed this block.");
         command("/gpfixture cleartools", "ready=cleartools");
         selectSlot(0);
         command("/gpfixture prepare", "ready=prepare");
+    }
+
+    private void drawL(String closed) throws IOException
+    {
+        for (int[] point : new int[][]{{79,98},{83,98},{83,100},{81,100},{81,102},{79,102}})
+            ground(point[0], point[1], 284, "Corner set.");
+        ground(79, 98, 284, closed);
+    }
+
+    private void drawingModes(BetaSmoke observer) throws IOException
+    {
+        command("/gpfixture height", "ready=height");
+        command("/sc", "Subdivision mode.");
+        ground(79, 98, 284, "Subdivision corner set!");
+        ground(83, 102, 284, "Subdivision created!");
+        command("/abandonclaim", "§aClaim abandoned.");
+        command("/3dsc", "3D Subdivision mode.");
+        ground(79, 98, 284, "Subdivision corner set!");
+        toolClick(83, 102, 102, 284, "Subdivision created!");
+        command("/abandonclaim", "§aClaim abandoned.");
+        command("/ssc", "Shaped subdivision mode.");
+        drawL("Shaped subdivision created.");
+        command("/abandonclaim", "§aClaim abandoned.");
+
+        command("/3dssc", "3D shaped subdivision mode.");
+        ground(82, 101, 284, "Corner set.");
+        selectSlot(1);
+        selectSlot(0);
+        drawL("Outline closed at Y=99");
+        command("/gpfixture denyvolume", "ready=denyvolume");
+        toolClick(83, 102, 102, 284, "You don't have permission");
+        command("/claim mode 3dshaped", "You don't have permission");
+        command("/gpfixture allowvolume", "ready=allowvolume");
+        command("/3dshapedsubdivideclaims", "3D shaped subdivision mode.");
+        ground(82, 101, 284, "Corner set.");
+        command("/claim mode 3dshaped", "3D shaped subdivision mode.");
+        drawL("Outline closed at Y=99");
+        // This reference is in the notch. It selects height only.
+        toolClick(83, 102, 102, 284, "Shaped subdivision created.");
+        command("/trust LandOwner", "Granted LandOwner permission");
+        observer.build("80 98 101", false);
+        observer.build("80 99 101", true);
+        observer.build("80 102 101", true);
+        observer.build("80 103 101", false);
+        observer.build("82 100 101", false);
+        command("/gpfixture ceiling", "ready=ceiling");
+        command("/sr", "Scroll resize:");
+        selectSlot(8);
+        chat("Y 99-103");
+        observer.build("80 103 101", false);
+        command("/claim sr cancel", "Scroll resize cancelled.");
+        observer.build("80 103 101", false);
+        selectSlot(0);
+        // Losing edit permission must discard an active preview, including with the new slot occupied.
+        command("/src", "Scroll resize:");
+        selectSlot(8);
+        chat("Y 99-103");
+        command("/gpfixture denyscroll", "ready=denyscroll");
+        chat("Scroll resize cancelled.");
+        command("/gpfixture unplaced", "ready=unplaced");
+        observer.build("80 102 101", true);
+        observer.build("80 103 101", false);
+        selectSlot(0);
+        command("/claim sr", "You don't have permission");
+        command("/gpfixture allowscroll", "ready=allowscroll");
+        // A fresh step must begin at the saved ceiling, not at the revoked preview.
+        command("/claim scrollresize", "Scroll resize:");
+        selectSlot(8);
+        chat("Y 99-103");
+        toolClick(82, 99, 99, 1, "Claim resized.");
+        command("/gpfixture unplaced", "ready=unplaced");
+        observer.build("80 103 101", true);
+        observer.build("80 104 101", false);
+        selectSlot(0);
+        command("/claim blocks", "§eYou may claim up to 70 more blocks.");
+        command("/abandonclaim", "§aClaim abandoned.");
+        observer.build("80 99 101", false);
+
+        // Start on the elevated block. The remaining ground clicks must not lower the plane.
+        command("/3dssc", "3D shaped subdivision mode.");
+        toolClick(83, 102, 102, 284, "Corner set.");
+        for (int[] point : new int[][]{{79,102},{79,98},{81,98},{81,100},{83,100}})
+            ground(point[0], point[1], 284, "Corner set.");
+        toolClick(83, 102, 102, 284, "Outline closed at Y=102");
+        ground(83, 98, 284, "Shaped subdivision created.");
+        command("/trust LandOwner", "Granted LandOwner permission");
+        observer.build("80 98 99", false);
+        observer.build("80 99 99", true);
+        observer.build("80 102 99", true);
+        observer.build("80 103 99", false);
+        observer.build("82 100 99", false);
+        command("/claim blocks", "§eYou may claim up to 70 more blocks.");
+        command("/abandonclaim", "§aClaim abandoned.");
+        observer.build("80 99 99", false);
     }
 
     private void sneak(boolean enabled) throws IOException

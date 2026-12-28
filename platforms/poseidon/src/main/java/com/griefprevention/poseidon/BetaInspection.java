@@ -126,11 +126,11 @@ final class BetaInspection
         show(player, player.getWorld(), points);
     }
 
-    void corner(Player player, Location at)
+    void corners(Player player, List<BlockPoint> corners)
     {
         Map<BlockPoint, LegacyMarker> points = new LinkedHashMap<>();
-        points.put(new BlockPoint(at.getBlockX(), at.getBlockY(), at.getBlockZ()), LegacyMarker.CORNER);
-        show(player, at.getWorld(), points);
+        for (BlockPoint corner : corners) points.put(corner, LegacyMarker.CORNER);
+        show(player, player.getWorld(), points);
     }
 
     void clear(Player player)

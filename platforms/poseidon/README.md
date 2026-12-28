@@ -40,6 +40,10 @@ The plugin reads `plugins/GriefPreventionData/` on startup. A new installation g
 | `Locale` | `en` | Server-wide language. For example, `es` selects `Lang/messages_es.yml` |
 | `Claims.MinimumWidth` | `5` | Minimum length of each side of a player-owned rectangle |
 | `Claims.MinimumArea` | `100` | Minimum number of blocks in a new player-owned rectangle |
+| `Claims.Allow3DSubdivisions` | `true` | Allow height-limited subdivisions, including shaped ones |
+| `Claims.AllowShapedClaims` | `true` | Allow personal shaped claims |
+| `Claims.AllowShapedSubClaims` | `true` | Allow shaped subdivisions |
+| `Claims.AllowNestedSubClaims` | `true` | Allow new subdivisions inside subdivisions |
 | `Claims.ShapedMinimumWidth` | `1` | Minimum width of a shaped player claim |
 | `Claims.ShapedMinimumArea` | `25` | Minimum area of a shaped player claim |
 | `Claims.ClaimKit` | `["GOLDEN_SHOVEL 1", "STICK 1"]` | List of item names or numeric IDs with amounts. Use `[]` to disable kits |
@@ -72,7 +76,7 @@ subcommands:
 
 Start with `/claim help`. The former `/gp3d` command has been removed. The [legacy command reference](../LEGACY-PLATFORMS.md#commands-and-data) includes subdivisions, shaping, resizing, merging, PvP and administrative claims.
 
-- Hold a golden shovel for 15 ticks to see your mode and remaining blocks. You can click immediately. Right-click two opposite corners on the ground to create a rectangular claim. To resize a top-level 2D rectangle, right-click an owned corner and then its new position. Switch away from the shovel to cancel an unfinished selection. Use commands for shaped claims, volumes and subdivisions.
+- Hold a golden shovel for 15 ticks in basic or administrative mode to see your mode and remaining blocks. You can click immediately. Right-click two opposite corners on the ground to create a rectangular claim. To resize a top-level 2D rectangle, right-click an owned corner and then its new position. Switch hotbar slots to discard an unfinished selection. Use `/bc` to return to basic mode.
 - Use `/claim` for a 10×10 claim at the default settings, `/claimslist` to find your claims and `/abandonclaim` to remove the current claim. The size limits apply to new player claims and boundary edits. Existing small claims still load.
 - Use `/trust <name>`, `/accesstrust <name>`, `/containertrust <name>` or `/managetrust <name>` with an exact connected name. Check `/trustlist` or revoke access with `/untrust <name>`.
 - Use `/aclaim help` for the [staff commands and permissions](../LEGACY-PLATFORMS.md#staff-commands). `/adminclaims` and `/basicclaims` switch the creation mode for claim commands. `/ignoreclaims` temporarily allows direct access to protected blocks and containers.
@@ -80,6 +84,31 @@ Start with `/claim help`. The former `/gp3d` command has been removed. The [lega
 - Sneak and right-click a block or air to inspect nearby top-level claims around your position. The default search extends 150 blocks along each horizontal axis. A 3D volume is visible only within 16 vertical blocks. The closest claims draw first, with up to 512 private markers total. The count includes eligible claims whose distant edges may be unloaded. `griefprevention.visualizenearbyclaims` defaults to everyone. `griefprevention.seeclaimsize` defaults to operators.
 
 The [Bukkit permissions](src/main/resources/plugin.yml) require `griefprevention.claims` for commands and the stick. Ordinary actions default to everyone and `griefprevention.adminclaims` defaults to operators. The shortcut and subcommand check the same action permission. For example, denying `griefprevention.containertrust` covers `/containertrust`, `/ct` and `/claim trust <name> container`. Ownership and trust rules still apply.
+
+### Shovel modes
+
+| Command | Long form | What to click |
+| --- | --- | --- |
+| `/sc` or `/subdivideclaim` | `/claim mode 2d` | Two opposite corners within a claim |
+| `/3dsc` | `/claim mode 3d` | Opposite corners at the desired floor and ceiling |
+| `/shapedclaim` | `/claim mode shaped` | The turns of a new outline in unclaimed land |
+| `/ssc` | `/claim mode shapedsubdivide` | The turns of an outline within a claim |
+| `/3dssc` or `/3dshapedsubdivideclaims` | `/claim mode 3dshaped` | An outline within a claim, then the other height |
+| `/3dac` | `/aclaim mode admin3d` | Two opposite corners of an administrative volume |
+
+For a shaped outline, right-click each turn in order. Keep either X or Z the same as at the previous turn. Close the shape by clicking the first column again. In 3D shaped mode, the **first click sets one height** even on uneven terrain. After closing, click a block above or below that level to set the other height. Only Y matters on this last click. Both heights are included and the same height makes a one-block layer.
+
+`/3dssc` requires `griefprevention.3dshapedsubdivideclaims`, `griefprevention.3dsubdivideclaims` and `griefprevention.shapedsubdivideclaims`. The server checks permissions again on each click. `/3dac` requires both `griefprevention.adminclaims` and `griefprevention.3dadminclaims`. Switching modes, changing worlds and disconnecting all discard the unfinished selection.
+
+### Scroll resize
+
+Hold the configured claim tool and run `/sr` inside a shaped subdivision or while aiming at one. You can also use `/scrollresize`, `/src`, `/scrollresizeclaim`, `/claim sr` or `/claim scrollresize`. The `griefprevention.scrollresize` permission defaults to everyone. You still need permission to edit the selected subdivision.
+
+Point at the side to adjust, then scroll up to push it away or down to move it closer. In a 3D shaped subdivision, look straight up or down inside the outline to adjust the ceiling or floor. The preview is private. The saved boundaries and trust continue to apply until you right-click to confirm. To cancel, left-click a block, press Q or use `/sr cancel`. A preview expires after a minute without scrolling.
+
+**Beta clients change slots during scrolling.** Leave the shovel in its original hotbar slot and select it again after confirming or cancelling. GP3D consumes the confirmation click even when the newly selected slot contains a block. Jumping several slots at once cancels the preview. This adapter currently supports scroll resizing for shaped subdivisions only.
+
+### Claim markers
 
 A normal 2D rectangle shows **12 markers**. Each glowstone corner (89) has two gold block nibs (41), one along each adjoining edge. Shaped claims follow the same rule at each turn. Short edges can share a marker. The preview follows nearby terrain and skips unloaded chunks. A 3D preview retains its gold floor and ceiling outlines and vertical corner edges, spaced as needed to fit within 512 changes.
 
@@ -109,6 +138,8 @@ Eggs may hatch inside a claim only for a player with build permission at the hat
 
 ## Reproduce the compatibility tests
 
+On 2026-12-27 the 923,549-byte drawing and scroll build (SHA-256 `dae9ddbf81ea663b524d2e305b5aaf14daa413ec5f4260d4dd24628ee4d2250c`) passed 42 unit tests and two rounds of 15 isolated starts on the five Beta 1.7.3 hosts listed below. Each round included two-player interaction tests, a persistence restart and an incompatible identity check that had to reject login on each host. The second round added downward 3D shaped subdivisions and permission loss during a scroll preview. The clients checked server-side build decisions at the boundaries. Graphical rendering remains unverified. UberBukkit logged the known second shutdown warning after saving chunks.
+
 ```sh
 ./gradlew -PlegacyPlatforms=true -Pjitpack=true :poseidon:smokePoseidon
 ./gradlew -PlegacyPlatforms=true -Pjitpack=true :poseidon:smokePoseidon \
@@ -125,7 +156,7 @@ The default uses the pinned Poseidon server from its [Maven repository](https://
 | [CraftBukkit 26bd45c2](https://hub.spigotmc.org/stash/projects/SPIGOT/repos/craftbukkit/commits/26bd45c2336259d1499b7038ecdeafe34992029b) with [Bukkit 79ac053e](https://github.com/Bukkit/Bukkit/commit/79ac053ef657886be7c0e1520310f91546aad198) | 8 | Original 2011-08-15 source compiled locally, loopback suite |
 | CraftBukkit b1092 (`git-Bukkit-0.0.0-1000-g41d06f4-b1092jnks`) | 8 | Archived binary, two protocol 14 clients, restart and offline UUID refusal |
 
-All five hosts ran the same 857,678-byte plugin with SHA-256 `9b18112f4f613a1bff44abb1f2724ed8fd6604753dd8302fe7c885760d4de435`. The adapter sources also compiled independently against each listed server JAR with JDK 25 and `javac --release 8`. The distributed classes target Java 8 (class file version 52). The default Gradle build uses only the pinned Poseidon V1 API.
+An earlier run on all five hosts used the same 857,678-byte plugin with SHA-256 `9b18112f4f613a1bff44abb1f2724ed8fd6604753dd8302fe7c885760d4de435`. Those adapter sources also compiled independently against each listed server JAR with JDK 25 and `javac --release 8`. The distributed classes target Java 8 (class file version 52). The default Gradle build uses only the pinned Poseidon V1 API.
 
 The original server was assembled from both revisions' unchanged Java sources with the Beta 1.7.3 mapped Minecraft server dependency, Guava r03, Ebean 2.7.3, jopt-simple 3.2, JLine 0.9.94, JSON.simple 1.1 and SnakeYAML 1.7. Earlier Bukkit builds that lack the required event or permissions API remain unverified.
 
@@ -155,7 +186,9 @@ The harness requests disconnects through the server console, waits for both clie
 
 - **Claim tools** use the actual kit slots and protocol 14 hotbar and block-click packets. The fixture checks the selected slot, cancellation on switching away, an immediate click after re-equipping, a 5×5 claim, resize to 6×5 and stick feedback inside and outside the new boundary.
 - **Wire interactions** cover login, claim creation, trust changes, resize, extension, deletion, reconnect after restart, chest access, torch placement and digging, cross-boundary flint and steel, stick marker packets and restoration. Water bucket tests check both the held item and the destination block after filling and emptying.
-- **Commands and trust** check that the retired root is absent, all 25 commands and their aliases belong to the plugin, and the help and listing commands reply. A temporary denial of `griefprevention.containertrust` keeps the chest closed after both `/ct` and `/claim trust GuestTest container`. Removing the denial lets the owner grant access again.
+- **Commands and trust** check that the retired root is absent, all commands and their aliases belong to the plugin, and the help and listing commands reply. A temporary denial of `griefprevention.containertrust` keeps the chest closed after both `/ct` and `/claim trust GuestTest container`. Removing the denial lets the owner grant access again.
+- **Shovel drawings** use actual hotbar and right-click packets for all six modes. The test closes an L-shaped outline, removes the 3D permission before confirmation and checks the denial. The owner then draws upward from Y 99 to 102 and later downward from Y 102 to 99. In the downward test the intervening corners are at ground level, yet the outline closes at the original Y 102. Both tests set the second height from the excluded notch. The trusted player can break blocks on both faces but cannot build at Y 98, Y 103 or in the notch. The owner's balance stays at 70 blocks and deleting each subdivision revokes access. Separate tests reload a downward selection from Y 64 to 60 with custom messages and reject the combined mode when either required option is disabled.
+- **Scroll resize** uses the server's actual item switch event. While looking up, the owner scrolls from slot 0 (shovel) to slot 8 (stone) to preview a ceiling change from Y 102 to 103. The other player's build access stays denied at Y 103 during preview and after manual cancellation. Revoking `griefprevention.scrollresize` during a second preview cancels it automatically, preserves access at Y 102, denies Y 103 and blocks `/claim sr`. After permission is restored, a fresh one-step edit confirmed by right-click grants access at Y 103 and leaves Y 104 protected. The test verifies that the stone remains in the hotbar and the target stays air after revocation and confirmation.
 - **Staff sessions** exercise the server console's `op` and `deop`, action-specific denials, confirmation of a transfer and persistence of the resulting claim block balance. Removing operator status while viewing a chest through ignore mode or administrative access closed both menus. Attempts to use the old window left all three diamonds in the chest.
 - **Same-tick permission removal** uses a real client window. The fixture denies a Bukkit permission and calls the server's shift-click handler in the same callback. On unpatched b1092 the guest took three diamonds before the scheduler could close the window. On the five tested hosts the three remained in the chest, furnace or dispenser, with an empty player inventory and cursor. Ordinary container trust permitted the transfer even after staff access ended. The reverse change from ordinary to staff-only access blocked the transfer on revocation. A non-operator opened the wilderness half of a double chest using a temporary permission and picked up three diamonds. Revocation returned those three from the cursor, left the other five in the chest and rejected stale client clicks. A separate plugin cancelling at High priority prevented both staff chest and cart opens.
 - **Investigation** checks a target 31 blocks ahead, a nearer obstruction, two nearby squares from the gap between them, and an upward miss. Both sneaking air clicks and block clicks must return 24 exact positions, and a second player must receive none. The restart uses item 352 and a locale file with a separate colored override.

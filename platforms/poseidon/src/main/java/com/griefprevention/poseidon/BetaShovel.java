@@ -2,7 +2,9 @@ package com.griefprevention.poseidon;
 
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.legacy.LegacyClaims;
+import com.griefprevention.legacy.LegacyDrawing;
 import com.griefprevention.legacy.LegacyShovel;
+import com.griefprevention.legacy.LegacyShovelMode;
 import com.griefprevention.messages.MessageKey;
 import com.griefprevention.protection.BlockPoint;
 import org.bukkit.Location;
@@ -10,13 +12,14 @@ import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.UUID;
 
 import static com.griefprevention.poseidon.PoseidonPlugin.send;
 
-/** Per-player, main-thread selection. Switching away cancels an unfinished rectangle. */
+/** Per-player, main-thread selection. Switching away cancels an unfinished drawing. */
 final class BetaShovel
 {
     private static final class Held
@@ -24,6 +27,9 @@ final class BetaShovel
         final World world;
         int ticks;
         LegacyShovel selection;
+        LegacyDrawing drawing;
+        BetaScroll scroll;
+        int revision;
         boolean showing;
 
         Held(World world) { this.world = world; }
@@ -54,6 +60,9 @@ final class BetaShovel
         Held state = held.get(player);
         if (state == null) return;
         state.selection = null;
+        state.drawing = null;
+        state.scroll = null;
+        state.revision++;
         if (state.showing) inspection.clear(player);
         state.showing = false;
     }
@@ -61,6 +70,12 @@ final class BetaShovel
     // Also catch a kit delivered directly into the selected slot, which emits no slot-change event.
     void tick(Player player, UUID id)
     {
+        Held active = held.get(player);
+        if (active != null && active.scroll != null)
+        {
+            if (!active.scroll.valid(player, id, claims)) cancelScroll(player);
+            return;
+        }
         ItemStack hand = player.getItemInHand();
         if (hand == null || hand.getTypeId() != settings.modificationToolId)
         {
@@ -69,7 +84,9 @@ final class BetaShovel
         }
         Held state = equipped(player);
         if (state.ticks >= 15 || ++state.ticks != 15 || !player.hasPermission("griefprevention.claims")) return;
-        if (claims.adminMode(id)) send(player, "§b" + settings.messages.text(MessageKey.ADMIN_CLAIMS_MODE));
+        LegacyShovelMode mode = claims.shovelMode(id);
+        if (mode != LegacyShovelMode.BASIC && mode != LegacyShovelMode.ADMIN) return;
+        if (mode == LegacyShovelMode.ADMIN) send(player, "§b" + settings.messages.text(MessageKey.ADMIN_CLAIMS_MODE));
         else send(player, "§b" + settings.message("ShovelBasicClaimMode", "Shovel returned to basic claims mode."));
         Location at = player.getLocation();
         claims.command(id, false, state.world.getName(), at.getBlockX(), at.getBlockY(), at.getBlockZ(),
@@ -81,6 +98,52 @@ final class BetaShovel
             inspection.preview(player, here, at.getBlockY());
             state.showing = true;
         }
+    }
+
+    void startScroll(Player player, UUID id)
+    {
+        BetaScroll scroll = BetaScroll.start(player, id, claims, settings);
+        if (scroll == null) return;
+        cancel(player);
+        Held state = equipped(player);
+        state.scroll = scroll;
+        state.showing = true;
+        scroll.show(player, inspection);
+        send(player, "§e" + settings.messages.text(MessageKey.SCROLL_RESIZE_START));
+    }
+
+    boolean cancelScroll(Player player)
+    {
+        Held state = held.get(player);
+        if (state == null || state.scroll == null) return false;
+        state.scroll.cancelled(player, settings);
+        cancel(player);
+        return true;
+    }
+
+    void switchSlot(Player player, int previous, int next)
+    {
+        if (previous == next) return;
+        Held state = held.get(player);
+        if (state == null || state.scroll == null) cancel(player);
+        else if (!state.scroll.valid(player, plugin.actor(player), claims)
+                || !state.scroll.step(player, previous, next, settings, inspection)) cancelScroll(player);
+    }
+
+    boolean applyScroll(Player player)
+    {
+        Held state = held.get(player);
+        if (state == null || state.scroll == null) return false;
+        UUID id = plugin.actor(player);
+        if (!state.scroll.valid(player, id, claims)) cancelScroll(player);
+        else if (state.scroll.apply(player, id, claims, settings))
+        {
+            held.remove(player);
+            state.scroll.show(player, inspection);
+            plugin.recheckWindows();
+        }
+        // The newly selected slot could contain a placeable block. Always consume this click.
+        return true;
     }
 
     private Held equipped(Player player)
@@ -108,7 +171,33 @@ final class BetaShovel
         }
         Held state = equipped(player);
         boolean admin = player.hasPermission("griefprevention.adminclaims");
-        boolean administrative = claims.adminMode(id);
+        LegacyShovelMode mode = claims.shovelMode(id);
+        if (state.drawing != null && state.drawing.mode != mode)
+        {
+            // Administrative authority can disappear between corners, even without a mode command.
+            resetSelection(player);
+            send(player, "§c" + settings.messages.text(MessageKey.NO_PERMISSION_FOR_COMMAND));
+            return false;
+        }
+        BlockPoint corner = new BlockPoint(point.getBlockX(), point.getBlockY(), point.getBlockZ());
+        if (mode != LegacyShovelMode.BASIC && mode != LegacyShovelMode.ADMIN)
+        {
+            if (!canDraw(player, mode))
+            {
+                resetSelection(player);
+                send(player, "§c" + settings.messages.text(MessageKey.NO_PERMISSION_FOR_COMMAND));
+                return false;
+            }
+            if (state.drawing == null) state.drawing = new LegacyDrawing(mode);
+            ClaimSnapshot result = state.drawing.click(claims, settings.messages, id, admin, state.world.getName(),
+                    corner, line -> send(player, line),
+                    corners -> preview(player, state, () -> inspection.corners(player, corners)));
+            if (result == null) return false;
+            state.drawing = null;
+            preview(player, state, () -> inspection.preview(player, result, corner.y()));
+            return true;
+        }
+        boolean administrative = mode == LegacyShovelMode.ADMIN;
         if (state.selection != null && state.selection.administrative != administrative) resetSelection(player);
         if (state.selection == null)
         {
@@ -129,11 +218,10 @@ final class BetaShovel
                 }
             }
             if (!allowed(player, at)) return false;
-            state.selection = new LegacyShovel(new BlockPoint(point.getBlockX(), point.getBlockY(),
-                    point.getBlockZ()), at, administrative);
+            state.selection = new LegacyShovel(corner, at, administrative);
             send(player, "§e" + settings.messages.text(at == null ? MessageKey.CLAIM_START : MessageKey.RESIZE_START));
-            // CraftBukkit sends a real block refresh after a cancelled click. Draw on the next tick.
-            preview(player, state, point, at);
+            if (at == null) preview(player, state, () -> inspection.corners(player, Collections.singletonList(corner)));
+            else preview(player, state, () -> inspection.preview(player, at, corner.y()));
             return false;
         }
         if (!allowed(player, state.selection.resizing))
@@ -145,8 +233,29 @@ final class BetaShovel
                 point.getBlockX(), point.getBlockZ(), line -> send(player, line));
         if (result == null) return false;
         state.selection = null;
-        preview(player, state, point, result);
+        preview(player, state, () -> inspection.preview(player, result, corner.y()));
         return true;
+    }
+
+    // Check the same nodes on mode entry and every click, including the height confirmation.
+    static boolean canDraw(Player player, LegacyShovelMode mode)
+    {
+        if (mode == null) return false;
+        switch (mode)
+        {
+            case SUBDIVIDE: return player.hasPermission("griefprevention.subdivideclaims");
+            case SUBDIVIDE_3D: return player.hasPermission("griefprevention.3dsubdivideclaims");
+            case SHAPED: return player.hasPermission("griefprevention.shapedclaims");
+            case SHAPED_SUBDIVIDE: return player.hasPermission("griefprevention.shapedsubdivideclaims");
+            case SHAPED_SUBDIVIDE_3D:
+                return player.hasPermission("griefprevention.3dshapedsubdivideclaims")
+                        && player.hasPermission("griefprevention.shapedsubdivideclaims")
+                        && player.hasPermission("griefprevention.3dsubdivideclaims");
+            case ADMIN_3D:
+                return player.hasPermission("griefprevention.3dadminclaims")
+                        && player.hasPermission("griefprevention.adminclaims");
+            default: return false;
+        }
     }
 
     private boolean allowed(Player player, ClaimSnapshot resizing)
@@ -157,13 +266,14 @@ final class BetaShovel
         return false;
     }
 
-    private void preview(Player player, Held state, Location at, ClaimSnapshot selected)
+    // CraftBukkit refreshes the real block after a cancelled click. Draw only the newest
+    // selection on the next tick, even if several clicks or a mode change came in together.
+    private void preview(Player player, Held state, Runnable show)
     {
-        LegacyShovel expected = state.selection;
+        int revision = ++state.revision;
         plugin.getServer().getScheduler().scheduleSyncDelayedTask(plugin, () -> {
-            if (held.get(player) != state || state.selection != expected || player.getWorld() != state.world) return;
-            if (selected == null) inspection.corner(player, at);
-            else inspection.preview(player, selected, at.getBlockY());
+            if (held.get(player) != state || state.revision != revision || player.getWorld() != state.world) return;
+            show.run();
             state.showing = true;
         }, 1L);
     }

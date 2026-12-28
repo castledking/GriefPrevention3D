@@ -44,6 +44,7 @@ import org.bukkit.event.player.PlayerBucketFillEvent;
 import org.bukkit.event.player.PlayerEggThrowEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.vehicle.VehicleDamageEvent;
 import org.bukkit.event.vehicle.VehicleDestroyEvent;
 import org.bukkit.event.vehicle.VehicleEnterEvent;
@@ -75,6 +76,7 @@ final class BetaProtection implements Listener
         protect(Event.Type.BLOCK_DAMAGE, BlockDamageEvent.class, e -> build(e.getPlayer(), e.getBlock()));
         protect(Event.Type.SIGN_CHANGE, SignChangeEvent.class, e -> build(e.getPlayer(), e.getBlock()));
         protect(Event.Type.PLAYER_INTERACT, PlayerInteractEvent.class, this::interact);
+        protect(Event.Type.PLAYER_DROP_ITEM, PlayerDropItemEvent.class, e -> !plugin.scrollClick(e.getPlayer(), false));
         protect(Event.Type.PLAYER_BUCKET_FILL, PlayerBucketFillEvent.class, e -> build(e.getPlayer(), e.getBlockClicked()));
         protect(Event.Type.PLAYER_BUCKET_EMPTY, PlayerBucketEmptyEvent.class,
                 e -> build(e.getPlayer(), e.getBlockClicked().getRelative(e.getBlockFace())));
@@ -245,8 +247,11 @@ final class BetaProtection implements Listener
     {
         Block b = event.getClickedBlock();
         Player player = event.getPlayer();
+        if ((event.getAction() == Action.LEFT_CLICK_BLOCK || event.getAction() == Action.LEFT_CLICK_AIR)
+                && plugin.scrollClick(player, false)) return false;
         if (event.getAction() == Action.RIGHT_CLICK_BLOCK || event.getAction() == Action.RIGHT_CLICK_AIR)
         {
+            if (plugin.scrollClick(player, true)) return false;
             org.bukkit.inventory.ItemStack hand = player.getItemInHand();
             if (hand != null && plugin.useTool(player, b == null ? null : b.getLocation(), hand.getTypeId()))
                 return false;

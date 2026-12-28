@@ -1,6 +1,9 @@
 package com.griefprevention.poseidon;
 
 import com.griefprevention.legacy.LegacyClaims;
+import com.griefprevention.legacy.LegacyDrawing;
+import com.griefprevention.legacy.LegacyShovelMode;
+import com.griefprevention.protection.BlockPoint;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -13,6 +16,8 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BetaMessagesTest
 {
@@ -45,6 +50,56 @@ class BetaMessagesTest
         assertEquals("\u00a7aRevoked Guest's access to this claim.", command(claims, owner, "untrust", "Guest"));
         assertEquals("\u00a7aClaim abandoned. You now have 51 available claim blocks.", command(claims, owner, "delete"));
         assertEquals("\u00a7aClaim abandoned. You now have 100 available claim blocks.", command(claims, owner, "delete"));
+    }
+
+    @Test
+    void localizedHeightSelectionPersistsDownwardWithIndependentTrust() throws Exception
+    {
+        BetaSmoke.allowSmallPlots(data);
+        Files.write(data.resolve("messages.yml"), ("Messages:\n"
+                + "  ShapedSubdivisionMode3D: 'Draw a room.'\n"
+                + "  ShapedSubdivisionHeight: 'Other floor from {0}?'\n"
+                + "  ShapedSubdivisionSuccess: 'Room saved.'\n").getBytes(StandardCharsets.UTF_8));
+        BetaSettings settings = BetaSettings.load(data);
+        LegacyClaims claims = new LegacyClaims(data, 0, 127, settings.messages);
+        UUID owner = LegacyClaims.nameId("Owner");
+        UUID guest = LegacyClaims.nameId("Guest");
+        claims.join(owner, "Owner");
+        claims.join(guest, "Guest");
+        command(claims, owner, "claim", "3");
+        assertEquals("§eDraw a room.", command(claims, owner, "mode", "3dshaped"));
+        LegacyDrawing drawing = new LegacyDrawing(claims.shovelMode(owner));
+        List<String> replies = new ArrayList<>();
+        for (int[] corner : new int[][]{{-2, 2}, {-2, -2}, {2, -2}, {2, 2}, {-2, 2}})
+            drawing.click(claims, settings.messages, owner, false, "world", new BlockPoint(corner[0], 64, corner[1]),
+                    replies::add, ignored -> {});
+        assertEquals("§eOther floor from 64?", replies.get(replies.size() - 1));
+        drawing.click(claims, settings.messages, owner, false, "world", new BlockPoint(3, 60, 3),
+                replies::add, ignored -> {});
+        assertEquals("§aRoom saved.", replies.get(replies.size() - 1));
+        command(claims, owner, "trust", "Guest");
+        LegacyClaims restored = new LegacyClaims(data, 0, 127, BetaSettings.load(data).messages);
+        restored.join(guest, "Guest");
+        assertFalse(restored.canBuild(guest, "world", 0, 59, 0));
+        assertTrue(restored.canBuild(guest, "world", 0, 60, 0));
+        assertTrue(restored.canBuild(guest, "world", 0, 64, 0));
+        assertFalse(restored.canBuild(guest, "world", 0, 65, 0));
+        assertFalse(restored.canBuild(guest, "world", 3, 60, 3));
+    }
+
+    @Test
+    void disablingEitherPrerequisiteRejectsTheCombinedMode() throws Exception
+    {
+        for (String option : new String[]{"Allow3DSubdivisions", "AllowShapedSubClaims"})
+        {
+            Files.write(data.resolve("config.yml"), ("GriefPrevention:\n  Claims:\n    " + option + ": false\n")
+                    .getBytes(StandardCharsets.UTF_8));
+            LegacyClaims claims = new LegacyClaims(data, 0, 127, BetaSettings.load(data).messages);
+            UUID owner = LegacyClaims.nameId("Owner");
+            claims.join(owner, "Owner");
+            assertTrue(command(claims, owner, "mode", "3dshaped").startsWith("§c"));
+            assertEquals(LegacyShovelMode.BASIC, claims.shovelMode(owner));
+        }
     }
 
     @Test
