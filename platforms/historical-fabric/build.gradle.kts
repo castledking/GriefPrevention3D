@@ -1,10 +1,14 @@
 // Build against the real dedicated servers. Feather is our source namespace. Route the
 // compiled mixins through the server's original names to target other intermediaries.
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 import java.net.URI
 import java.security.MessageDigest
 import java.util.zip.ZipFile
 
-plugins { java }
+plugins {
+    java
+    id("com.gradleup.shadow") apply false
+}
 
 group = rootProject.group
 version = rootProject.version
@@ -76,6 +80,8 @@ fun remap(name: String, input: TaskProvider<out Task>, mappings: TaskProvider<Ta
     }
 }
 
+val ornitheJars = mutableListOf<TaskProvider<Jar>>()
+val ornitheAdapters = mutableListOf<TaskProvider<ShadowJar>>()
 val fixtures = tasks.register("prepareHistoricalFixtures")
 val ornithe = "https://maven.ornithemc.net/releases/net/ornithemc"
 for (beta in listOf(true, false)) {
@@ -173,6 +179,19 @@ for (beta in listOf(true, false)) {
                     from("src/common/resources") { expand(values) }
                 }
             }
+            if (!fixture && platform.startsWith("Ornithe")) {
+                val key = label.lowercase() + if (platform == "OrnitheGen1") "1" else "2"
+                ornitheJars += artifact
+                ornitheAdapters += tasks.register<ShadowJar>("relocate$platform$variant") {
+                    destinationDirectory.set(layout.buildDirectory.dir("ornithe"))
+                    archiveFileName.set("$key.jar")
+                    configurations.set(emptyList())
+                    from(artifact.flatMap { it.archiveFile }.map { zipTree(it) }) {
+                        include("com/griefprevention/historical/**/*.class")
+                    }
+                    relocate("com.griefprevention.historical", "com.griefprevention.ornithe.$key")
+                }
+            }
             if (fixture) fixtures.configure { dependsOn(artifact) }
             else tasks.assemble { dependsOn(artifact) }
         }
@@ -199,4 +218,39 @@ tasks.register<Exec>("checkHistoricalServers") {
         commandLine("python3", "-B", "matrix.py", smokeJava.get().executablePath.asFile, "--eula", accepted)
         if (offline) args("--offline")
     }
+}
+
+// Keep the individual server remaps intact. Only the ranged mod needs a Mixin gate.
+val ranged = sourceSets.create("ranged") {
+    compileClasspath += sourceSets.main.get().compileClasspath
+}
+dependencies {
+    add(ranged.compileOnlyConfigurationName, "org.ow2.asm:asm-tree:9.8")
+    testImplementation("org.junit.jupiter:junit-jupiter:5.12.1")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.12.1")
+}
+sourceSets.test {
+    compileClasspath += ranged.compileClasspath
+    runtimeClasspath += ranged.compileClasspath
+}
+tasks.test {
+    useJUnitPlatform()
+    // The tests load only the selector in a fresh class loader for each simulated server.
+    inputs.files(ranged.output)
+    systemProperty("ornitheGate", ranged.output.classesDirs.singleFile)
+}
+tasks.named<JavaCompile>(ranged.compileJavaTaskName) {
+    options.release.set(8)
+    options.compilerArgs.add("-Xlint:-options")
+}
+val checkRangedOrnithe by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Build and verify the server-only Ornithe JAR for both historical games and mapping generations."
+    val gate = ranged.output.classesDirs.singleFile.resolve("com/griefprevention/ornithe/AdapterGate.class")
+    dependsOn(tasks.test)
+    inputs.files(ornitheJars, ornitheAdapters, gate, file("ranged.py"), file("../legacy-tests/artifacts.py"))
+    inputs.property("version", project.version.toString())
+    outputs.file(layout.buildDirectory.file("libs/GriefPrevention3D-Ornithe-$version.jar"))
+    outputs.file(layout.buildDirectory.file("reports/ranged.json"))
+    commandLine("python3", "-B", "ranged.py", gate, project.version.toString())
 }

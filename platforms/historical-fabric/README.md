@@ -1,6 +1,8 @@
 # Historical Fabric and Quilt servers
 
-Experimental dedicated-server adapters. Pick exactly one JAR matching both the Minecraft version and the server's **intermediary mappings**. Each file in `build/libs` starts with `GriefPrevention3D-`. No GP3D client install is required.
+Install **one** server JAR in `mods/`. The Modrinth version **20.0.0+ornithe** downloads as `GriefPrevention3D.jar` and covers both generations of Ornithe mappings on Beta 1.7.3 and 1.7.10. The [selector](src/ranged/java/com/griefprevention/ornithe/AdapterGate.java) reads class names before applying any mixins. Look for `[GP3D] Ornithe adapter` followed by `beta1`, `beta2`, `release1` or `release2` in the server log. Unknown or ambiguous mappings stop startup. Babric and Legacy Fabric each have a separate download.
+
+To build the combined Ornithe JAR, run `./gradlew -PlegacyPlatforms=true :historical-fabric:checkRangedOrnithe` on JDK 21. The [packager](ranged.py) verifies all four remaps and shares one copy of the claim runtime. The table lists the individual test builds in `build/libs`, each prefixed with `GriefPrevention3D-`.
 
 | Minecraft | Server profile | Loader tested | JAR suffix | Evidence |
 | --- | --- | --- | --- | --- |
@@ -15,7 +17,7 @@ Experimental dedicated-server adapters. Pick exactly one JAR matching both the M
 | 1.7.10 | [Ornithe Gen1](https://meta.ornithemc.net/v3/versions/gen1/quilt-loader/1.7.10/0.31.0-beta.9/server/json) | Quilt 0.31.0-beta.9 | `OrnitheGen1-1.7.10.jar` | Functional tests and restart |
 | 1.7.10 | [Legacy Fabric](https://meta.legacyfabric.net/v2/versions/loader/1.7.10/0.19.3) | Fabric 0.19.3 | `LegacyFabric-1.7.10.jar` | Functional tests and restart |
 
-The release filenames label both Ornithe generations explicitly. The Beta 1.7.3 download defaults to Gen1, which works with the stock Gen1 server profiles on both loaders. The 1.7.10 download defaults to Gen2. If your server uses the other mapping generation, select the alternate file for that same Minecraft version. Install only one. Beta Gen2 on Quilt needs the [server mapping setup](#ornithe-gen2-beta-on-quilt).
+GitHub also offers separate Ornithe JARs with the game and generation in the filename. Pick a matching build if you need a single remap. Keep the ranged JAR out of the same `mods/` folder. Beta Gen2 on Quilt still needs the [server mapping setup](#ornithe-gen2-beta-on-quilt).
 
 ## Joining Legacy Fabric 1.7.10
 
@@ -179,6 +181,24 @@ python3 -B matrix.py /path/to/jdk8/bin/java --target quilt-Ornithe-b1.7.3 \
 ```
 
 Repeat with `--quilt-beta-loader 0.31.0-beta.9`. Omit `--quilt-copy-networking` to run the failing control or omit `--delay-beta-handshake` for normal client timing.
+
+## Ranged Ornithe verification
+
+The 20.0.0 candidate was 1,157,592 bytes with SHA-256 `6fec56b32798fdfd8a386bf6619a2b7169e22bb052352539165f733bb98f7780`. The same JAR, installed as `GriefPrevention3D.jar`, passed all eight combinations of the two games, two mapping generations and Fabric Loader 0.19.3 or Quilt Loader 0.31.0-beta.9. The Beta Gen2 Quilt test used dedicated server mappings. The test fixture recorded 16 boots and 32 offline player sessions on Java 8.
+
+Each profile checked the selected adapter, created a claim, denied a guest access to a chest and then granted container trust. After restart the guest could still open the chest until revocation. Abandoning the claim restored access. These focused tests exclude optional APIs, authenticated clients and the extended protection suite.
+
+From the repository root, prepare the fixtures and use an existing accepted EULA file for 1.7.10.
+
+```sh
+./gradlew -PlegacyPlatforms=true :historical-fabric:prepareHistoricalFixtures \
+  :historical-fabric:betaClientClasses :historical-fabric:checkRangedOrnithe
+python3 -B platforms/historical-fabric/matrix.py /path/to/jdk8/bin/java \
+  --eula /path/to/eula.txt --quick \
+  --ranged-ornithe platforms/historical-fabric/build/libs/GriefPrevention3D-Ornithe-20.0.0.jar
+```
+
+Add `--offline` to reuse cached inputs. Omit `--quick` for the extended checks.
 
 ## Reproduce the checks
 

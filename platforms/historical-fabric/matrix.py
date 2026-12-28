@@ -154,7 +154,7 @@ def check_corner_chat(packets):
         raise AssertionError(f"Expected one complete claim corner packet, got {packets!r}")
 
 
-def release_clients(port, restart, log, permissions):
+def release_clients(port, restart, log, permissions, quick=False):
     # A "Done" log alone doesn't exercise the server's protocol pipeline.
     check_status(port)
     with release_session("ClaimOwner", port, log) as owner, release_session("GuestTester", port, log) as guest:
@@ -466,6 +466,23 @@ def release_clients(port, restart, log, permissions):
                 chest(False, player=staff)
             command(owner, "/claim abandon", "§aClaim abandoned.")
 
+        if quick:
+            fixture(owner, "prepare")
+            fixture(guest, "prepare")
+            if not restart:
+                command(owner, "/claim 3", CREATED)
+                chest(False, denial="§cYou don't have ClaimOwner's permission to use that.")
+                command(owner, "/containertrust GuestTester", "§aGranted GuestTester")
+            command(owner, "/claimslist", *CLAIMS_LIST)
+            command(owner, "/trustlist", *TRUST_LIST)
+            chest(True)
+            if restart:
+                command(owner, "/untrust GuestTester", "§aRevoked GuestTester's access to this claim.")
+                chest(False, denial="§eChest protected by ClaimOwner")
+                command(owner, "/abandonclaim", "§aClaim abandoned.")
+                chest(True)
+            return
+
         if restart:
             fixture(guest, "queueArea")
             command(guest, "/claimslist", "§eworld: x36, z104(-81 blocks)")
@@ -592,9 +609,20 @@ def check(args, loader, platform, game):
     folder = Path(tempfile.mkdtemp(dir=BUILD, prefix=f"{loader}-{target}-"))
     print(f"Testing {loader} {target} in {folder}", flush=True)
     (folder / "mods").mkdir()
-    artifact = BUILD / "libs" / f"GriefPrevention3D-{target}.jar"
-    verify(artifact, platform, game)
-    shutil.copy(artifact, folder / "mods")
+    if args.ranged_ornithe:
+        # Exercise the exact download under its Modrinth filename on each mapping set.
+        installed = folder / "mods/GriefPrevention3D.jar"
+        shutil.copyfile(args.ranged_ornithe, installed)
+        with ZipFile(installed) as archive:
+            mod = json.loads(archive.read("fabric.mod.json"))
+        if (mod["id"] != "griefprevention3d" or mod["environment"] != "server"
+                or mod["depends"]["minecraft"] != ["1.0.0-beta.7.3", "1.7.10"]):
+            raise AssertionError(f"Expected the ranged Ornithe server JAR, got {mod}")
+        print(f"Ranged Ornithe SHA-256 {hashlib.sha256(installed.read_bytes()).hexdigest()}", flush=True)
+    else:
+        artifact = BUILD / "libs" / f"GriefPrevention3D-{target}.jar"
+        verify(artifact, platform, game)
+        shutil.copy(artifact, folder / "mods")
     shutil.copy(BUILD / "fixtures" / f"fixture-{target}.jar", folder / "mods")
     mod_ids = {}
     for mod in args.mod:
@@ -709,6 +737,11 @@ def check(args, loader, platform, game):
             contents = log.read_text(errors="replace")
             if "[GP3D] Historical server ready" not in contents:
                 raise AssertionError(f"GP3D did not initialize, see {log}")
+            if args.ranged_ornithe:
+                adapter = ("beta" if beta else "release") + ("1" if platform == "OrnitheGen1" else "2")
+                selected = re.findall(r"\[GP3D\] Ornithe adapter (\w+)", contents)
+                if selected != [adapter]:
+                    raise AssertionError(f"Expected only {adapter}, got {selected}, see {log}")
             if (data / "identity.mode").read_text().strip() != "name" or (previous / "identity.mode").exists():
                 raise AssertionError(f"Unexpected GP3D data location or identity mode, see {log}")
             if (data / "config.yml").read_text() != limits:
@@ -759,10 +792,12 @@ def check(args, loader, platform, game):
                 client_flags = ["-Dgp3d.oslClient=true"] if extended else []
                 if args.delay_beta_handshake:
                     client_flags.append("-Dgp3d.delayBetaHandshake=true")
+                if args.quick:
+                    client_flags.append("-Dgp3d.quick=true")
                 subprocess.run([args.java, *client_flags, "-cp", client, "com.griefprevention.fixture.BetaClient", str(port), str(attempt)],
                                cwd=folder, check=True, timeout=55)
             else:
-                release_clients(port, attempt, log, "legacy-fabric-api" in mod_ids)
+                release_clients(port, attempt, log, "legacy-fabric-api" in mod_ids, args.quick)
         finally:
             if process.poll() is None:
                 try:
@@ -774,13 +809,19 @@ def check(args, loader, platform, game):
                         process.wait()
             process.stdin.close()
         contents = log.read_text(errors="replace")
+        check_server_log(contents, log)
+        if process.returncode:
+            raise AssertionError(f"Server exited with {process.returncode}, see {log}")
+        if args.quick:
+            print("Verified saved trust, revocation and abandonment" if attempt else
+                  "Verified claim creation, denied chest and container trust", flush=True)
+            continue
         if args.delay_release_activation:
             # A status query, owner, guest and staff. Staff also rejoins after restart.
             delayed = contents.count("[GP3D test] Network tick before channel activation")
             if delayed < 4 + attempt:
                 raise AssertionError(f"Only {delayed} connections crossed a network tick, see {log}")
             print(f"Verified {delayed} connections with delayed activation", flush=True)
-        check_server_log(contents, log)
         if not attempt:
             random_sides = re.findall(r"\[GP3D test\] random callback side=(\d+)", contents)
             if sorted(random_sides) != ["0", "1"]:
@@ -809,9 +850,8 @@ def check(args, loader, platform, game):
             splashes = re.findall(r"\[GP3D test\] verified splash (\w+)", contents)
             if splashes != expected:
                 raise AssertionError(f"Unexpected splash checks {splashes}, see {log}")
-        if process.returncode:
-            raise AssertionError(f"Server exited with {process.returncode}, see {log}")
-    print(f"PASS {loader} {target} including restart", flush=True)
+    label = "quick " if args.quick else ""
+    print(f"PASS {label}{loader} {target} including restart", flush=True)
 
 
 if __name__ == "__main__":
@@ -819,6 +859,10 @@ if __name__ == "__main__":
     parser.add_argument("java")
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--target", help="Only run platforms whose name or Minecraft version contains this string")
+    parser.add_argument("--ranged-ornithe", type=Path, metavar="JAR",
+                        help="Use one ranged server JAR for every selected Ornithe game, loader and generation")
+    parser.add_argument("--quick", action="store_true",
+                        help="Run only the two-player claim, chest, trust and restart checks on baseline servers")
     parser.add_argument("--quilt-beta-loader", choices=QUILT_LOADERS,
                         help="Quilt loader for the dedicated Ornithe Gen2 Beta profile only")
     parser.add_argument("--quilt-beta-overlay", action="store_true",
@@ -836,6 +880,10 @@ if __name__ == "__main__":
                         help="Ornithe Gen2 with OSL. Only 1.7.10 adds Lifecycle Events 0.6.1 and optionally Legacy Fabric API")
     options = parser.parse_args()
     selected = [row for row in MATRIX if not options.target or options.target in "-".join(row)]
+    if options.ranged_ornithe:
+        selected = [row for row in selected if row[1].startswith("Ornithe")]
+    if options.quick and (options.profile or options.mod or options.library or options.delay_release_activation):
+        parser.error("--quick only supports baseline servers")
     if not selected:
         parser.error("No matching server")
     if options.quilt_beta_loader and selected != [("quilt", "Ornithe", "b1.7.3")]:

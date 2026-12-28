@@ -516,6 +516,28 @@ public final class BetaClient implements Closeable
         int port = Integer.parseInt(args[0]);
         try (BetaClient owner = new BetaClient(port, "ClaimOwner"); BetaClient guest = new BetaClient(port, "GuestTester"))
         {
+            if (Boolean.getBoolean("gp3d.quick"))
+            {
+                owner.fixture("prepare");
+                guest.fixture("prepare");
+                if ("0".equals(args[1]))
+                {
+                    owner.command("/claim 3", CREATED);
+                    guest.chest(false, "§cYou don't have ClaimOwner's permission to use that.");
+                    owner.command("/containertrust GuestTester", "§aGranted GuestTester");
+                }
+                owner.command("/claimslist", CLAIMS_LIST);
+                owner.command("/trustlist", TRUST_LIST);
+                guest.chest(true);
+                if ("1".equals(args[1]))
+                {
+                    owner.command("/untrust GuestTester", "§aRevoked GuestTester's access to this claim.");
+                    guest.chest(false, "§c§eChest protected by ClaimOwner");
+                    owner.command("/abandonclaim", "§aClaim abandoned.");
+                    guest.chest(true);
+                }
+                return;
+            }
             if ("1".equals(args[1]))
             {
                 guest.fixture("queueArea");
