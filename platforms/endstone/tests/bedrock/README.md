@@ -4,14 +4,14 @@ This optional test uses three Gophertunnel clients and a disposable Endstone 0.1
 
 Use Linux with user and network namespaces, `unshare`, `ip`, dummy network interface support, Go 1.25 or later, a Java 17+ runtime and a Python environment with Endstone and pip installed. Start with a clean, already installed server distribution. The directory must contain `version.txt`, `bedrock_server` and the stock game resources. The script copies those resources, creates new settings, and leaves the original server, plugins and worlds alone.
 
-Build the wheel as described in the [Endstone guide](../../README.md). Run from the repository root, replacing the three absolute paths with local installations.
+Build the wheel as described in the [Endstone guide](../../README.md). Run from the repository root. This example uses the local test server and runs the minecart checks. Replace the server directory with your stock installation if it lives elsewhere. Omit `--carts` for the general gameplay checks.
 
 ```bash
-export PYTHON=/absolute/path/to/venv/bin/python
-export GP3D_JAVA=/absolute/path/to/java
-bash platforms/endstone/tests/bedrock/run.sh /absolute/path/to/stock/bedrock_server \
-  platforms/endstone/build/dist/endstone_griefprevention3d-20.0.0-py3-none-any.whl
+bash platforms/endstone/tests/bedrock/run.sh build/legacy-lab/endstone/host \
+  platforms/endstone/build/dist/endstone_griefprevention3d-20.0.0-py3-none-any.whl --carts
 ```
+
+The runner prints the Python executable it selects. If `PYTHON` is set, the runner checks only that interpreter. Otherwise it tries `platforms/endstone/build/venv/bin/python`, `build/legacy-lab/endstone/venv/bin/python` and then `python3` on your PATH. The interpreter must import both Endstone and pip before the runner creates a server copy. To use a different environment, set `PYTHON` to its Python executable. Set `GP3D_JAVA` to the absolute path of a Java 17+ executable if the default `java` is unsuitable.
 
 The Go build can fetch pinned dependencies. The server and clients then run in a fresh network namespace with only loopback and a dummy interface. Bedrock's NetherNet transport needs a local ICE candidate on that interface. The script disables online authentication only for the disposable world and sets `GP3D_ENDSTONE_OFFLINE_TEST` inside the namespace. Keep these test settings and name-based player data isolated from authenticated servers.
 

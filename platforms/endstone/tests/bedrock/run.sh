@@ -13,14 +13,32 @@ suite=smoke.py
 if [[ ${3:-} == --fire ]]; then suite=fire.py; fi
 if [[ ${3:-} == --automation ]]; then suite=automation.py; fi
 if [[ ${3:-} == --carts ]]; then suite=carts.py; fi
-out=$(mktemp -d "${TMPDIR:-/tmp}/gp3d-bedrock.XXXXXXXX")
-echo "Evidence directory $out"
 grep -qx '26.71' "$base/version.txt"
 [[ "$wheel" == */endstone_griefprevention3d-*.whl ]]
+
+# Keep the virtualenv path intact. Resolving its python symlink loses the
+# environment, and relative paths stop working after we enter the test copy.
+repo=$(cd "$fixture/../../../.." && pwd)
+interpreters=("$repo/platforms/endstone/build/venv/bin/python" "$repo/build/legacy-lab/endstone/venv/bin/python" python3)
+if [[ -n ${PYTHON:-} ]]; then interpreters=("$PYTHON"); fi
+for candidate in "${interpreters[@]}"; do
+  if python=$("$candidate" -B -c 'import sys, endstone, pip; print(sys.executable)' 2>/dev/null); then
+    break
+  fi
+  python=
+done
+if [[ -z $python ]]; then
+  echo "No usable Python with Endstone and pip. Tried ${interpreters[*]}." >&2
+  echo 'Set PYTHON to the Python executable in your Endstone virtual environment.' >&2
+  exit 1
+fi
+echo "Endstone Python $python"
+out=$(mktemp -d "${TMPDIR:-/tmp}/gp3d-bedrock.XXXXXXXX")
+echo "Evidence directory $out"
 (cd "$fixture" && go build -mod=readonly -o "$out/probe" .)
 cd "$out"
 mkdir -p server/plugins
-cp -r --reflink=auto "$base"/{bedrock_server,behavior_packs,config,data,definitions,resource_packs,version.txt,profanity_filter.wlist,packetlimitconfig.json} server/
+cp -R --reflink=auto "$base"/{bedrock_server,behavior_packs,config,data,definitions,resource_packs,version.txt,profanity_filter.wlist,packetlimitconfig.json} server/
 cp "$wheel" server/plugins/
 sha256sum server/bedrock_server server/plugins/*.whl probe | tee checksums.txt
 printf '[]\n' > server/allowlist.json
@@ -58,7 +76,7 @@ unshare --user --map-root-user --net --pid --fork --kill-child bash -ec '
   ip link set local0 up
   export GP3D_ENDSTONE_OFFLINE_TEST=1 PIP_NO_INDEX=1
   exec "$@"
-' fixture "${PYTHON:-python3}" -B -u "$fixture/$suite" server 2>&1 | tee test.log
+' fixture "$python" -B -u "$fixture/$suite" server 2>&1 | tee test.log
 # Offline players have no XUID. Bedrock reports this exact persistence diagnostic
 # once per op/deop while still changing the connected player's live privileges.
 if ! awk -v note="Missing id, won't persist permissions on disk." '
