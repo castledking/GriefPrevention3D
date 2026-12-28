@@ -44,6 +44,9 @@ def returning_visitors(step, owner, first, second, console):
 
     first.enter_test_area(console, 99.5)
     second.enter_test_area(console, 98.5)
+    if first.wire.protocol >= 778:
+        first.verify_step(console)
+        second.verify_step(console)
     if step == 0:
         console(f"execute unless items block {pos} container.* *", "Test passed")
         for name in (first.name, second.name):
@@ -218,6 +221,8 @@ def run(args, directory, port, phase, launch):
             if "GP3D NeoForge filter enabled=" in line:
                 decisions.append(line.split("filter enabled=", 1)[1].strip())
             if args.churn_pairs:
+                if args.minecraft in ("26.4", "26.4.1") and ("moved too quickly!" in line or "moved wrongly!" in line):
+                    errors.append(line)
                 message = line.partition("System chat: ")[2].strip()
                 if message.endswith(" joined the game"):
                     arrivals[message.removesuffix(" joined the game")] += 1
@@ -262,7 +267,7 @@ def run(args, directory, port, phase, launch):
                 quilt_verified = True
             if "Done (" in line:
                 break
-        if args.quilt_standalone and not quilt_verified:
+        if args.quilt_standalone and not args.normal_startup and not quilt_verified:
             raise RuntimeError("Standalone Quilt adapter did not verify its mixins")
         if args.jar:
             console("gpstatus")
@@ -396,11 +401,11 @@ def main():
     parser.add_argument("--concurrent-pairs", type=int, choices=range(1, 6),
                         help="Start this many pairs simultaneously in each repeated-login round")
     parser.add_argument("--churn-pairs", type=int,
-                        help="Connect this many extra pairs per boot during NeoForge protection checks")
+                        help="Connect this many extra pairs per boot during protection checks")
     parser.add_argument("--rejoin-trust", action="store_true",
                         help="Check two visitors' inventories and swapped trust across logout and rejoin")
     parser.add_argument("--normal-startup", action="store_true",
-                        help="Repeat a NeoForge churn test without eager adapter linkage or Mixin diagnostics")
+                        help="Repeat a churn test without eager adapter linkage or Mixin diagnostics")
     parser.add_argument("--allow-cross-claim-hoppers", action="store_true",
                         help="Run the protection suite with HoppersRequireBuildTrust explicitly disabled")
     compat = parser.add_mutually_exclusive_group()
@@ -427,9 +432,8 @@ def main():
     mode.add_argument("--protection", action="store_true",
                       help="Check players, blocks, chests, pistons, water, TNT and (on 26.4+) entities")
     args = parser.parse_args()
-    if args.churn_pairs is not None and (args.platform != "neoforge" or not args.protection
-                                         or not args.concurrent_pairs or args.churn_pairs < 1):
-        parser.error("--churn-pairs requires a positive count, NeoForge, --protection and --concurrent-pairs")
+    if args.churn_pairs is not None and (not args.protection or not args.concurrent_pairs or args.churn_pairs < 1):
+        parser.error("--churn-pairs requires a positive count, --protection and --concurrent-pairs")
     total_pairs = 10 if args.login_control else args.login_pairs or args.churn_pairs
     if args.concurrent_pairs and (not total_pairs or total_pairs % args.concurrent_pairs):
         parser.error("--concurrent-pairs must divide the login or churn pair count (10 for --login-control)")
@@ -487,7 +491,8 @@ def main():
     build.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=build) as temp:
         server = Path(temp) / "server"
-        if args.platform == "quilt" and (args.shaped_subdivisions or args.nested_subdivisions) and (base / "quilt-server-launch.jar").is_file():
+        installed_quilt = args.quilt_standalone or args.shaped_subdivisions or args.nested_subdivisions
+        if args.platform == "quilt" and installed_quilt and (base / "quilt-server-launch.jar").is_file():
             # An installed Quilt server can run this regression without the network installer.
             server.mkdir()
             shutil.copytree(base / "libraries", server / "libraries")

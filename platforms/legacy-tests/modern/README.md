@@ -260,9 +260,13 @@ The follow-up experiment used three NeoForge builds, including 26.4.0.34-beta. E
 
 For simultaneous logins add `--concurrent-pairs 5` to launch ten clients together. Select a batch size of one through five pairs that divides the requested pair count. The runner waits for all connections in a batch, verifies the full player list and observes all disconnects before reusing the names. The [ranged NeoForge experiment](../../neoforge-26.4-compat/README.md#ranged-build-and-simultaneous-logins) adds `--neo-ranged` to check the filter decision against the installed loader. Enabled builds must show enough registrations on both threads for the requested clients. A skipped build must have no registrations. All three empty controls reproduced the failure, while the ranged build completed 720 simultaneous-batch logins across four network configurations.
 
-To keep two players active during a NeoForge protection run, use `--protection --churn-pairs 30 --concurrent-pairs 5`. On each boot six batches of ten extra clients log in while the owner grants and revokes container trust. The guest opens the chest, attempts to break the protected torch and verifies the chest stays closed after revocation. Each batch must reach twelve players and return to two. Both residents must then log out cleanly. See the [mixed gameplay results](../../neoforge-26.4-compat/README.md#logins-during-protected-gameplay).
+### Returning players and trust changes
+
+To keep two players active during a Fabric, standalone Quilt or NeoForge protection run, use `--protection --churn-pairs 30 --concurrent-pairs 5`. On each boot six batches of ten extra clients log in while the owner grants and revokes container trust. The guest opens the chest, attempts to break the protected torch and verifies the chest stays closed after revocation. Each batch must reach twelve players and return to two. Both residents must then log out cleanly. See the [mixed gameplay results](../../neoforge-26.4-compat/README.md#logins-during-protected-gameplay).
 
 Add `--rejoin-trust` to follow two returning visitors through three batches. The number of batches must be a multiple of three. The runner checks arrivals and departures by name and waits for all visitors to leave before reusing their names. The first visitor tries to break the protected torch in every batch.
+
+On 26.4 and 26.4.1 both visitors also walk one eighth of a block before the chest checks in each batch. The server checks each player's starting coordinates after the setup teleport. The client sends a position packet and waits for a `/claimslist` reply on that connection. The server must then find that player within 0.001 blocks of the new position. A `moved too quickly!` or `moved wrongly!` warning anywhere in a reconnect run on these versions fails the test.
 
 1. The first visitor must receive a chest denial. After the owner grants container trust, that visitor takes three diamonds. The second visitor must receive a denial.
 2. The first visitor reconnects with the three diamonds and can still open the chest. The second visitor still cannot. After both leave, the owner revokes the first visitor's grant and gives container trust to the second.
@@ -272,6 +276,32 @@ For a longer run use `--churn-pairs 180 --concurrent-pairs 5 --rejoin-trust` wit
 
 For a second comparison, pass the **same JAR** with `--normal-startup` in place of `--neo-ranged` or `--neo-standalone`. This run omits the verification JVM property, which otherwise forces early class loading and additional console writes during login. The normal run still checks GP3D startup, the same interactions and clean logout. It rejects verification output. Keep the diagnostic run as well to verify that the filter actually ran. See the [isolated standalone tests](../../neoforge-26.4-compat/README.md#reconnecting-visitors).
 
+On Fabric and standalone Quilt, use the same pair counts and movement checks without any NeoForge flags. Pass a prepared Quilt installation to stay offline. The test copies the server JAR, launcher and libraries and creates its own temporary world. Repeat each command with `--normal-startup` to test without eager Mixin checks. Keep `--quilt-standalone` on both Quilt runs. The server must report the Quilt adapter through `gpstatus` on both boots.
+
+```sh
+fabric=build/experimental/split/GriefPrevention3D-Fabric-20.0.0.jar
+quilt=platforms/quilt-26.4/build/libs/GriefPrevention3D-Quilt-26.4-20.0.0.jar
+python3 -B "$test" 26.4.1 "$fabric" --java "$java" --platform fabric \
+  --server-dir "$cache/fabric-servers/26.4.1-loader0.20.1" \
+  --protection --churn-pairs 60 --concurrent-pairs 5 --rejoin-trust
+python3 -B "$test" 26.4.1 "$quilt" --java "$java" --platform quilt \
+  --quilt-standalone --server-dir /path/to/installed/quilt \
+  --protection --churn-pairs 60 --concurrent-pairs 5 --rejoin-trust
+```
+
+On December 28 the Fabric split and standalone Quilt build passed this test on both 26.4 and 26.4.1. Both startup modes used Java 25, default transport and default compression. Each row covers four runs, two per Minecraft version. Each run included a full restart.
+
+| Loader | GP3D 20.0.0 SHA-256 prefix | Joins | Departures | Trust swaps | Verified steps | Movement warnings |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Fabric 0.20.1 | `fef9326d9ba63ef3` | 976 | 976 | 32 | 192 | 0 |
+| Standalone Quilt 0.31.0-beta.9 | `0fd2da549b8062f6` | 976 | 976 | 32 | 192 | 0 |
+
+Every swap accounted for three diamonds with the first visitor and five with the second. The two residents also checked moving storage, open chests, item pickups, hoppers, a cow, an armor stand, pistons, water and TNT. These were offline clients on isolated servers. The movement checks cover short steps on level ground. Authenticated logins, graphical clients and public-server load remain unverified.
+
 ## Protocol maintenance
 
 When adding a release, check its server's `version.json` protocol number and the packet registrations in `LoginProtocols`, `ConfigurationProtocols` and `GameProtocols`. For 26.2–26.3 the client switches framing immediately after receiving the compression threshold. For 26.4–26.4.1 it verifies the options byte in login finished and switches after sending the login acknowledgement. The client accepts only the matching Minecraft core pack and leaves loader packs to the server. Check the teleport acknowledgement structure too. Starting with 26.3 it carries the absolute position and rotation as well as the teleport ID.
+
+For protocols 778 and 779 the client waits for the initial position and the first health update before acknowledging spawn. These servers initialize the movement baseline in `ServerGamePacketListenerImpl.tickPlayer` before `ServerPlayer.doTick` sends that health update. An immediate loopback reply can arrive while the baseline still points to the world origin. The client continues processing packets during the wait and acknowledges subsequent teleports immediately.
+
+Run `python3 -B platforms/legacy-tests/modern/test_client26.py` to check the protocol client without a server. The tests cover both arrival orders, keep-alive and ping replies while waiting, duplicate spawn rejection, later teleports and the immediate replies on 26.2 and 26.3.

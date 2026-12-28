@@ -91,6 +91,12 @@ class Client:
     def wait(self, event, expected=None):
         wire = self.wire
         deadline = time.monotonic() + 28
+        # From 26.4 the server checks teleport replies against the position at
+        # the start of its player tick. On loopback the initial reply can arrive
+        # before that baseline is set. The first health sync comes from doTick,
+        # after resetPosition. Keep reading play packets until both have arrived.
+        await_tick = wire.protocol >= 778 and event == "position" and self.last_position is None
+        pending_spawn = None
         while time.monotonic() < deadline:
             size = number(self.stream)
             if not 0 < size < 1 << 21:
@@ -173,12 +179,23 @@ class Client:
                 self.send(28, frame.read())
             elif packet_id == wire.ping:
                 self.send(45, frame.read())
+            elif await_tick and packet_id == 107:  # 26.4 / 26.4.1 set health
+                await_tick = False
+                if pending_spawn is not None:
+                    teleport, self.last_position = pending_spawn
+                    self.send(0, teleport)
+                    return
             elif packet_id == wire.position:
                 # 26.3+ echoes XYZ and yaw/pitch for absolute teleports. Skip velocity.
                 teleport = varint(number(frame))
                 pose = frame.read(56)
                 if wire.protocol >= 777:
                     teleport += pose[:24] + pose[48:]
+                if await_tick:
+                    if pending_spawn is not None:
+                        raise RuntimeError(f"Second spawn teleport before first tick for {self.name}")
+                    pending_spawn = teleport, struct.unpack(">ddd", pose[:24])
+                    continue
                 self.send(0, teleport)
                 if event == "position":
                     position = struct.unpack(">ddd", pose[:24])
@@ -219,6 +236,21 @@ class Client:
         x = 100.25 if self.last_position == (100.5, -60, z) else 100.5
         console(f"tp {self.name} {x} -60 {z} 0 0")
         self.wait("position", (x, -60, z))
+
+    def verify_step(self, console):
+        # Check both ends of a real client move independently of the setup TP.
+        x, y, z = self.last_position
+
+        def check(at):
+            console(f"execute if entity @a[name={self.name},x={at},y={y},z={z},distance=..0.001]", "Test passed")
+
+        check(x)
+        x += 0.125
+        self.send(30, struct.pack(">dddB", x, y, z, 1))  # move player, on ground
+        self.command("claimslist", b"1000 total")  # flush movement on this connection
+        check(x)
+        self.last_position = (x, y, z)
+        print(f"Verified player movement for {self.name}", flush=True)
 
     def chest(self, allowed, rate_limited=False, hold=False, *, claims_total=1000):
         # Main hand, packed BlockPos, west face, local hit coordinates, two flags, sequence.

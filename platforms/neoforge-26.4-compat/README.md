@@ -26,20 +26,24 @@ The same split passed client and restart checks on 20 earlier versions from 1.20
 
 ### Sustained reconnects and inventory transfers
 
-The December 27 split above also ran a [two-visitor test](../legacy-tests/modern/README.md#neoforge-login-control) on Java 25.0.5.1. Each boot kept a non-operator owner and guest online during 36 batches of ten logins. The runner waited for each visitor's departure before reconnecting that name. Every three batches the owner switched container trust between two offline visitors. The first had to keep three diamonds after reconnecting and lose chest access. Only the second could then take the remaining five. Each cycle checked both inventory totals and the empty chest.
+The December 27 split above also ran a [two-visitor test](../legacy-tests/modern/README.md#returning-players-and-trust-changes) on Java 25.0.5.1. Each boot kept a non-operator owner and guest online during 36 batches of ten logins. The runner waited for each visitor's departure before reconnecting that name. Every three batches the owner switched container trust between two offline visitors. The first had to keep three diamonds after reconnecting and lose chest access. Only the second could then take the remaining five. Each cycle checked both inventory totals and the empty chest.
 
-Each row covers two boots in an isolated loopback network with two logical CPUs and a maximum of twelve connected players. Normal startup used the default transport and compression. The diagnostic run used Java NIO with compression disabled.
+Each row covers two boots in an isolated loopback network with two logical CPUs and a maximum of twelve connected players. Normal startup used the default transport and compression. The diagnostic run used Java NIO with compression disabled. The last two columns compare movement warnings before and after correcting the test client's spawn timing. All other counts describe the repeat runs.
 
-| NeoForge | Startup | Joins | Departures | Trust swaps | Spawn movement warnings |
-| --- | --- | ---: | ---: | ---: | ---: |
-| 26.4.0.34-beta | Normal | 724 | 724 | 24 | 670 |
-| 26.4.0.34-beta | Diagnostic | 724 | 724 | 24 | 666 |
-| 26.4.1.7-beta | Normal | 724 | 724 | 24 | 656 |
-| 26.4.1.7-beta | Diagnostic | 724 | 724 | 24 | 680 |
+| NeoForge | Startup | Joins | Departures | Trust swaps | Verified steps | Warnings before | Warnings after |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 26.4.0.34-beta | Normal | 724 | 724 | 24 | 144 | 670 | 0 |
+| 26.4.0.34-beta | Diagnostic | 724 | 724 | 24 | 144 | 666 | 0 |
+| 26.4.1.7-beta | Normal | 724 | 724 | 24 | 144 | 656 | 0 |
+| 26.4.1.7-beta | Diagnostic | 724 | 724 | 24 | 144 | 680 | 0 |
 
 All four runs completed without login retries or duplicate or missing filter errors. The resident checks also passed, including changes to open chest permissions, hopper and cart transfers, entity protection, water, pistons and TNT. Each diagnostic run recorded 724 server-thread and 1,448 event-loop registrations. Neither normal run emitted filter diagnostics.
 
-The server frequently logged `moved too quickly` during login. Every reported displacement matched that client's absolute spawn coordinates. The tests kept these warnings visible and required a fresh position confirmation before each visitor's chest checks. These runs verify offline login and protection behavior. They leave movement fidelity, authenticated sessions, modded clients and public-server load open.
+The original runs produced 2,672 `moved too quickly` warnings. Every reported displacement matched the player's absolute spawn coordinates. When the loopback client acknowledged spawn before the server's first player tick, the movement check measured from the world origin. The [test client](../legacy-tests/modern/client26.py) now waits for the first health update, sent after the server initializes the player's position. The server JAR, movement checks and warning output are unchanged.
+
+On each return, both visitors send an on-ground step of 0.125 blocks after the setup teleport. The runner verifies both endpoints on the server before testing chest access. Movement warnings now fail the reconnect test. Two negative controls on 26.4.1.7-beta confirmed that restoring the immediate reply reproduced the warning and omitting the move packet failed the destination check.
+
+Shorter diagnostic runs with default networking on 26.4.0.4-beta, 26.4.1.5-beta and 26.4.1.6-beta each passed 124 joins and departures, 24 steps and four trust swaps across two boots without movement warnings. These offline checks cover short steps on level ground. They leave authenticated sessions, modded clients, more complex movement and public-server load open.
 
 ## Failure and scope
 
