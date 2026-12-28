@@ -1030,15 +1030,16 @@ val checkUniversal = tasks.register("checkUniversal") {
     )
 }
 
-// The split modern distributions require only the core and the adapters assembled above.
+val neoForgeSplitDir = layout.buildDirectory.dir("intermediates/split/neoforge")
+val neoForgeSplitName = "${project.name}-NeoForge-$projectVersion.jar"
 run {
     val coreJar = project(":gp3d-core").tasks.named<Jar>("shadowJar").flatMap { it.archiveFile }
     val splitDirectory = layout.buildDirectory.dir("experimental/split")
-    fun modJar(loader: String) = tasks.register<Jar>("split${loader}Jar") {
+    fun modJar(loader: String, suffix: String = "") = tasks.register<Jar>("split${loader}${suffix}Jar") {
         val family = loader.lowercase()
-        archiveBaseName.set("${project.name}-$loader")
+        archiveBaseName.set("${project.name}-$loader$suffix")
         archiveVersion.set(projectVersion)
-        destinationDirectory.set(layout.buildDirectory.dir("intermediates/split/$family"))
+        destinationDirectory.set(layout.buildDirectory.dir("intermediates/split/$family${suffix.lowercase()}"))
         from(coreJar.map { zipTree(it) }) { exclude("META-INF/MANIFEST.MF") }
         from(universalJar.flatMap { it.archiveFile }.map { zipTree(it) }) {
             include("com/griefprevention/$family/**", "META-INF/griefprevention3d/$family-adapters.properties",
@@ -1053,7 +1054,15 @@ run {
         }
     }
     val fabricSplit = modJar("Fabric")
-    val neoforgeSplit = modJar("NeoForge")
+    val neoControl = modJar("NeoForge", "Base")
+    evaluationDependsOn(":neoforge-26.4-compat")
+    val compat = project(":neoforge-26.4-compat")
+    val neoforgeSplit = tasks.register<Sync>("splitNeoForgeJar") {
+        into(neoForgeSplitDir)
+        from(compat.tasks.named<Jar>("rangedJar")) {
+            rename { neoForgeSplitName }
+        }
+    }
     val splitJars = tasks.register<Sync>("splitJars") {
         into(splitDirectory)
         from(bukkitJar) { rename { "${project.name}-Bukkit-$projectVersion.jar" } }
@@ -1062,12 +1071,14 @@ run {
     tasks.register<Exec>("checkSplitJars") {
         group = "verification"
         description = "Verify the separate Bukkit, Fabric and NeoForge candidates against Universal and the 5 MB limit."
-        dependsOn(checkUniversalContents, splitJars)
+        dependsOn(checkUniversalContents, splitJars, compat.tasks.named("verifyLoginJars"))
         doFirst {
             commandLine("python3", "platforms/legacy-tests/split.py", projectVersion,
                 universalJar.get().archiveFile.get().asFile, bukkitJar.get().archiveFile.get().asFile,
                 coreJar.get().asFile, splitDirectory.get().asFile,
-                fabricTargets.joinToString(",") { it.minecraft }, neoforgeTargets.joinToString(",") { it.minecraft })
+                fabricTargets.joinToString(",") { it.minecraft }, neoforgeTargets.joinToString(",") { it.minecraft },
+                neoControl.get().archiveFile.get().asFile,
+                compat.layout.buildDirectory.file("reports/login.json").get().asFile)
         }
     }
 }
@@ -1077,7 +1088,7 @@ if (findProject(":legacy-common") != null) {
     // The client test always copies that installation to a separate loopback world.
     val clients = tasks.register("checkModernClients") {
         group = "verification"
-        description = "Create a claim and verify the persisted balance after restart on every universal mod target."
+        description = "Create a claim and verify the persisted balance after restart on every modern mod target."
     }
     fun registerClient(family: String, minecraft: String, java: Int, server: File) {
         val suffix = minecraft.replace('.', '_')
@@ -1085,10 +1096,15 @@ if (findProject(":legacy-common") != null) {
         val task = tasks.register<Exec>("check${family}Client_$suffix") {
             group = "verification"
             dependsOn("check${family}Linkage_$suffix")
+            val neoForge = family == "NeoForge"
+            if (neoForge) dependsOn("splitNeoForgeJar")
             doFirst {
+                val jar = if (neoForge) neoForgeSplitDir.get().file(neoForgeSplitName)
+                          else universalJar.get().archiveFile.get()
                 commandLine("python3", "-B", "platforms/legacy-tests/modern/smoke.py", minecraft,
-                    universalJar.get().archiveFile.get().asFile, "--platform", family.lowercase(),
+                    jar.asFile, "--platform", family.lowercase(),
                     "--server-dir", server, "--java", launcher.get().executablePath.asFile)
+                if (neoForge) args("--neo-ranged")
             }
         }
         clients.configure { dependsOn(task) }

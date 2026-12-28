@@ -1,6 +1,6 @@
 # Modern loader loopback checks
 
-For 26.2 through 26.4.1 `smoke.py` uses [client26.py](client26.py), a minimal Python standard-library client. Earlier releases still use [client.cjs](client.cjs) and minecraft-protocol. The Python client handles login, configuration, teleports, commands, system chat and the chest and block interactions in the protection test. It requires no player account or client installation.
+For 26.2 through 26.4.1 `smoke.py` uses [client26.py](client26.py), a minimal Python standard-library client. Earlier releases use [client.cjs](client.cjs) and need Node.js with `minecraft-protocol` 1.68.0 and `minecraft-data` 3.120.0. Set `NODE_PATH` to the test dependencies as shown in the [matrix instructions](../../LEGACY-PLATFORMS.md) before running the Gradle tasks. The Python client handles login, configuration, teleports, commands, system chat and the chest and block interactions in the protection test. It requires no player account or client installation.
 
 Use JDK 25, a built Universal JAR and an existing local Gradle dedicated server cache with its accepted `eula.txt`. Pass the matching Fabric cache to Quilt. The harness creates a temporary world under `build/modern-client-test/` and binds the offline server and client to `127.0.0.1`. It disables the whitelist in this disposable server for the Python client checks. The server uses its normal compression threshold unless you pass `--no-compression`. The Quilt path can download the pinned installer and loader dependencies.
 
@@ -154,12 +154,15 @@ The disposable world explicitly sets `Claims.HoppersRequireBuildTrust` to true. 
 
 On 26.4 and 26.4.1 the guest opens a storage minecart at x=106.5 and takes three emeralds. The console gives it horizontal velocity and the cart brakes on an unpowered rail at x=104. The second shift-click uses the original window. Five emeralds must stay in the cart without trust. After restart, container trust must allow the guest to take all eight. The test checks both inventories on the server.
 
-This runs the two-player check against NeoForge 26.4.1. For repeated logins and the held beta builds see the [login experiment](../../neoforge-26.4-compat/README.md).
+Use the NeoForge split for client tests. `checkModernClients` runs the split with `--neo-ranged` on NeoForge and keeps Universal for Fabric. For repeated logins and the held beta builds see the [login tests](../../neoforge-26.4-compat/README.md).
 
 ```sh
-python3 -B "$test" 26.4.1 "$jar" --java "$java" --platform neoforge --protection \
+neo=build/experimental/split/GriefPrevention3D-NeoForge-20.0.0.jar
+python3 -B "$test" 26.4.1 "$neo" --java "$java" --platform neoforge --neo-ranged --protection \
   --server-dir "$cache/neoforge-servers/26.4.1-26.4.1.5-beta"
 ```
+
+On 1.20.5, 1.20.6, 1.21 and 1.21.1 the test client corrects a stale banner recipe ID in `minecraft-data` 3.120.0 before compiling the codec. Both boots require a complete recipe packet with a correctly decoded decorated pot. The NeoForge runs verified 1,175 recipes in 99,290 bytes on protocol 766 and 1,290 in 108,271 bytes on 767. The old mapping failed this check even when claim creation succeeded.
 
 ### Recorded results
 
@@ -248,11 +251,12 @@ In the follow-up control the Python client selected the matching vanilla core pa
 Use the two commands below to distinguish gameplay from connection stability. The control runs up to ten pairs of logins with no GP3D JAR, checks the online count and stops at the first failure. It waits for both logout messages before querying the empty player list because the server can close a socket before removing the player. Omit `--nio` to use the server's default transport.
 
 ```sh
-python3 -B "$test" 26.4.1 "$jar" --platform neoforge --java "$java" --protection --nio
+neo=build/experimental/split/GriefPrevention3D-NeoForge-20.0.0.jar
+python3 -B "$test" 26.4.1 "$neo" --platform neoforge --java "$java" --neo-ranged --protection --nio
 python3 -B "$test" 26.4.1 --platform neoforge --java "$java" --login-control --nio
 ```
 
-The follow-up experiment used three NeoForge builds, including 26.4.0.34-beta. Each failed with no mods and again with GP3D alone. With the [isolated login companion](../../neoforge-26.4-compat/README.md), all 360 pairs completed across four configurations. Use `--login-pairs N` with a GP3D JAR, `--neo-compat <jar>` or both. The runner checks the server thread and event loop registration messages on each boot with the companion. Keep `--login-control` empty for comparison. These tests leave the production version holds in place.
+The follow-up experiment used three NeoForge builds, including 26.4.0.34-beta. Each failed with no mods and again with GP3D alone. With the [isolated login companion](../../neoforge-26.4-compat/README.md), all 360 pairs completed across four configurations. Use `--login-pairs N` with the split and `--neo-ranged`. For a companion control use `--neo-compat <jar>` alone or with the unmodified NeoForgeBase JAR. The split rejects the companion. The runner checks the server thread and event loop registration messages on each boot with the companion. Keep `--login-control` empty for comparison. These tests leave the production version holds in place.
 
 For simultaneous logins add `--concurrent-pairs 5` to launch ten clients together. Select a batch size of one through five pairs that divides the requested pair count. The runner waits for all connections in a batch, verifies the full player list and observes all disconnects before reusing the names. The [ranged NeoForge experiment](../../neoforge-26.4-compat/README.md#ranged-build-and-simultaneous-logins) adds `--neo-ranged` to check the filter decision against the installed loader. Enabled builds must show enough registrations on both threads for the requested clients. A skipped build must have no registrations. All three empty controls reproduced the failure, while the ranged build completed 720 simultaneous-batch logins across four network configurations.
 
@@ -260,7 +264,7 @@ To keep two players active during a NeoForge protection run, use `--protection -
 
 Add `--rejoin-trust` to the protection run to exercise an account that disconnects between batches. The number of batches must be a multiple of three. In the first batch the visitor receives a denial, then a container grant and an open chest. After reconnecting in the second batch, the visitor must still be able to open the chest. The owner runs `/untrust` after the visitor leaves. In the third batch that visitor must receive the permission denial again. Every batch checks the torch separately so container trust cannot silently confer build access. The harness checks arrival and departure counts per name on each boot.
 
-For a second comparison, pass the **same JAR** with `--normal-startup` in place of `--neo-standalone`. This run omits the verification JVM property, which otherwise forces early class loading and additional console writes during login. The normal run still checks GP3D startup, the same interactions and clean logout. It rejects verification output. Keep the diagnostic run as well to verify that the filter actually ran. See the [isolated standalone tests](../../neoforge-26.4-compat/README.md#reconnecting-visitors).
+For a second comparison, pass the **same JAR** with `--normal-startup` in place of `--neo-ranged` or `--neo-standalone`. This run omits the verification JVM property, which otherwise forces early class loading and additional console writes during login. The normal run still checks GP3D startup, the same interactions and clean logout. It rejects verification output. Keep the diagnostic run as well to verify that the filter actually ran. See the [isolated standalone tests](../../neoforge-26.4-compat/README.md#reconnecting-visitors).
 
 ## Protocol maintenance
 

@@ -1,18 +1,36 @@
-# NeoForge 26.4 vanilla login experiment
+# NeoForge 26.4 vanilla login compatibility
 
-Keep **26.4 and 26.4.1 on hold**. The ordinary GP3D build still exhibits the intermittent login failure. Three opt-in dedicated-server builds test the same filter change. The Universal JAR, split JARs and release metadata remain unchanged.
+**Minecraft 26.4 and 26.4.1 remain on release hold.** The 20.0.0 development split now includes the login fix. Install only `GriefPrevention3D-NeoForge-20.0.0.jar` on a test server. The [version check](src/ranged/java/com/griefprevention/neocompat/FilterVersionGate.java) enables it only on the five game and loader pairs below. The Universal reference and older adapters remain unchanged.
 
-- The small companion in `build/experimental/` has no GP3D dependency. Use it alone for a login control or alongside the split NeoForge JAR for protection tests.
-- The standalone build in `build/standalone/` combines the 26.x adapter, filter and runtime dependencies in one JAR. Use it by itself. It shares GP3D’s mod ID and explicitly rejects the companion.
-- The ranged build in `build/ranged/` carries all four NeoForge adapters. Use it by itself. Its [version check](src/ranged/java/com/griefprevention/neocompat/FilterVersionGate.java) enables the filter only on the three tested game and loader combinations.
+## December 27 development build
+
+The unmodified control reproduced the [upstream login race](https://github.com/neoforged/NeoForge/issues/3879) on all five builds. Two failed during simultaneous logins alone. Three completed those 60 logins and then failed with the same duplicate handler during gameplay. Each of the two split columns reports successful joins **and** matching departures across two boots, without retries.
+
+| Minecraft | NeoForge | Unmodified control failed during | Split with diagnostics | Split with normal startup | Shaped subdivisions and restart |
+| --- | --- | --- | ---: | ---: | --- |
+| 26.4 | 26.4.0.4-beta | Simultaneous login | 124 | 124 | Passed |
+| 26.4 | 26.4.0.34-beta | Gameplay | 124 | 124 | Passed |
+| 26.4.1 | 26.4.1.5-beta | Simultaneous login | 124 | 124 | Passed |
+| 26.4.1 | 26.4.1.6-beta | Gameplay | 124 | 124 | Passed |
+| 26.4.1 | 26.4.1.7-beta | Gameplay | 124 | 124 | Passed |
+
+Each boot kept two players active while six groups of ten joined. The tests verified container trust across reconnects, offline revocation, build denial, PvP, water, pistons and TNT. The separate shaped tests exercised double chests, 3D boundaries and resizing. These were isolated offline protocol clients. Authenticated logins, other networking mods and sustained public load remain unverified.
+
+The same split passed client and restart checks on 20 earlier versions from 1.20.2 through 26.3, including two-player protection on 26.2 and 26.3. The filter stayed off on 26.4.0.33-beta during a boot-only check. On 26.4.1.7-beta the loader rejected a duplicate installation with the companion.
+
+`:checkSplitJars` verifies the 2,608,910-byte split (SHA-256 `7b9b4d85bcd3a88e7d3704d958098d1be42c936967b30b2602295ffd0c62be34`) against the ranged output in `build/ranged/` and checks the unchanged base against Universal. The following files are test controls only.
+
+- `:splitNeoForgeBaseJar` builds the unmodified control under `build/intermediates/split/neoforgebase/` at the repository root.
+- The small companion in this module’s `build/experimental/` works alone or with that base. **Never pair it with the development split or standalone JAR.**
+- The standalone in `build/standalone/` combines the 26.x adapter, filter and runtime dependencies for testing by itself.
 
 ## Failure and scope
 
 With an empty mods directory the tested NeoForge servers intermittently failed during the transition from configuration to play. Logs showed a duplicate `neoforge:vanilla_filter` or a missing filter on removal. In the inspected beta code, `Connection.setupOutboundProtocol` schedules filter installation on the Netty event loop. The server thread can also install filters via `NetworkRegistry.initializeNeoForgeConnection`. Both call `NetworkFilters.injectIfNecessary`, which removes and adds handlers in separate steps.
 
-[FilterRegistrationMixin](src/main/java/com/griefprevention/neocompat/mixin/FilterRegistrationMixin.java) serializes those calls on a private attribute of the individual channel when the connection type is `OTHER`. It preserves both invocations on their original threads and propagates exceptions. Other connection types take the original path directly. In the companion and standalone JARs the loader dependency restricts the experiment to the three builds below. The adjacent 26.4.0.33-beta was rejected at dependency resolution. Recheck the upstream implementation before considering any other version.
+[FilterRegistrationMixin](src/main/java/com/griefprevention/neocompat/mixin/FilterRegistrationMixin.java) serializes those calls on a private attribute of the individual channel when the connection type is `OTHER`. It preserves both invocations on their original threads and propagates exceptions. Other connection types take the original path directly. In the companion and standalone JARs the loader dependency restricts the experiment to the five builds above. The adjacent 26.4.0.33-beta was rejected at dependency resolution. Recheck the upstream implementation before considering any other version.
 
-## Local evidence
+## Earlier three-build controls
 
 Each entry is the number of completed **pairs** of vanilla protocol clients. The empty control stops on failure or ten pairs. All modded runs request 30 pairs. The two rightmost transport variations use both GP3D and the companion. Every attempt checks that two players joined and then both left. A failure ends that run without a retry.
 
@@ -34,7 +52,7 @@ The initial standalone assembly lacked FastStats and failed class loading. The c
 
 ## Ranged build and simultaneous logins
 
-The ranged JAR preserves the ordinary split JAR’s adapter index, classes and legacy descriptor. The modern descriptor adds a dedicated-server Mixin configuration and rejects the separate companion. The gate targets Java 17 so it can load with the oldest adapter. It checks the game before calling the newer loader API. Only the allowlisted versions activate the Java 21 filter. The packaging check compares the original files byte for byte, checks the three exact loader versions and requires the identical filter from the companion.
+The ranged JAR preserves the base JAR’s adapter index, classes and legacy descriptor. The modern descriptor adds a dedicated-server Mixin configuration and rejects the separate companion. The gate targets Java 17 so it can load with the oldest adapter. It checks the game before calling the newer loader API. Only the allowlisted versions activate the Java 21 filter. The packaging check compares the original files byte for byte, checks the exact loader versions and requires the identical filter from the companion.
 
 On 2026-12-26 each batch started **ten vanilla clients at once**. The runner required all ten players online together, then ten disconnects and an empty player list before the next batch. Each transport column below is a separate 60-login run. No retries were allowed within a run.
 
@@ -97,35 +115,37 @@ server=/path/to/26.4.1-26.4.1.5-beta
 java=/path/to/jdk25/bin/java
 compat=platforms/neoforge-26.4-compat/build/experimental/GriefPrevention3D-NeoForge-LoginCompat-26.4-20.0.0.jar
 single=platforms/neoforge-26.4-compat/build/standalone/GriefPrevention3D-NeoForge-26.4-LoginCompat-20.0.0.jar
-ranged=platforms/neoforge-26.4-compat/build/ranged/GriefPrevention3D-NeoForge-LoginCompat-20.0.0.jar
+base=build/intermediates/split/neoforgebase/GriefPrevention3D-NeoForgeBase-20.0.0.jar
 gp=build/experimental/split/GriefPrevention3D-NeoForge-20.0.0.jar
 
 run_login_test() {
     python3 -B "$test" 26.4.1 --platform neoforge --server-dir "$server" --java "$java" "$@"
 }
 run_login_test --login-control
-run_login_test "$gp" --login-pairs 30
+run_login_test "$base" --login-pairs 30
 run_login_test --neo-compat "$compat" --login-pairs 30
-run_login_test "$gp" --neo-compat "$compat" --login-pairs 30
-run_login_test "$gp" --neo-compat "$compat" --login-pairs 30 --nio
-run_login_test "$gp" --neo-compat "$compat" --login-pairs 30 --no-compression
-run_login_test "$gp" --neo-compat "$compat" --protection
+run_login_test "$base" --neo-compat "$compat" --login-pairs 30
+run_login_test "$base" --neo-compat "$compat" --login-pairs 30 --nio
+run_login_test "$base" --neo-compat "$compat" --login-pairs 30 --no-compression
+run_login_test "$base" --neo-compat "$compat" --protection
 run_login_test "$single" --neo-standalone --login-pairs 30
 run_login_test "$single" --neo-standalone --login-pairs 30 --nio
 run_login_test "$single" --neo-standalone --login-pairs 30 --no-compression
 run_login_test "$single" --neo-standalone --protection
 run_login_test "$single" --neo-standalone --protection --churn-pairs 30 --concurrent-pairs 5 --rejoin-trust
 run_login_test "$single" --normal-startup --protection --churn-pairs 30 --concurrent-pairs 5 --rejoin-trust
-run_login_test "$gp" --normal-startup --protection --churn-pairs 30 --concurrent-pairs 5 --rejoin-trust
+run_login_test "$base" --normal-startup --protection --churn-pairs 30 --concurrent-pairs 5 --rejoin-trust
 run_login_test --login-control --concurrent-pairs 5
-run_login_test "$gp" --protection --churn-pairs 30 --concurrent-pairs 5
-run_login_test "$gp" --neo-compat "$compat" --protection --churn-pairs 30 --concurrent-pairs 5
-run_login_test "$gp" --login-pairs 30 --concurrent-pairs 5
-run_login_test "$ranged" --neo-ranged --login-pairs 30 --concurrent-pairs 5
-run_login_test "$ranged" --neo-ranged --login-pairs 30 --concurrent-pairs 5 --nio
-run_login_test "$ranged" --neo-ranged --login-pairs 30 --concurrent-pairs 5 --no-compression
-run_login_test "$ranged" --neo-ranged --login-pairs 30 --concurrent-pairs 5 --nio --no-compression
-run_login_test "$ranged" --neo-ranged --protection
+run_login_test "$base" --protection --churn-pairs 30 --concurrent-pairs 5
+run_login_test "$base" --neo-compat "$compat" --protection --churn-pairs 30 --concurrent-pairs 5
+run_login_test "$base" --login-pairs 30 --concurrent-pairs 5
+run_login_test "$gp" --neo-ranged --login-pairs 30 --concurrent-pairs 5
+run_login_test "$gp" --neo-ranged --login-pairs 30 --concurrent-pairs 5 --nio
+run_login_test "$gp" --neo-ranged --login-pairs 30 --concurrent-pairs 5 --no-compression
+run_login_test "$gp" --neo-ranged --login-pairs 30 --concurrent-pairs 5 --nio --no-compression
+run_login_test "$gp" --neo-ranged --protection --churn-pairs 30 --concurrent-pairs 5 --rejoin-trust
+run_login_test "$gp" --normal-startup --protection --churn-pairs 30 --concurrent-pairs 5 --rejoin-trust
+run_login_test "$gp" --neo-ranged --shaped-subdivisions
 ```
 
-For the other two installations substitute `26.4` and the corresponding server directory. The Gradle check verifies the isolated JAR contents, size and loader ranges. The runner requires registration evidence from both threads on client runs where the filter should be active. For an excluded build use `--neo-ranged --boot-only` to inspect the decision without connecting clients.
+For other installations substitute the matching Minecraft version and server directory. The Gradle check verifies the isolated JAR contents, size and loader ranges. The runner requires registration evidence from both threads on client runs where the filter should be active. For an excluded build use `--neo-ranged --boot-only` to inspect the decision without connecting clients.

@@ -21,7 +21,7 @@ def contents(path):
         return data
 
 
-def verify(version, universal, bukkit, core, directory, fabric, neoforge):
+def verify(version, universal, bukkit, core, directory, fabric, neoforge, neo_control, login_report):
     reference = contents(universal)
     shared = contents(core).keys() | {name for name in reference if name.startswith(
         ("dev/faststats/", "META-INF/licenses/", "messages"))}
@@ -42,7 +42,19 @@ def verify(version, universal, bukkit, core, directory, fabric, neoforge):
         path = Path(directory) / f"GriefPrevention3D-{label}-{version}.jar"
         size = path.stat().st_size
         require(0 < size <= 5_000_000, f"{label} outside the 5 MB budget")
-        data = contents(path)
+        if label == "NeoForge":
+            # verifyLoginJars checks every addition to the unmodified control, down
+            # to the exact Mixin bytes. Require that same JAR under the split name.
+            verified = json.loads(Path(login_report).read_text(encoding="utf-8"))
+            require(verified["held_versions"] == held and verified["publish"] is False,
+                    "NeoForge login hold changed")
+            require(verified["control_sha256"] == hashlib.sha256(Path(neo_control).read_bytes()).hexdigest(),
+                    "NeoForge control differs from the checked base JAR")
+            require(verified["ranged"]["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest(),
+                    "NeoForge split differs from the checked ranged JAR")
+            data = contents(neo_control)
+        else:
+            data = contents(path)
         require(all(reference.get(k) == v for k, v in data.items()), f"{label} differs from Universal")
         if label == "Bukkit":
             require(path.read_bytes() == Path(bukkit).read_bytes() and "plugin.yml" in data, "Bukkit plugin changed")

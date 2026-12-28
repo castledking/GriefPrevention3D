@@ -13,7 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
 
-/** Only the dedicated-server mixin in the experimental ranged jar uses this gate. */
+/** Only the dedicated-server mixin in the NeoForge split uses this gate. */
 public final class FilterVersionGate implements IMixinConfigPlugin {
     private boolean enabled;
 

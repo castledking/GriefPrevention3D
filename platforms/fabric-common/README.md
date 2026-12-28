@@ -109,9 +109,10 @@ for compatibility testing.
 
 - `checkUniversalContents` checks metadata, adapter indexes, Mixin configurations, bytecode levels,
   identical Bukkit and adapter inputs, and references to each adapter's Minecraft namespace.
-- `checkSplitJars` runs that check, compares every split entry with Universal, verifies coverage of
-  all reference entries, and enforces a 5,000,000-byte limit per distribution. It also writes a
-  local report identifying the held NeoForge versions.
+- `checkSplitJars` compares Bukkit, Fabric and the NeoForge base with Universal, checks coverage of
+  all reference entries and enforces a 5,000,000-byte limit per distribution. The NeoForge split
+  also includes a [version-gated login fix](../neoforge-26.4-compat/README.md). The verifier checks
+  those additions separately and keeps 26.4 and 26.4.1 out of the proposed version tags.
 - `checkUniversalJar` remains an explicit check for a single-file upload. It rejects the combined
   20.0.0 archive at the historical 5,639,043-byte limit.
 - `checkUniversalLegacyClassLoading` — loads the Bukkit entry classes on a real Java 8 runtime.

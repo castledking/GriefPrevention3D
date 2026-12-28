@@ -1,4 +1,4 @@
-"""Keep the 26.4 login experiments isolated from public loader builds."""
+"""Verify the gated NeoForge split against the unmodified adapters and login controls."""
 import hashlib
 import json
 from pathlib import Path
@@ -15,7 +15,7 @@ VERSIONS = "gp3d-neocompat-versions.txt"
 ENTRY = "com/griefprevention/neocompat/NeoCompatibility.class"
 PROTECTION = "griefprevention3d-neoforge.mixins.json"
 REQUIRED = {
-    "neoforge": ("required", "[26.4.0.4-beta],[26.4.0.34-beta],[26.4.1.5-beta]", "SERVER"),
+    "neoforge": ("required", "[26.4.0.4-beta],[26.4.0.34-beta],[26.4.1.5-beta],[26.4.1.6-beta],[26.4.1.7-beta]", "SERVER"),
     "minecraft": ("required", "[26.4],[26.4.1]", "SERVER"),
 }
 
@@ -62,7 +62,7 @@ def verify(path, files, mod_id, configs, dependencies):
 def verify_ranged(split_path, ranged_path, companion):
     split, candidate = map(contents, (split_path, ranged_path))
     additions = {LOGIN, FILTER, GATE, VERSIONS}
-    require(additions.isdisjoint(split), "Login experiment leaked into the normal NeoForge JAR")
+    require(additions.isdisjoint(split), "Login fix leaked into the unmodified control")
     require(candidate.keys() == split.keys() | additions, "Unexpected ranged JAR contents")
     for name in split.keys() - {METADATA}:
         require(candidate[name] == split[name], f"Modified split file {name}")
@@ -106,6 +106,7 @@ def main(adapter_path, companion_path, standalone_path, split_path, ranged_path)
                 f"Unexpected standalone file {name}")
     require(ENTRY not in standalone and "fabric.mod.json" not in standalone, "Mixed loaders or duplicate entrypoint")
     report = dict(publish=False, held_versions=["26.4", "26.4.1"], companion=diagnostic,
+                  control_sha256=hashlib.sha256(split_path.read_bytes()).hexdigest(),
                   standalone=combined, ranged=ranged)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, indent=2) + "\n")

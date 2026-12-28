@@ -414,7 +414,7 @@ def main():
         if args.neo_standalone and not args.jar:
             parser.error("--neo-standalone requires the standalone GP3D JAR")
     if args.neo_ranged and (args.platform != "neoforge" or not args.jar):
-        parser.error("--neo-ranged requires the experimental ranged NeoForge JAR")
+        parser.error("--neo-ranged requires the gated NeoForge split JAR")
     if args.login_control or args.login_pairs is not None:
         if args.platform != "neoforge" or args.minecraft not in VERSIONS:
             parser.error("Paired logins require NeoForge 26.2–26.4.1")

@@ -58,6 +58,9 @@ if (providers.gradleProperty("jitpack").orElse("false").get() != "true") {
     include("neoforge-26.1")
     project(":neoforge-26.1").projectDir = file("platforms/neoforge-26.1")
 
+    include("neoforge-26.4-compat")
+    project(":neoforge-26.4-compat").projectDir = file("platforms/neoforge-26.4-compat")
+
     include("legacy-adapters")
     project(":legacy-adapters").projectDir = file("platforms/legacy-adapters")
 }
@@ -85,7 +88,5 @@ if (legacyPlatforms) {
     if (findProject(":fabric-26.1") != null) {
         include("quilt-26.4")
         project(":quilt-26.4").projectDir = file("platforms/quilt-26.4")
-        include("neoforge-26.4-compat")
-        project(":neoforge-26.4-compat").projectDir = file("platforms/neoforge-26.4-compat")
     }
 }

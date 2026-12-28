@@ -5,8 +5,8 @@ version = rootProject.version
 java.toolchain.languageVersion.set(JavaLanguageVersion.of(25))
 tasks.compileJava { options.release.set(21) }
 
-// All experiments reuse the same filter. No public build consumes their outputs.
-val affected = listOf("26.4.0.4-beta", "26.4.0.34-beta", "26.4.1.5-beta")
+// Exact builds with the vanilla login race. Keep adjacent versions off until reproduced.
+val affected = listOf("26.4.0.4-beta", "26.4.0.34-beta", "26.4.1.5-beta", "26.4.1.6-beta", "26.4.1.7-beta")
 val versions = mapOf(
     "version" to project.version.toString(),
     "neoforgeRange" to affected.joinToString(",") { "[$it]" },
@@ -69,9 +69,9 @@ val standaloneJar by tasks.registering(Jar::class) {
     }
 }
 
-// Also exercise the exact four-adapter split with the workaround selected at
-// runtime. Keep the original split as an independent, unmodified control.
-val split = rootProject.tasks.named<Jar>("splitNeoForgeJar").flatMap { it.archiveFile }
+// The ordinary NeoForge development build includes the version-gated fix. Keep
+// the adapter-only JAR as a reproducible control for upstream login retests.
+val split = rootProject.tasks.named<Jar>("splitNeoForgeBaseJar").flatMap { it.archiveFile }
 val ranged = sourceSets.create("ranged") {
     compileClasspath += sourceSets.main.get().compileClasspath
 }
