@@ -407,6 +407,10 @@ public enum MessageKey
             "FillModeActive",
             "Fill mode activated with radius {0}.  Right-click on a block to fill in an area.  Use /basicclaims to exit.");
 
+    /** @deprecated Binary alias for 19.3.6 addons. Use {@link #SCROLL_RESIZE_START}. */
+    @Deprecated
+    public static final MessageKey SCROLL_RESIZE_START_CORNER = SCROLL_RESIZE_START;
+
     private final String key;
     private final String defaultValue;
 

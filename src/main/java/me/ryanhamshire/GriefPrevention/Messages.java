@@ -448,6 +448,10 @@ public enum Messages
     ClaimAlertsDisabledGlobal("Alerts disabled for all claims."),
     ClaimAlertsUsage("Use /claimtogglealerts on|off to toggle alerts for ALL claims, or stand in a specific claim and try again.");
 
+    /** @deprecated Binary alias for 19.3.6 addons. Use {@link #ScrollResizeStart}. */
+    @Deprecated
+    public static final Messages ScrollResizeStartCorner = ScrollResizeStart;
+
     final @NotNull String defaultValue;
     final @Nullable String notes;
 

@@ -8,7 +8,9 @@ import com.griefprevention.geometry.OrthogonalPolygon;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Geometry for {@code /scrollresize}: how a hotbar scroll maps to a resize step, which side of a claim the
@@ -45,6 +47,20 @@ public final class ScrollResizeGeometry
             this.dx = dx;
             this.dy = dy;
             this.dz = dz;
+        }
+
+        public @NotNull Face opposite()
+        {
+            switch (this)
+            {
+                case WEST: return EAST;
+                case EAST: return WEST;
+                case DOWN: return UP;
+                case UP: return DOWN;
+                case NORTH: return SOUTH;
+                case SOUTH: return NORTH;
+                default: throw new AssertionError(this);
+            }
         }
     }
 
@@ -332,6 +348,111 @@ public final class ScrollResizeGeometry
                 best = i;
                 bestDistance = slab.near;
                 bestFacesRay = facesRay;
+            }
+        }
+        return best;
+    }
+
+    // The 19.3.6 addon API restricted scrolling to the sides of a selected corner.
+    // Keep these overloads separate from the current free-aim targeting above.
+
+    /** @deprecated Current scroll sessions use the unrestricted targetFace overload. */
+    @Deprecated
+    public static @NotNull EnumSet<Face> allFaces(boolean is3D)
+    {
+        return is3D ? EnumSet.allOf(Face.class) : EnumSet.of(Face.WEST, Face.EAST, Face.NORTH, Face.SOUTH);
+    }
+
+    /** @deprecated Only needed by addons that lock the session to a corner. */
+    @Deprecated
+    public static @NotNull EnumSet<Face> cornerFaces(int @NotNull [] bounds, int x, int y, int z, boolean is3D)
+    {
+        if ((x != bounds[MIN_X] && x != bounds[MAX_X]) || (z != bounds[MIN_Z] && z != bounds[MAX_Z])
+                || (is3D && y != bounds[MIN_Y] && y != bounds[MAX_Y])) return allFaces(is3D);
+
+        // A one-block axis exposes both sides. Either height remains selectable at a 3D corner.
+        EnumSet<Face> faces = is3D ? EnumSet.of(Face.UP, Face.DOWN) : EnumSet.noneOf(Face.class);
+        if (x == bounds[MIN_X]) faces.add(Face.WEST);
+        if (x == bounds[MAX_X]) faces.add(Face.EAST);
+        if (z == bounds[MIN_Z]) faces.add(Face.NORTH);
+        if (z == bounds[MAX_Z]) faces.add(Face.SOUTH);
+        return faces;
+    }
+
+    /** @deprecated Only needed for a restricted set of corner faces. */
+    @Deprecated
+    public static @Nullable Face pickFace(double lookX, double lookY, double lookZ, @NotNull Set<Face> allowed)
+    {
+        if (Math.abs(lookY) > VERTICAL_LOOK_THRESHOLD)
+        {
+            Face vertical = pickOnAxis(allowed, lookY > 0 ? Face.UP : Face.DOWN);
+            if (vertical != null) return vertical;
+        }
+        boolean alongX = Math.abs(lookX) >= Math.abs(lookZ);
+        Face x = lookX >= 0 ? Face.EAST : Face.WEST;
+        Face z = lookZ >= 0 ? Face.SOUTH : Face.NORTH;
+        Face face = pickOnAxis(allowed, alongX ? x : z);
+        if (face == null) face = pickOnAxis(allowed, alongX ? z : x);
+        if (face != null) return face;
+        return allowed.isEmpty() ? null : allowed.iterator().next();
+    }
+
+    private static @Nullable Face pickOnAxis(@NotNull Set<Face> allowed, @NotNull Face preferred)
+    {
+        if (allowed.contains(preferred)) return preferred;
+        Face opposite = preferred.opposite();
+        return allowed.contains(opposite) ? opposite : null;
+    }
+
+    /** @deprecated Omit the allowed set for current crosshair-based targeting. */
+    @Deprecated
+    public static @Nullable Face targetFace(
+            double eyeX, double eyeY, double eyeZ, double lookX, double lookY, double lookZ,
+            int @NotNull [] bounds, boolean is3D, @NotNull Set<Face> allowed)
+    {
+        // Older sessions give a steep look priority even when the ray enters through the other side.
+        if (is3D && Math.abs(lookY) > VERTICAL_LOOK_THRESHOLD)
+        {
+            Face vertical = lookY > 0 ? Face.UP : Face.DOWN;
+            if (allowed.contains(vertical)) return vertical;
+        }
+        Face hit = rayFace(eyeX, eyeY, eyeZ, lookX, lookY, lookZ, bounds, is3D);
+        return hit != null && allowed.contains(hit) ? hit : pickFace(lookX, lookY, lookZ, allowed);
+    }
+
+    /** @deprecated Use {@link #rayEdge} for targeting independent of the starting corner. */
+    @Deprecated
+    public static @Nullable Integer cornerEdge(
+            @NotNull OrthogonalPolygon polygon, @NotNull OrthogonalPoint2i corner, double lookX, double lookZ)
+    {
+        boolean alongX = Math.abs(lookX) >= Math.abs(lookZ);
+        Integer preferred = null;
+        Integer fallback = null;
+        List<OrthogonalEdge2i> edges = polygon.edges();
+        for (int i = 0; i < edges.size(); i++)
+        {
+            OrthogonalEdge2i edge = edges.get(i);
+            if (!edge.start().equals(corner) && !edge.end().equals(corner)) continue;
+            if (edge.isVertical() == alongX) preferred = i;
+            else fallback = i;
+        }
+        return preferred != null ? preferred : fallback;
+    }
+
+    /** @deprecated Only needed to follow a selected corner after an edge moves. */
+    @Deprecated
+    public static @Nullable OrthogonalPoint2i nearestCorner(
+            @NotNull OrthogonalPolygon polygon, @NotNull OrthogonalPoint2i previous, int maxDistance)
+    {
+        OrthogonalPoint2i best = null;
+        long bestDistance = Long.MAX_VALUE;
+        for (OrthogonalPoint2i corner : polygon.corners())
+        {
+            long distance = Math.abs((long) corner.x() - previous.x()) + Math.abs((long) corner.z() - previous.z());
+            if (distance <= maxDistance && distance < bestDistance)
+            {
+                best = corner;
+                bestDistance = distance;
             }
         }
         return best;
