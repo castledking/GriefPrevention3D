@@ -365,24 +365,27 @@ The modern client task depends on the existing boot and linkage tasks. The stand
 
 ## Packaging and release policy
 
-Run `./gradlew -PlegacyPlatforms=true :stageReleaseAssets` with JDK 21 and Python 3. The [stager](legacy-tests/release_assets.py) writes ten JARs for eight Modrinth entries and a manifest named `GriefPrevention3D-20.0.0.json` under `build/release-assets/`. It checks the source reports, content hashes and decimal 5 MB limit before replacing a build. The manifest records every Minecraft tag, loader, byte count, SHA-256 and both Modrinth version fields. Staging has no network publication step. CASTLEDCODEX independently validates this set and handles any future publication.
+Run `./gradlew -PlegacyPlatforms=true :stageReleaseAssets` with JDK 21 and Python 3. The [stager](legacy-tests/release_assets.py) writes thirteen Java JARs for GitHub and a manifest named `GriefPrevention3D-20.0.0.json` under `build/release-assets/`. It checks the source reports, content hashes and decimal 5 MB limit before replacing a build. The manifest records the byte count and SHA-256 of every JAR. Its nine Modrinth entries also specify the game tags, loader, environment, channel, download filename and both version fields. Staging has no network publication step. CASTLEDCODEX independently validates this set and handles any future publication.
 
 | Modrinth name and version | Minecraft targets | Installation |
 | --- | --- | --- |
-| `20.0.0+paper` | 78 tags, 1.7.10 through 26.4.1 | `GriefPrevention3D.jar` in `plugins/` on Bukkit, Spigot, Paper, Purpur or Folia, where available |
-| `20.0.0+fabric` | 50 tags, 1.14 through 26.4.1 | Fabric JAR and matching Fabric API |
+| `20.0.0+bukkit` | 78 tags, 1.7.10 through 26.4.1 | `GriefPrevention3D.jar` in `plugins/` on Bukkit, Spigot, Paper, Purpur or Folia, where available |
+| `20.0.0+fabric` | 50 tags, 1.14 through 26.4.1 | Fabric JAR, matching Fabric API and optional EconomyCraft |
 | `20.0.0+neoforge` | 1.20.2–1.21.11, 26.1.2, 26.2 and 26.3 | NeoForge JAR |
 | `20.0.0+babric` | Beta 1.7.3 | Babric JAR with Babric mappings |
 | `20.0.0+quilt` | [14 exact versions](quilt-26.4/README.md#ranged-quilt-candidate) | Quilt JAR. Add matching Fabric API through 26.3. Omit it for 26.4 and 26.4.1. |
 | `20.0.0+legacy-fabric` | 1.7.10 | LegacyFabric JAR with Legacy Fabric mappings |
-| `20.0.0+ornithe-b1.7.3` | Beta 1.7.3 | Gen1 default, Gen2 alternate. Gen2 on Quilt requires [dedicated server mappings](historical-fabric/README.md#ornithe-gen2-beta-on-quilt) |
-| `20.0.0+ornithe-1.7.10` | 1.7.10 | Gen2 default, Gen1 alternate |
+| `20.0.0+forge` | 1.7.10 | Native Forge 1614 JAR in `mods/`, matching Forge client |
+| `20.0.0+bukkit-b1.7.3` | Beta 1.7.3 | Poseidon JAR in `plugins/` for historical CraftBukkit, Poseidon or UberBukkit |
+| `20.0.0+ornithe` | Beta 1.7.3 and 1.7.10 | One [Ornithe JAR](historical-fabric/README.md#ranged-ornithe-verification) for both games and both mapping generations |
 
-Both Ornithe entries use the `ornithe` loader tag. The game version alone cannot select the mapping generation. Match the generation in the filename to the installed server profile and check that choice after automatic updates.
+All nine Modrinth entries use the Release channel and dedicated server environment. Select the loader and game before downloading. The public filename is always `GriefPrevention3D.jar`. Only the Fabric entry declares Fabric API and EconomyCraft dependencies. Follow the separate instructions for older Quilt installations. SpigotMC points to the [Modrinth downloads](https://modrinth.com/plugin/griefprevention-3d#download).
+
+GitHub uses platform and version names. Its four extra Ornithe files are for installations pinned to a particular game and mapping generation. On Beta, Gen2 Quilt still needs the [server mappings overlay](historical-fabric/README.md#ornithe-gen2-beta-on-quilt). The experimental [Endstone wheel](endstone/README.md) is a GitHub-only asset labeled `20.0.0+bedrock`.
 
 Install only the matching JAR. The 20.0.0 Universal archive is a local reference only. At 5,659,697 bytes it exceeds both the 5,000,000-byte distribution budget and the old single-file host limit (5,639,043 bytes). `:checkUniversalJar` still rejects that upload. Use `./gradlew :checkSplitJars` with JDK 21 and Python 3. It runs `:checkUniversalContents` and the [split verifier](legacy-tests/split.py) to check adapter isolation, content parity and the 5 MB cap per JAR. The NeoForge comparison uses the unchanged base JAR and checks the extra login files and split hash against the [login verifier](neoforge-26.4-compat/verify.py). A 5,000,001-byte test input failed as expected. `:checkUniversal` also runs boot and linkage checks.
 
-The split development builds measured 1,717,978 bytes for Bukkit, 3,173,340 for Fabric and 2,610,651 for NeoForge. Quilt measured 1,325,125 bytes for the standalone 26.4 adapter and 3,558,660 bytes for the 14-version JAR. The previously staged files predate these fixes. The rebuilt ranged Quilt JAR passed client and restart checks on all 14 versions, including inventory permissions on 1.14.4, 1.15.2 and 1.16.5 and two-player protection checks on 26.2 through 26.4.1.
+The split development builds measured 1,717,978 bytes for Bukkit, 3,173,340 for Fabric and 2,610,651 for NeoForge. Quilt measured 1,325,125 bytes for the standalone 26.4 adapter and 3,558,660 bytes for the 14-version JAR. The rebuilt ranged Quilt JAR passed client and restart checks on all 14 versions, including inventory permissions on 1.14.4, 1.15.2 and 1.16.5 and two-player protection checks on 26.2 through 26.4.1.
 
 On December 28 the reference JAR built before the Bukkit ceiling fix passed dedicated startup and runtime linkage on all 50 configured Fabric versions and 22 NeoForge versions. The split JARs also passed claim creation and restart with a protocol client on all 50 Fabric versions and the 20 listed NeoForge versions through 26.3. Separate [two-player tests](legacy-tests/modern/README.md) exercised the split Fabric JAR on 26.4.1, the dedicated Quilt adapter on 26.4.1 and the split NeoForge JAR on 26.3. Each passed shaped subdivisions, nested subdivisions, glow, protection and claim kits through restart.
 
@@ -390,7 +393,7 @@ All ten historical Fabric and Quilt profiles passed gameplay and restart. The se
 
 The [NeoForge 26.4.x login hold](neoforge-26.4-compat/README.md#december-28-retest) remains in effect pending wider client and networking coverage.
 
-The split report covers only the new 1.7.10 tag for Bukkit. The final Paper listing combines that tag with the established Bukkit family and the remaining release tags through 26.4.1. This range does not imply testing every possible server fork on every tag.
+The split report covers only the new 1.7.10 tag for Bukkit. The final Bukkit listing combines that tag with the established Bukkit family and the remaining release tags through 26.4.1. This range does not imply testing every possible server fork on every tag.
 
 **Candidate evidence.** Before adding claim kits, the staged Fabric and NeoForge JARs passed claim creation and restart on all 50 and 20 listed versions. NeoForge 1.21.2 needed a rerun after the first JVM timed out during shutdown following the world save. The [Quilt tests](quilt-26.4/README.md#200-test-results) covered 14 versions. Two-player protection tests covered Fabric and Quilt 26.2–26.4.1 and NeoForge 26.2–26.3. Paper 26.4.1 build 91 passed claim creation, chest denial, trust persistence, revocation, resizing and abandonment with two protocol clients. The protocol tests do not verify graphical rendering.
 
@@ -398,4 +401,4 @@ The split report covers only the new 1.7.10 tag for Bukkit. The final Paper list
 
 **Paper candidate retest.** The [staged Bukkit JAR](legacy-tests/bukkit-regression/README.md#2000paper-candidate) passed two-player checks through restart on PaperSpigot 1.7.10, Spigot 1.8.8, Paper, Purpur and Folia 1.21.11 and Paper 26.4.1. Folia passed both region tests. Paper 26.4.1 also passed the glow suite. The report records the initial failures, offline conditions and retests.
 
-**Excluded candidates.** The [legacy report](legacy-tests/artifacts.py) and the [NeoForge login report](neoforge-26.4-compat/verify.py) remain separate test inputs. NeoForge 26.4 and 26.4.1 stay on hold for login stability. The Endstone wheel, Beta Bukkit, native Forge and hybrid companions remain available for local testing only. A Bukkit plugin alone cannot establish protection for modded machines.
+**Excluded candidates.** The [legacy report](legacy-tests/artifacts.py) and the [NeoForge login report](neoforge-26.4-compat/verify.py) remain separate test inputs. NeoForge 26.4 and 26.4.1 stay on hold for login stability. The separate hybrid builds remain available for local testing only. A Bukkit plugin alone cannot establish protection for modded machines.

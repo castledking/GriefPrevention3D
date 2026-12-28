@@ -462,7 +462,8 @@ if (findProject(":historical-fabric") != null) {
         tasks.register<Exec>("stageReleaseAssets") {
             group = "distribution"
             description = "Stage checked server JARs and offline Modrinth metadata for CASTLEDCODEX."
-            dependsOn("checkPomVersion", "checkSplitJars", "checkLegacyPlatforms", ":quilt-26.4:checkRangedQuilt")
+            dependsOn("checkPomVersion", "checkSplitJars", "checkLegacyPlatforms",
+                ":historical-fabric:checkRangedOrnithe", ":quilt-26.4:checkRangedQuilt")
             commandLine("python3", "-B", "platforms/legacy-tests/release_assets.py", project.version.toString())
         }
     }
