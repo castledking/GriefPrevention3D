@@ -79,11 +79,11 @@ final class BetaWindows
     // Bukkit's interact event runs just before the host opens the inventory. For
     // staff-only access and moving carts, perform the same activation once here
     // and consume the event so even the first click is guarded.
-    void openBlock(Player player, UUID actor, Block block)
+    void openBlock(Player player, UUID actor, Block block, int type)
     {
         if (player.getWorld() != block.getWorld()) return;
         EntityPlayer viewer = ((CraftPlayer) player).getHandle();
-        net.minecraft.server.Block.byId[block.getTypeId()].interact(viewer.world,
+        net.minecraft.server.Block.byId[type].interact(viewer.world,
                 block.getX(), block.getY(), block.getZ(), viewer);
         recheck(player, actor);
     }

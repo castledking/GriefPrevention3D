@@ -176,7 +176,7 @@ final class BetaInspection
             {
                 if (!world.isChunkLoaded(point.x() >> 4, point.z() >> 4)) continue;
                 Block block = world.getBlockAt(point.x(), point.y(), point.z());
-                player.sendBlockChange(block.getLocation(), block.getTypeId(), block.getData());
+                player.sendBlockChange(block.getLocation(), BetaBlocks.type(block), BetaBlocks.data(block));
             }
         };
         previews.put(player, restore);

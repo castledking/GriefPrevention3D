@@ -145,11 +145,14 @@ public final class BetaFixture extends JavaPlugin implements Listener
         getServer().getPluginManager().registerEvent(Event.Type.PLAYER_INTERACT, this, (listener, raw) -> {
             PlayerInteractEvent event = (PlayerInteractEvent) raw;
             Block foot = event.getClickedBlock();
-            if (foot == null || foot.getTypeId() != 26 || foot.getWorld().getEnvironment() != World.Environment.NETHER) return;
+            if (foot == null || foot.getWorld().getEnvironment() != World.Environment.NETHER) return;
+            World world = foot.getWorld();
+            int x = foot.getX(), y = foot.getY(), z = foot.getZ();
+            if (world.getBlockTypeIdAt(x, y, z) != 26) return;
             boolean cancelled = event.isCancelled();
             getServer().getScheduler().scheduleSyncDelayedTask(this, () -> getServer().getPlayer("LandOwner")
-                    .sendMessage("bed=" + foot.getX() + " cancelled=" + cancelled
-                            + " head=" + foot.getRelative(0, 0, 1).getTypeId() + " explosions=" + bedExplosions), 1);
+                    .sendMessage("bed=" + x + " cancelled=" + cancelled
+                            + " head=" + world.getBlockTypeIdAt(x, y, z + 1) + " explosions=" + bedExplosions), 1);
         }, Event.Priority.Monitor, this);
     }
 
@@ -1188,6 +1191,19 @@ public final class BetaFixture extends JavaPlugin implements Listener
     private void prepareNether(Player player, int x)
     {
         World world = nether();
+        if (x == 100 && getServer().getVersion().startsWith("26bd45c2"))
+        {
+            // Reproduce the original CraftBukkit chunk cache mismatch before either
+            // player arrives. Prime the world lookup, unload safely and rebind the
+            // Bukkit wrapper before the world lookup moves to a different chunk.
+            Block before = world.getBlockAt(105, 90, 100);
+            world.getBlockTypeIdAt(105, 90, 100);
+            if (!world.unloadChunk(6, 6, true, true)) throw new AssertionError("Nether test chunk still in use");
+            Block after = world.getBlockAt(105, 90, 100);
+            if (after != before) throw new AssertionError("Expected preserved CraftBukkit block");
+            after.getTypeId();
+            world.getBlockTypeIdAt(88, 90, 100);
+        }
         for (int i = x - 3; i <= x + 1; i++)
         {
             for (int z = 99; z <= 103; z++)
@@ -1213,6 +1229,16 @@ public final class BetaFixture extends JavaPlugin implements Listener
         world.getBlockAt(x, 90, 101).setTypeIdAndData(26, (byte) 8, false);
         if (world.getBlockTypeIdAt(x, 90, 100) != 26 || world.getBlockTypeIdAt(x, 90, 101) != 26)
             throw new AssertionError("Missing bed at X=" + x);
+        if (x == 105)
+        {
+            int cached = world.getBlockAt(x, 90, 100).getTypeId();
+            if (getServer().getVersion().startsWith("26bd45c2") && cached == 26)
+                throw new AssertionError("Expected a stale bed wrapper on original CraftBukkit");
+            getServer().getLogger().info("[GP3DTestFixture] Nether bed wrapper=" + cached + " world=26");
+            // Only the western half belongs to the claim ending at X=102.
+            world.getBlockAt(102, 90, 102).setTypeId(54);
+            world.getBlockAt(103, 90, 102).setTypeId(54);
+        }
     }
 
     private void check(Event event)

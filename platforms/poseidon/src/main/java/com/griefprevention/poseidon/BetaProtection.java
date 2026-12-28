@@ -48,7 +48,7 @@ import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.vehicle.VehicleDamageEvent;
 import org.bukkit.event.vehicle.VehicleDestroyEvent;
 import org.bukkit.event.vehicle.VehicleEnterEvent;
-import org.bukkit.material.Directional;
+import org.bukkit.material.Dispenser;
 
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -84,7 +84,7 @@ final class BetaProtection implements Listener
         protect(Event.Type.BLOCK_DISPENSE, BlockDispenseEvent.class, e -> {
             // Velocity is randomized and is ignored entirely for projectiles in Beta.
             Block source = e.getBlock();
-            Block target = source.getRelative(((Directional) source.getState().getData()).getFacing());
+            Block target = source.getRelative(new Dispenser(23, BetaBlocks.data(source)).getFacing());
             return claims.canCross(world(source), source.getX(), source.getY(), source.getZ(),
                     target.getX(), target.getY(), target.getZ());
         });
@@ -197,15 +197,15 @@ final class BetaProtection implements Listener
         return claims.canUseWithoutStaff(id, world(block), block.getX(), block.getY(), block.getZ());
     }
 
-    private boolean inventory(PlayerInteractEvent event, Player player, Block block)
+    private boolean inventory(PlayerInteractEvent event, Player player, Block block, int type)
     {
         // Also check the protected half when clicking the wilderness side of a double chest.
-        boolean chest = block.getTypeId() == 54;
+        boolean chest = type == 54;
         UUID id = plugin.actor(player);
         if (ordinaryAccess(id, block) && (!chest || checkChest(block, other -> ordinaryAccess(id, other)))) return true;
         if (!container(player, block) || (chest && !checkChest(block, other -> container(player, other)))) return false;
         if (event.getAction() != Action.RIGHT_CLICK_BLOCK) return true;
-        windows.openBlock(player, id, block);
+        windows.openBlock(player, id, block, type);
         return false;
     }
 
@@ -213,18 +213,19 @@ final class BetaProtection implements Listener
     {
         if (!build(player, b)) return false;
         // Beta fires a single place event even when a door or bed writes a second block.
-        if (b.getTypeId() == 54) return checkChest(b, other -> build(player, other));
-        Block other = partner(b);
+        int type = BetaBlocks.type(b);
+        if (type == 54) return checkChest(b, other -> build(player, other));
+        Block other = partner(b, type);
         return other == null || build(player, other);
     }
 
-    private static Block partner(Block b)
+    private static Block partner(Block b, int id)
     {
-        int id = b.getTypeId();
-        if (id == 64 || id == 71) return b.getRelative(0, (b.getData() & 8) == 0 ? 1 : -1, 0);
-        if (id != 26) return null;
-        int offset = (b.getData() & 8) == 0 ? 1 : -1;
-        switch (b.getData() & 3)
+        if (id != 26 && id != 64 && id != 71) return null;
+        int data = BetaBlocks.data(b);
+        int offset = (data & 8) == 0 ? 1 : -1;
+        if (id != 26) return b.getRelative(0, offset, 0);
+        switch (data & 3)
         {
             case 0: return b.getRelative(0, 0, offset);
             case 1: return b.getRelative(-offset, 0, 0);
@@ -238,7 +239,7 @@ final class BetaProtection implements Listener
         for (BlockFace side : HORIZONTAL)
         {
             Block neighbor = chest.getRelative(side);
-            if (neighbor.getTypeId() == 54 && !allowed.test(neighbor)) return false;
+            if (BetaBlocks.type(neighbor) == 54 && !allowed.test(neighbor)) return false;
         }
         return true;
     }
@@ -277,12 +278,13 @@ final class BetaProtection implements Listener
         {
             // Beta opens doors and punches out fire before it calls BlockBreakEvent.
             Block adjacent = b.getRelative(event.getBlockFace());
-            if (adjacent.getTypeId() == 51 && !build(player, adjacent)) return false;
+            if (BetaBlocks.type(adjacent) == 51 && !build(player, adjacent)) return false;
         }
-        switch (b.getTypeId())
+        int type = BetaBlocks.type(b);
+        switch (type)
         {
             case 54: case 23: case 61: case 62: // chest, dispenser, furnaces
-                return inventory(event, player, b);
+                return inventory(event, player, b, type);
             case 84: case 92: // jukebox, cake
                 return container(player, b);
             case 26:
@@ -290,9 +292,9 @@ final class BetaProtection implements Listener
                 // beyond the clicked half, and the blast has strength five.
                 if (event.getAction() == Action.RIGHT_CLICK_BLOCK && b.getWorld().getEnvironment() != World.Environment.NORMAL
                         && nearClaim(b.getLocation(), 5, 2)) return false;
-                return access(player, b) && access(player, partner(b));
+                return access(player, b) && access(player, partner(b, type));
             case 64: case 71: // doors
-                return access(player, b) && access(player, partner(b));
+                return access(player, b) && access(player, partner(b, type));
             case 69: case 70: case 72: case 77: case 96: // lever, plates, button, trapdoor
                 return access(player, b);
             default:

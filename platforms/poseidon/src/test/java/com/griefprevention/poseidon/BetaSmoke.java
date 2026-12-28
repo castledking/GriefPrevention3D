@@ -977,6 +977,12 @@ public final class BetaSmoke implements Closeable
         owner.nether(100);
         owner.command("/claim 2", "§aClaim created!");
         guest.bed(owner, 105, false);
+        guest.openWindow(103, 90, 102, 0);
+        owner.command("/containertrust GuestTest", "§aGranted GuestTest permission to access containers");
+        guest.openWindow(103, 90, 102, 54);
+        guest.send(new Packet101CloseWindow(guest.windowId));
+        owner.command("/untrust GuestTest", "§aRevoked GuestTest");
+        guest.openWindow(103, 90, 102, 0);
         guest.bed(owner, 124, true);
     }
 
@@ -1375,10 +1381,15 @@ public final class BetaSmoke implements Closeable
 
     private void openWindow(int x, int z, int expectedSlots) throws IOException
     {
+        openWindow(x, 100, z, expectedSlots);
+    }
+
+    private void openWindow(int x, int y, int z, int expectedSlots) throws IOException
+    {
         hold(0);
         int before = windows;
         slots = 0;
-        click(x, 100, z);
+        click(x, y, z);
         // UberBukkit closes any open window on chat, including a fixture command.
         if (expectedSlots == 0) hold(0);
         else waitFor(packet -> packet instanceof Packet100OpenWindow, "server open");

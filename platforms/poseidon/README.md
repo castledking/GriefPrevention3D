@@ -138,11 +138,21 @@ Eggs may hatch inside a claim only for a player with build permission at the hat
 
 ## Reproduce the compatibility tests
 
+### Chunk reload and cross-boundary containers
+
+On 2026-12-28 a forced Nether chunk reload reproduced a second cause of the intermittent CraftBukkit 26bd45c2 bed failure. The Bukkit block still reported netherrack (87) while the active world contained a bed (26). With the previous JAR the bed exploded beside the claim. The Beta adapter now reads the block ID and metadata from the active world when checking interactions, placement, adjacent containers, dispenser direction and marker restoration.
+
+The 927,305-byte build (SHA-256 `a07f9106a9e3556d08b5f568de0f18c2e108bb9e068908dc04d45d5afd5765c6`) passed all 15 starts across the five hosts below. The forced reload runs only on 26bd45c2 and requires the stale block to be present. On every host the protected bed at X 105 stayed intact, the wilderness bed at X 124 exploded once and the guest tried the wilderness half of a double chest spanning X 102–103. The client saw no window before trust, 54 slots with container trust and no window after revocation. UberBukkit logged a second shutdown after saving. All five hosts persisted the claims and refused the incompatible identity mode.
+
+### Earlier builds
+
 On 2026-12-27 the 924,173-byte inventory fix (SHA-256 `317accd45cf28c19018e8d56228d6604393312e6c2edd1ebcb528fe17a6602c5`) passed 42 unit tests and 15 isolated starts on the five Beta 1.7.3 hosts listed below. The adapter also compiled independently against each server JAR with JDK 25 and `javac --release 8`. Each host ran two-player interaction tests, a persistence restart and an incompatible identity check that had to reject login. All 15 processes saved and exited successfully. UberBukkit logged the known second shutdown warning after saving chunks on the identity check.
 
 The JDK 21 rebuild (924,230 bytes, SHA-256 `f44201c7029d1332b4aaa2e110ba7f95f5ccdbe1545989aec42aeaddce7a9e36`) passed the same five-host suite. The first run timed out on CraftBukkit 26bd45c2 while the guest changed dimensions and the owner waited for a bed interaction. The protocol client now keeps the idle peer connected while it processes the other player's packets. All 15 starts then passed, including the denied Nether bed at X 105 and a wilderness explosion at X 124. Only the test client changed for that rerun.
 
 The earlier 923,549-byte drawing build (SHA-256 `dae9ddbf81ea663b524d2e305b5aaf14daa413ec5f4260d4dd24628ee4d2250c`) passed two rounds of 15 starts before the inventory tests were added. The second round added downward 3D shaped subdivisions and permission loss during a scroll preview. Both checks remain in the current suite.
+
+### Running the suite
 
 The stock Beta 1.7.3 client's packet decoder rejected a server-issued hotbar selection with `Bad packet id 16` and accepted a slot contents update (packet 103). Only the client can choose the active slot. On the earlier build, Poseidon V2 kept the stone on the server but sent no slot update after a consumed placement. The current two-player test requires that update on every host. These checks cover packet handling and server-side decisions. Graphical rendering remains unverified.
 
