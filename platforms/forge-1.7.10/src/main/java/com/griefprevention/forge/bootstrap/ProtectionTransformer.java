@@ -37,6 +37,9 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
     private static final String DIRECTION = "Lnet/minecraftforge/common/util/ForgeDirection;";
     private static final String FLUID_STACK = "Lnet/minecraftforge/fluids/FluidStack;";
     private static final String PIPE_ITEMS = "buildcraft/transport/PipeTransportItems";
+    private static final String PIPE_FLUIDS = "buildcraft/transport/PipeTransportFluids";
+    private static final String PIPE_TILE = "buildcraft/transport/TileGenericPipe";
+    private static final String BLOCKED_FACES = "gp3d$blockedFaces";
     private static final String TRAVELER = "buildcraft/transport/TravelingItem";
     private static final String TANK = "Lbuildcraft/factory/TileTank;";
     private static final String HOPPER = "Lnet/minecraft/tileentity/IHopper;";
@@ -92,6 +95,8 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
         }
         ClassNode node = new ClassNode();
         reader.accept(node, 0);
+        if (PIPE_FLUIDS.equals(node.name))
+            node.visitField(ACC_PRIVATE | ACC_TRANSIENT | ACC_SYNTHETIC, BLOCKED_FACES, "I", null, null).visitEnd();
         int changes = 0;
         for (Object entry : node.methods)
         {
@@ -433,6 +438,16 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
         }
         else if (method.name.equals("onNeighborChange"))
         {
+            // BuildCraft caches a denied face as disconnected until another
+            // block update. Claim edits don't generate block updates.
+            InsnList remember = new InsnList();
+            remember.add(new VarInsnNode(ALOAD, 0));
+            remember.add(new InsnNode(DUP));
+            remember.add(new FieldInsnNode(GETFIELD, PIPE_FLUIDS, BLOCKED_FACES, "I"));
+            remember.add(new VarInsnNode(ALOAD, 1));
+            remember.add(new MethodInsnNode(INVOKESTATIC, MACHINE, "pipeBlockedFaces", "(I" + DIRECTION + ")I", false));
+            remember.add(new FieldInsnNode(PUTFIELD, PIPE_FLUIDS, BLOCKED_FACES, "I"));
+            method.instructions.insert(remember);
             // On a claim edit a cached connection can disappear while this face
             // still holds fluid. Clear BuildCraft's connection state as usual,
             // but let moveToCenter recover the fluid on the next pipe tick.
@@ -459,6 +474,20 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
         }
         else if (method.name.equals("computeCurrentConnectionStatesAndTickFlows"))
         {
+            // Let BuildCraft rebuild its physical connections and canReceive
+            // cache itself, including any routing rules installed by the mod.
+            LabelNode ready = new LabelNode();
+            InsnList reconnect = new InsnList();
+            reconnect.add(new VarInsnNode(ALOAD, 0));
+            reconnect.add(new FieldInsnNode(GETFIELD, PIPE_FLUIDS, BLOCKED_FACES, "I"));
+            reconnect.add(new MethodInsnNode(INVOKESTATIC, MACHINE, "pipeReopened", "(I)Z", false));
+            reconnect.add(new JumpInsnNode(IFEQ, ready));
+            reconnect.add(new VarInsnNode(ALOAD, 0));
+            reconnect.add(new FieldInsnNode(GETFIELD, PIPE_FLUIDS, "container", "L" + PIPE_TILE + ";"));
+            reconnect.add(new MethodInsnNode(INVOKEVIRTUAL, PIPE_TILE, "scheduleNeighborChange", "()V", false));
+            reconnect.add(ready);
+            reconnect.add(new FrameNode(F_SAME, 0, null, 0, null));
+            method.instructions.insert(reconnect);
             // BuildCraft caches canReceive across claim edits. Don't move fluid
             // into a disconnected output section that will reset on reload.
             for (AbstractInsnNode insn : method.instructions.toArray())
@@ -484,7 +513,7 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
                 if (!field.owner.equals(PIPE_ITEMS) || !field.name.equals("allowBouncing") || !field.desc.equals("Z")) continue;
                 InsnList check = new InsnList();
                 check.add(new VarInsnNode(ALOAD, 0));
-                check.add(new FieldInsnNode(GETFIELD, PIPE_ITEMS, "container", "Lbuildcraft/transport/TileGenericPipe;"));
+                check.add(new FieldInsnNode(GETFIELD, PIPE_ITEMS, "container", "L" + PIPE_TILE + ";"));
                 check.add(new VarInsnNode(ALOAD, 1));
                 check.add(new FieldInsnNode(GETFIELD, TRAVELER, "input", DIRECTION));
                 check.add(new MethodInsnNode(INVOKESTATIC, MACHINE, "bounce", "(Z" + TILE + DIRECTION + ")Z", false));

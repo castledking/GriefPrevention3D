@@ -18,9 +18,6 @@ import net.minecraft.world.ChunkCoordIntPair;
 import net.minecraftforge.common.ForgeChunkManager;
 import net.minecraftforge.fluids.FluidStack;
 
-import java.lang.reflect.Field;
-import java.util.UUID;
-import java.util.function.Consumer;
 import net.minecraftforge.common.util.ForgeDirection;
 
 /** Actual BuildCraft wooden extraction and stone transport pipes, without a compile-time mod dependency. */
@@ -93,6 +90,11 @@ final class BuildCraftPipes
 
     private boolean line(World world, String phase) throws ReflectiveOperationException
     {
+        return line(world, phase, true);
+    }
+
+    private boolean line(World world, String phase, boolean log) throws ReflectiveOperationException
+    {
         int end = z + 3 * step;
         if ("prepare".equals(phase))
         {
@@ -117,62 +119,150 @@ final class BuildCraftPipes
             return true;
         }
         TileEntity from = world.func_147438_o(x, y, z);
-        boolean removed = "removed-middle".equals(section) && "live".equals(phase);
+        boolean blocked = "blocked".equals(phase);
+        boolean removed = "removed-middle".equals(section) && !"restart".equals(phase);
         ForgeFixture.check((from == null) == removed, "source inventory at " + label);
         int source = removed ? 0 : amount(from);
         int destination = amount(world.func_147438_o(x, y, end));
         int initial = fluid ? 100 : 3;
-        boolean allowed = section.endsWith("local") || section.equals("wilderness");
+        boolean reopened = section.startsWith("delete-") && !blocked;
+        boolean allowed = section.endsWith("local") || section.equals("wilderness") || reopened;
         int woodCount = contents(wood), stoneCount = contents(stone);
-        System.out.println(label + " source=" + source + " wood=" + woodCount + " stone=" + stoneCount + " destination=" + destination);
+        if (log) System.out.println(label + " source=" + source + " wood=" + woodCount
+                + " stone=" + stoneCount + " destination=" + destination);
         if (source + woodCount + stoneCount + destination != initial) return false;
         if (allowed) return destination == initial;
         if (destination != 0) return false;
-        if ("live".equals(phase) && (removed || "full-middle".equals(section))) return woodCount == initial;
+        // A reversed item may still be on its way back at the mid-run check.
+        if (blocked && !fluid && section.startsWith("resize-")) return stoneCount == 0;
+        if (removed || ("full-middle".equals(section) && !"restart".equals(phase))
+                || section.startsWith("delete-")) return woodCount == initial;
         if (!fluid || section.endsWith("intake")) return source == initial;
-        return !section.endsWith("middle") || stoneCount == 0;
+        // At a denied outlet both pipes are inside the claim. BuildCraft can
+        // circulate the liquid between them as the output cooldown expires.
+        return section.endsWith("middle") ? woodCount == initial : woodCount + stoneCount == initial;
     }
 
-    // BuildCraft is already running and the two pipes have cached their neighbors.
-    // Use the active server claim service because this server has no modded client.
     private static void divide(int center) throws ReflectiveOperationException
     {
-        if (!Loader.isModLoaded("griefprevention3d"))
+        new BuildCraftClaims(center, 0).create(2);
+    }
+
+    private static BuildCraftPipes editLine(boolean fluid, int center, int y)
+    {
+        // All four blocks start inside the original 9x9 claim. Shrinking to
+        // 5x5 cuts the two upper lines in half. Only Y=8 gets a neighbor update.
+        String action = center < 0 ? "resize-" : "delete-";
+        String route = y == 4 ? "local" : y == 6 ? "middle" : "refresh-middle";
+        return new BuildCraftPipes(fluid, center + (fluid ? -2 : 2), y, y == 4 ? 8 : 11, 1, action + route);
+    }
+
+    private static final int[] EDIT_CENTERS = {-8, 8};
+    private static final int BLOCKED_TICKS = 120;
+
+    private static void fillChest(World world, int x, int y, int z)
+    {
+        IInventory full = (IInventory) world.func_147438_o(x, y, z);
+        for (int slot = 0; slot < full.func_70302_i_(); slot++)
+            full.func_70299_a(slot, new ItemStack(Blocks.field_150348_b, 64));
+    }
+
+    private static boolean stillFull(IInventory chest)
+    {
+        for (int slot = 0; slot < chest.func_70302_i_(); slot++)
         {
-            // The hybrid owns its claim data in the Bukkit plugin class loader.
-            Class<?> bukkit = Class.forName("org.bukkit.Bukkit");
-            Object plugins = bukkit.getMethod("getPluginManager").invoke(null);
-            Object plugin = Class.forName("org.bukkit.plugin.PluginManager").getMethod("getPlugin", String.class)
-                    .invoke(plugins, "GriefPrevention3D");
-            Object store = plugin.getClass().getField("dataStore").get(plugin);
-            Class<?> claim = plugin.getClass().getClassLoader().loadClass("me.ryanhamshire.GriefPrevention.Claim");
-            Object world = bukkit.getMethod("getWorld", String.class).invoke(null, "world");
-            Object result = store.getClass().getMethod("createClaim", Class.forName("org.bukkit.World"),
-                    int.class, int.class, int.class, int.class, int.class, int.class,
-                    UUID.class, claim, Long.class, Class.forName("org.bukkit.entity.Player"), boolean.class)
-                    .invoke(store, world, center - 2, center + 2, 4, 8, -2, 2,
-                            UUID.fromString("2046e8f1-4af6-4117-bc88-d278dbde241d"), null, null, null, true);
-            ForgeFixture.check(result.getClass().getField("succeeded").getBoolean(result), "hybrid pipe claim at " + center);
-            System.out.println("GP3D hybrid pipe claim at " + center);
-            return;
+            ItemStack stack = chest.func_70301_a(slot);
+            if (stack == null || stack.field_77994_a != 64 || stack.func_77973_b() != Item.func_150898_a(Blocks.field_150348_b))
+                return false;
         }
-        Field field = Class.forName("com.griefprevention.forge.runtime.ForgeProtection").getDeclaredField("store");
-        field.setAccessible(true);
-        Object claims = field.get(null);
-        Class<?> type = claims.getClass();
-        String name = "PipeOwner";
-        UUID id = (UUID) type.getMethod("nameId", String.class).invoke(null, name);
-        type.getMethod("join", UUID.class, String.class).invoke(claims, id, name);
-        try
+        return true;
+    }
+
+    private int output(World world) throws ReflectiveOperationException
+    {
+        Object transport = transport(world.func_147438_o(x, y, z + step));
+        FluidStack output = (FluidStack) transport.getClass().getMethod("getStack", ForgeDirection.class)
+                .invoke(transport, ForgeDirection.SOUTH);
+        return output == null ? 0 : output.amount;
+    }
+
+    private static void shrinkClaims(World world) throws ReflectiveOperationException
+    {
+        for (int center : EDIT_CENTERS)
         {
-            Consumer<String> feedback = System.out::println;
-            Consumer<Object> ignoreMarker = point -> {};
-            Object created = type.getMethod("command", UUID.class, boolean.class, String.class,
-                    int.class, int.class, int.class, String[].class, Consumer.class, Consumer.class)
-                    .invoke(claims, id, false, "world", center, 4, 0, new String[]{"3d", "2", "5"}, feedback, ignoreMarker);
-            ForgeFixture.check(Boolean.TRUE.equals(created), "late pipe claim");
+            for (int y : new int[]{6, 8})
+            {
+                BuildCraftPipes water = editLine(true, center, y);
+                BuildCraftPipes items = editLine(false, center, y);
+                int output = water.output(world);
+                ForgeFixture.check(output > 0 && water.contents(world.func_147438_o(water.x, y, 12)) == 100,
+                        "expected all water in transit at " + center);
+                ForgeFixture.check(items.contents(world.func_147438_o(items.x, y, 12)) == 3,
+                        "expected all diamonds in transit at " + center);
+                // Keep cargo in flight until deletion. The other route has a free return path.
+                if (center > 0) fillChest(world, items.x, y, 11);
+                System.out.println("GP3D pipes resizing x=" + center + " y=" + y + " output=" + output + " diamonds=3");
+            }
+            new BuildCraftClaims(center, 10).shrink();
+            for (boolean fluid : new boolean[]{false, true})
+                world.func_147449_b(editLine(fluid, center, 8).x + 1, 8, 12, Blocks.field_150348_b);
         }
-        finally { type.getMethod("quit", UUID.class).invoke(claims, id); }
+    }
+
+    // On the second boot BuildCraft restores travelers asynchronously. Keep
+    // the return paths blocked long enough for normal routing to run first.
+    public static final class DelayedCheck
+    {
+        private final World world;
+        private final boolean restart;
+        private int ticks;
+        private static boolean passed;
+
+        private DelayedCheck(World world, boolean restart)
+        {
+            this.world = world;
+            this.restart = restart;
+            passed = false;
+        }
+
+        @SubscribeEvent public void tick(TickEvent.ServerTickEvent event) throws ReflectiveOperationException
+        {
+            if (event.phase != TickEvent.Phase.END) return;
+            ++ticks;
+            if (!restart)
+            {
+                // Check both sides on every tick, so a temporary excursion
+                // followed by a return cannot pass the final inventory count.
+                for (int center : EDIT_CENTERS)
+                    for (int y : new int[]{6, 8})
+                        for (boolean fluid : new boolean[]{false, true})
+                        {
+                            BuildCraftPipes route = editLine(fluid, center, y);
+                            ForgeFixture.check(route.line(world, "blocked", ticks == BLOCKED_TICKS),
+                                    route.section + " at Y=" + y + " tick=" + ticks);
+                        }
+            }
+            if (ticks < BLOCKED_TICKS) return;
+            FMLCommonHandler.instance().bus().unregister(this);
+            if (restart)
+            {
+                ForgeFixture.check(new BuildCraftPipes(false, -14, 6, 1, 1, "full-middle").line(world, "blocked"),
+                        "full chest after restart");
+                ForgeFixture.check(new BuildCraftPipes(false, -10, 6, 1, 1, "removed-middle").line(world, "blocked"),
+                        "missing chest after restart");
+                IInventory chest = (IInventory) world.func_147438_o(-14, 6, 1);
+                ForgeFixture.check(stillFull(chest), "all source slots remained full across restart");
+                chest.func_70299_a(0, null);
+                world.func_147449_b(-10, 6, 1, Blocks.field_150486_ae);
+                System.out.println("GP3D blocked returns reopened after " + ticks + " ticks");
+            }
+            else
+            {
+                new BuildCraftClaims(8, 10).delete();
+                System.out.println("GP3D pipes deleted x=8 after " + ticks + " blocked ticks");
+            }
+            passed = true;
+        }
     }
 
     // Observe the actual pipe between server ticks. A fixed delay can miss the
@@ -192,13 +282,13 @@ final class BuildCraftPipes
         {
             if (event.phase != TickEvent.Phase.END) return;
             TileEntity wood = world.func_147438_o(line.x, line.y, line.z + line.step);
-            Object transport = transport(wood);
-            FluidStack output = (FluidStack) transport.getClass().getMethod("getStack", ForgeDirection.class)
-                    .invoke(transport, ForgeDirection.SOUTH);
-            if (output == null || output.amount == 0) return;
+            int output = line.output(world);
+            if (output == 0) return;
             FMLCommonHandler.instance().bus().unregister(this);
             ForgeFixture.check(line.contents(wood) == 100, "water should still be in the first pipe");
-            System.out.println("GP3D claim created during transport of water, output=" + output.amount);
+            System.out.println("GP3D claim created during transport of water, output=" + output);
+            shrinkClaims(world);
+            FMLCommonHandler.instance().bus().register(new DelayedCheck(world, false));
             divide(-7);
             // The native client runner issues a later divide command. The
             // hybrid runner has no command barrier between power and inspection.
@@ -216,9 +306,7 @@ final class BuildCraftPipes
             int sent = moving.contents(world.func_147438_o(x, 6, 2));
             ForgeFixture.check(sent == 3, "expected three diamonds in transit at X=" + x + ", found " + sent);
         }
-        IInventory full = (IInventory) world.func_147438_o(-14, 6, 1);
-        for (int slot = 0; slot < full.func_70302_i_(); slot++)
-            full.func_70299_a(slot, new ItemStack(Blocks.field_150348_b, 64));
+        fillChest(world, -14, 6, 1);
         world.func_147468_f(-10, 6, 1);
         divide(-12);
         System.out.println("GP3D claim created during transport of three diamonds per line");
@@ -240,12 +328,10 @@ final class BuildCraftPipes
             // The mod restores travelers into a deferred queue. Wait for actual
             // machine ticks before inspecting either the live or the reloaded world.
             ForgeFixture.Machine clock = (ForgeFixture.Machine) world.func_147438_o(1, 7, 2);
-            clock.pipeTicks = "resume".equals(phase) ? 260 : 420;
+            clock.pipeTicks = "resume".equals(phase) ? BLOCKED_TICKS + 260 : 420;
             if ("resume".equals(phase))
             {
-                // Give the blocked travelers room to return after persistence.
-                ((IInventory) world.func_147438_o(-14, 6, 1)).func_70299_a(0, null);
-                world.func_147449_b(-10, 6, 1, Blocks.field_150486_ae);
+                FMLCommonHandler.instance().bus().register(new DelayedCheck(world, true));
                 return;
             }
         }
@@ -259,6 +345,16 @@ final class BuildCraftPipes
                 ForgeFixture.check(nativeHost, "expected native claim service");
                 blockReturns(world);
                 return;
+            }
+            for (int center : EDIT_CENTERS)
+            {
+                BuildCraftClaims claims = new BuildCraftClaims(center, 10);
+                if ("prepare".equals(phase)) claims.create(4);
+                else if ("power".equals(phase)) claims.checkRadius(4);
+                else claims.checkRadius(center < 0 ? 2 : -1);
+                for (boolean fluid : new boolean[]{false, true})
+                    for (int y : new int[]{4, 6, 8})
+                        ok &= editLine(fluid, center, y).line(world, phase);
             }
             // The saved claim extends from -2 through 2 on both horizontal axes and from Y=4 through 8.
             for (boolean fluid : new boolean[]{false, true})
@@ -295,7 +391,11 @@ final class BuildCraftPipes
                 }
             }
         }
-        if ("live".equals(phase) || "restart".equals(phase)) ForgeChunkManager.releaseTicket(ticket);
+        if ("live".equals(phase) || "restart".equals(phase))
+        {
+            ForgeChunkManager.releaseTicket(ticket);
+            ForgeFixture.check(DelayedCheck.passed, "missing delayed checks " + phase);
+        }
         ForgeFixture.check(ok, "BuildCraft pipe transfers " + phase);
     }
 }

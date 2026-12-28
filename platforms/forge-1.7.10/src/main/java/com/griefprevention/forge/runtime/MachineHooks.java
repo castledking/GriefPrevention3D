@@ -335,6 +335,25 @@ public final class MachineHooks
                 current.y + direction.offsetY, current.z + direction.offsetZ));
     }
 
+    public static int pipeBlockedFaces(int faces, ForgeDirection side)
+    {
+        int bit = 1 << side.ordinal();
+        return pipeOutput(side, true) ? faces & ~bit : faces | bit;
+    }
+
+    public static boolean pipeReopened(int faces)
+    {
+        if (faces == 0) return false;
+        Origin current = MACHINE.get();
+        // Recheck only faces BuildCraft refreshed during a denial. Stagger
+        // the lookups so a long pipe run doesn't refresh in the same tick.
+        if (current == null || ((current.world.func_82737_E() + current.x + current.y + current.z) & 15) != 0)
+            return false;
+        for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS)
+            if ((faces & (1 << side.ordinal())) != 0 && pipeOutput(side, true)) return true;
+        return false;
+    }
+
     public static boolean pipeHandoff(ForgeDirection output, ForgeDirection input, Set<ForgeDirection> visited)
     {
         if (pipeOutput(output, true)) return true;
