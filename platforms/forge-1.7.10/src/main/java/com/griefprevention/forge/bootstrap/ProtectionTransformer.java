@@ -364,9 +364,11 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
             case "buildcraft.transport.TileGenericPipe":
                 return name.equals("getTile") && desc.equals("(" + DIRECTION + "Z)" + TILE);
             case "buildcraft.transport.PipeTransportFluids":
-                return name.equals("computeCurrentConnectionStatesAndTickFlows") && desc.equals("(S)I");
+                return name.equals("computeCurrentConnectionStatesAndTickFlows") && desc.equals("(S)I")
+                        || name.equals("onNeighborChange") && desc.equals("(" + DIRECTION + ")V");
             case "buildcraft.transport.PipeTransportItems":
                 return name.equals("getPossibleMovements") && desc.equals("(L" + TRAVELER + ";)" + LIST)
+                        || name.equals("reverseItem") && desc.equals("(L" + TRAVELER + ";)V")
                         || name.equals("handleTileReached") && desc.equals("(L" + TRAVELER + ";" + TILE + ")V");
             default:
                 return false;
@@ -411,6 +413,49 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
             check.add(proceed);
             check.add(new FrameNode(F_SAME, 0, null, 0, null));
             method.instructions.insert(check);
+        }
+        else if (method.name.equals("reverseItem"))
+        {
+            // Keep the chosen return visible to both the client packet and the save file.
+            for (AbstractInsnNode insn : method.instructions.toArray())
+            {
+                if (insn.getOpcode() != INVOKEVIRTUAL) continue;
+                MethodInsnNode resolve = (MethodInsnNode) insn;
+                if (!resolve.owner.equals(PIPE_ITEMS) || !resolve.name.equals("resolveDestination")
+                        || !resolve.desc.equals("(L" + TRAVELER + ";)" + DIRECTION)) continue;
+                InsnList retry = new InsnList();
+                retry.add(new VarInsnNode(ALOAD, 1));
+                retry.add(new FieldInsnNode(GETFIELD, TRAVELER, "output", DIRECTION));
+                retry.add(new MethodInsnNode(INVOKESTATIC, MACHINE, "pipeReturn",
+                        "(" + DIRECTION + DIRECTION + ")" + DIRECTION, false));
+                method.instructions.insert(resolve, retry);
+            }
+        }
+        else if (method.name.equals("onNeighborChange"))
+        {
+            // On a claim edit a cached connection can disappear while this face
+            // still holds fluid. Clear BuildCraft's connection state as usual,
+            // but let moveToCenter recover the fluid on the next pipe tick.
+            for (AbstractInsnNode insn : method.instructions.toArray())
+            {
+                if (insn.getOpcode() != INVOKEVIRTUAL) continue;
+                MethodInsnNode reset = (MethodInsnNode) insn;
+                if (!reset.owner.equals("buildcraft/transport/PipeTransportFluids$PipeSection")
+                        || !reset.name.equals("reset") || !reset.desc.equals("()V")) continue;
+                LabelNode clear = new LabelNode(), done = new LabelNode();
+                InsnList check = new InsnList();
+                check.add(new VarInsnNode(ALOAD, 1));
+                check.add(new InsnNode(ICONST_1));
+                check.add(new MethodInsnNode(INVOKESTATIC, MACHINE, "pipeOutput", "(" + DIRECTION + "Z)Z", false));
+                check.add(new JumpInsnNode(IFNE, clear));
+                check.add(new InsnNode(POP));
+                check.add(new JumpInsnNode(GOTO, done));
+                check.add(clear);
+                check.add(new FrameNode(F_SAME1, 0, null, 1, new Object[]{reset.owner}));
+                method.instructions.insertBefore(reset, check);
+                method.instructions.insert(reset, done);
+                method.instructions.insert(done, new FrameNode(F_SAME, 0, null, 0, null));
+            }
         }
         else if (method.name.equals("computeCurrentConnectionStatesAndTickFlows"))
         {

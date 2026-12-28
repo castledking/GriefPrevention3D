@@ -1,6 +1,9 @@
 package com.griefprevention.fixture;
 
+import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.Loader;
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
 import net.minecraft.block.Block;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
@@ -56,10 +59,15 @@ final class BuildCraftPipes
         return fluid ? BuildCraftProbe.storage(tile).getFluidAmount() : ForgeFixture.diamonds((IInventory) tile);
     }
 
-    private int contents(TileEntity tile) throws ReflectiveOperationException
+    private static Object transport(TileEntity tile) throws ReflectiveOperationException
     {
         Object pipe = tile.getClass().getField("pipe").get(tile);
-        Object transport = pipe.getClass().getField("transport").get(pipe);
+        return pipe.getClass().getField("transport").get(pipe);
+    }
+
+    private int contents(TileEntity tile) throws ReflectiveOperationException
+    {
+        Object transport = transport(tile);
         int total = 0;
         if (fluid)
         {
@@ -108,7 +116,10 @@ final class BuildCraftPipes
             System.out.println(label + " energy=" + received + " orientation=" + wood.func_145832_p());
             return true;
         }
-        int source = amount(world.func_147438_o(x, y, z));
+        TileEntity from = world.func_147438_o(x, y, z);
+        boolean removed = "removed-middle".equals(section) && "live".equals(phase);
+        ForgeFixture.check((from == null) == removed, "source inventory at " + label);
+        int source = removed ? 0 : amount(from);
         int destination = amount(world.func_147438_o(x, y, end));
         int initial = fluid ? 100 : 3;
         boolean allowed = section.endsWith("local") || section.equals("wilderness");
@@ -117,14 +128,34 @@ final class BuildCraftPipes
         if (source + woodCount + stoneCount + destination != initial) return false;
         if (allowed) return destination == initial;
         if (destination != 0) return false;
+        if ("live".equals(phase) && (removed || "full-middle".equals(section))) return woodCount == initial;
         if (!fluid || section.endsWith("intake")) return source == initial;
         return !section.endsWith("middle") || stoneCount == 0;
     }
 
     // BuildCraft is already running and the two pipes have cached their neighbors.
-    // Use the native claim service directly because this server has no modded client.
+    // Use the active server claim service because this server has no modded client.
     private static void divide(int center) throws ReflectiveOperationException
     {
+        if (!Loader.isModLoaded("griefprevention3d"))
+        {
+            // The hybrid owns its claim data in the Bukkit plugin class loader.
+            Class<?> bukkit = Class.forName("org.bukkit.Bukkit");
+            Object plugins = bukkit.getMethod("getPluginManager").invoke(null);
+            Object plugin = Class.forName("org.bukkit.plugin.PluginManager").getMethod("getPlugin", String.class)
+                    .invoke(plugins, "GriefPrevention3D");
+            Object store = plugin.getClass().getField("dataStore").get(plugin);
+            Class<?> claim = plugin.getClass().getClassLoader().loadClass("me.ryanhamshire.GriefPrevention.Claim");
+            Object world = bukkit.getMethod("getWorld", String.class).invoke(null, "world");
+            Object result = store.getClass().getMethod("createClaim", Class.forName("org.bukkit.World"),
+                    int.class, int.class, int.class, int.class, int.class, int.class,
+                    UUID.class, claim, Long.class, Class.forName("org.bukkit.entity.Player"), boolean.class)
+                    .invoke(store, world, center - 2, center + 2, 4, 8, -2, 2,
+                            UUID.fromString("2046e8f1-4af6-4117-bc88-d278dbde241d"), null, null, null, true);
+            ForgeFixture.check(result.getClass().getField("succeeded").getBoolean(result), "hybrid pipe claim at " + center);
+            System.out.println("GP3D hybrid pipe claim at " + center);
+            return;
+        }
         Field field = Class.forName("com.griefprevention.forge.runtime.ForgeProtection").getDeclaredField("store");
         field.setAccessible(true);
         Object claims = field.get(null);
@@ -144,6 +175,55 @@ final class BuildCraftPipes
         finally { type.getMethod("quit", UUID.class).invoke(claims, id); }
     }
 
+    // Observe the actual pipe between server ticks. A fixed delay can miss the
+    // short window after output starts but before water enters the second pipe.
+    public static final class MovingWater
+    {
+        private final World world;
+        private final BuildCraftPipes line;
+
+        private MovingWater(World world, BuildCraftPipes line)
+        {
+            this.world = world;
+            this.line = line;
+        }
+
+        @SubscribeEvent public void tick(TickEvent.ServerTickEvent event) throws ReflectiveOperationException
+        {
+            if (event.phase != TickEvent.Phase.END) return;
+            TileEntity wood = world.func_147438_o(line.x, line.y, line.z + line.step);
+            Object transport = transport(wood);
+            FluidStack output = (FluidStack) transport.getClass().getMethod("getStack", ForgeDirection.class)
+                    .invoke(transport, ForgeDirection.SOUTH);
+            if (output == null || output.amount == 0) return;
+            FMLCommonHandler.instance().bus().unregister(this);
+            ForgeFixture.check(line.contents(wood) == 100, "water should still be in the first pipe");
+            System.out.println("GP3D claim created during transport of water, output=" + output.amount);
+            divide(-7);
+            // The native client runner issues a later divide command. The
+            // hybrid runner has no command barrier between power and inspection.
+            if (!Loader.isModLoaded("griefprevention3d")) blockReturns(world);
+            // Trigger BuildCraft's connection refresh on the tick following the edit.
+            world.func_147449_b(line.x + 1, line.y, line.z + line.step, Blocks.field_150348_b);
+        }
+    }
+
+    private static void blockReturns(World world) throws ReflectiveOperationException
+    {
+        for (int x : new int[]{-14, -12, -10})
+        {
+            BuildCraftPipes moving = new BuildCraftPipes(false, x, 6, 1, 1, "traveling-middle");
+            int sent = moving.contents(world.func_147438_o(x, 6, 2));
+            ForgeFixture.check(sent == 3, "expected three diamonds in transit at X=" + x + ", found " + sent);
+        }
+        IInventory full = (IInventory) world.func_147438_o(-14, 6, 1);
+        for (int slot = 0; slot < full.func_70302_i_(); slot++)
+            full.func_70299_a(slot, new ItemStack(Blocks.field_150348_b, 64));
+        world.func_147468_f(-10, 6, 1);
+        divide(-12);
+        System.out.println("GP3D claim created during transport of three diamonds per line");
+    }
+
     static void run(World world, String phase)
     {
         // Keep these four chunks active for the entire transfer, even with no logged-in players.
@@ -160,21 +240,24 @@ final class BuildCraftPipes
             // The mod restores travelers into a deferred queue. Wait for actual
             // machine ticks before inspecting either the live or the reloaded world.
             ForgeFixture.Machine clock = (ForgeFixture.Machine) world.func_147438_o(1, 7, 2);
-            clock.pipeTicks = "resume".equals(phase) ? 160 : 420;
-            if ("resume".equals(phase)) return;
+            clock.pipeTicks = "resume".equals(phase) ? 260 : 420;
+            if ("resume".equals(phase))
+            {
+                // Give the blocked travelers room to return after persistence.
+                ((IInventory) world.func_147438_o(-14, 6, 1)).func_70299_a(0, null);
+                world.func_147449_b(-10, 6, 1, Blocks.field_150486_ae);
+                return;
+            }
         }
         boolean ok = true;
         try
         {
             boolean nativeHost = Loader.isModLoaded("griefprevention3d");
-            if (nativeHost && "power".equals(phase)) divide(12);
+            if ("power".equals(phase)) divide(12);
             if ("divide".equals(phase))
             {
-                BuildCraftPipes moving = new BuildCraftPipes(false, -12, 6, 1, 1, "traveling-middle");
-                int sent = moving.contents(world.func_147438_o(-12, 6, 2));
-                ForgeFixture.check(nativeHost && sent == 3, "expected three diamonds in transit, found " + sent);
-                divide(-12);
-                System.out.println("GP3D claim created during transport of three diamonds");
+                ForgeFixture.check(nativeHost, "expected native claim service");
+                blockReturns(world);
                 return;
             }
             // The saved claim extends from -2 through 2 on both horizontal axes and from Y=4 through 8.
@@ -182,19 +265,21 @@ final class BuildCraftPipes
             {
                 int x = fluid ? -2 : 2;
                 ok &= new BuildCraftPipes(fluid, x, 4, -2, 1, "local").line(world, phase);
-                ok &= new BuildCraftPipes(fluid, 3 * x, 4, -2, 1, "wilderness").line(world, phase);
+                ok &= new BuildCraftPipes(fluid, 2 * x, 4, -2, 1, "wilderness").line(world, phase);
                 ok &= new BuildCraftPipes(fluid, x, 6, 1, 1, "middle").line(world, phase);
                 ok &= new BuildCraftPipes(fluid, x, 8, 2, 1, "intake").line(world, phase);
                 ok &= new BuildCraftPipes(fluid, x, 8, 0, -1, "outlet").line(world, phase);
-                if (nativeHost)
-                {
-                    ok &= new BuildCraftPipes(fluid, 12 + x, 4, -2, 1, "late-local").line(world, phase);
-                    ok &= new BuildCraftPipes(fluid, 12 + x, 6, 1, 1, "late-middle").line(world, phase);
-                    ok &= new BuildCraftPipes(fluid, 12 + x, 8, 2, 1, "late-intake").line(world, phase);
-                }
+                ok &= new BuildCraftPipes(fluid, 12 + x, 4, -2, 1, "late-local").line(world, phase);
+                ok &= new BuildCraftPipes(fluid, 12 + x, 6, 1, 1, "late-middle").line(world, phase);
+                ok &= new BuildCraftPipes(fluid, 12 + x, 8, 2, 1, "late-intake").line(world, phase);
             }
-            if (nativeHost)
-                ok &= new BuildCraftPipes(false, -12, 6, 1, 1, "traveling-middle").line(world, phase);
+            BuildCraftPipes water = new BuildCraftPipes(true, -9, 6, 1, 1, "traveling-middle");
+            ok &= water.line(world, phase);
+            if ("power".equals(phase)) FMLCommonHandler.instance().bus().register(new MovingWater(world, water));
+            ok &= new BuildCraftPipes(true, -5, 6, -2, 1, "traveling-local").line(world, phase);
+            ok &= new BuildCraftPipes(false, -14, 6, 1, 1, "full-middle").line(world, phase);
+            ok &= new BuildCraftPipes(false, -12, 6, 1, 1, "traveling-middle").line(world, phase);
+            ok &= new BuildCraftPipes(false, -10, 6, 1, 1, "removed-middle").line(world, phase);
         }
         catch (ReflectiveOperationException error) { throw new AssertionError(error); }
         for (Object entity : world.field_72996_f)

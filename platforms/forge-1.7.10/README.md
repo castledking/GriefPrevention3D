@@ -58,7 +58,7 @@ A separate [two-player test](src/machineProbe/java/com/griefprevention/fixture/R
 
 ### Powered transport pipes
 
-The same commands run the [pipe fixture](src/fixture/java/com/griefprevention/fixture/BuildCraftPipes.java). Each line connects a source chest or tank to a wooden extraction pipe, a stone transport pipe and a receiving chest or tank. The fixture supplies power through BuildCraft's energy interface. A temporary Forge chunk ticket keeps four test chunks active without players. After 420 machine ticks the fixture counts each endpoint, the items or fluid inside each pipe and loose diamonds in the world. The second boot waits 160 machine ticks so BuildCraft can restore queued items.
+The same commands run the [pipe fixture](src/fixture/java/com/griefprevention/fixture/BuildCraftPipes.java). Each line connects a source chest or tank to a wooden extraction pipe, a stone transport pipe and a receiving chest or tank. The fixture supplies power through BuildCraft's energy interface. A temporary Forge chunk ticket keeps four test chunks active without players. After 420 machine ticks the fixture counts each endpoint, the items or fluid inside each pipe and loose diamonds in the world. The second boot waits 260 machine ticks so BuildCraft can restore queued items and retry returns.
 
 On December 28 the previous JARs allowed a blocked pipe to eject diamonds into the world. A drop could land outside the claim even though the destination chest stayed empty. On native Forge, creating a claim after the pipes connected or while the diamonds were moving let all three diamonds reach the other chest. The guards now check cached neighbors and both stages of item routing. A blocked route can use BuildCraft's own return path. Water output checks also run before filling a side section, since BuildCraft resets disconnected sections on reload.
 
@@ -71,9 +71,15 @@ Forge 1614, Crucible 5.4 and Thermos 57 and 58 alpha passed the following checks
 | Between the two pipes | Three returned to source | All remained in wooden pipe |
 | Stone pipe to destination | Three returned to source | All remained in stone pipe |
 
-On native Forge the fixture also called the claim service after the neighbors were cached. The new claim split the intake or the middle of an existing line and left a separate line entirely inside. These matched the corresponding rows above. A final command verified all three diamonds were traveling in the first pipe before placing a boundary between the pipes. They returned to the source, with no loose diamonds or destination items on either boot. The hybrid tests used a pre-existing claim throughout.
+After BuildCraft cached its neighbors, the fixture created an additional 3D claim through the native Forge claim service or the Bukkit plugin's `DataStore.createClaim` on each hybrid. This put a boundary at the intake of one line and between the pipes of another, with a third line entirely inside. Both the diamond and water lines matched the corresponding rows above on all four hosts.
 
-BuildCraft warns about Cauldron-derived servers on the hybrids. The BuildCraft tests have no logged-in players. The two-player tests use a separate fixture without BuildCraft. Modded clients, full or removed source inventories that cannot accept returns, other pipe types, fluids already moving when the boundary changes, other BuildCraft versions and complete modpacks still need testing.
+### Changing a claim during transport
+
+On December 28, all 21 pipe lines passed both live and after restart on Forge 1614, Crucible 5.4 and Thermos 57 and 58 alpha. The fixture created a claim while the first 10 mB of water was in the wooden pipe's output section, then placed a neighboring block to refresh BuildCraft's connections. The previous Forge and hybrid companion JARs lost those 10 mB when the connection disappeared. The pipe now clears the blocked route and recovers the liquid into its center. All 100 mB remained in the first pipe live and after restart. A second line entirely inside the new claim delivered all 100 mB.
+
+Three separate lines had three diamonds each in their wooden pipes when a new boundary cut all three routes. One source chest still had space, one was filled with stone and the third had been removed. The previous build dropped both rejected stacks into the world on all four hosts. The current build returned three diamonds to the available chest and kept the other six in their original pipes. On restart the fixture freed one slot and replaced the missing chest. Both pipes returned all three diamonds each. The destination chests stayed empty and no loose diamonds appeared. A separate native Forge restart with both sources still unavailable retained the six diamonds in transit.
+
+BuildCraft warns about Cauldron-derived servers on the hybrids. The BuildCraft tests have no logged-in players. The two-player tests use a separate fixture without BuildCraft. The pipe tests create new claims during transport. Resizing and deleting existing claims during transport, persistent return failures on hybrids, modded clients, sustained high-volume traffic, other pipe types, other BuildCraft versions and complete modpacks still need testing.
 
 ## Data and messages
 

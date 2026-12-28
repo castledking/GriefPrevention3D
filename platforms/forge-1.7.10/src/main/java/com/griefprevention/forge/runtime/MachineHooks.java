@@ -344,6 +344,16 @@ public final class MachineHooks
         return false;
     }
 
+    public static ForgeDirection pipeReturn(ForgeDirection route, ForgeDirection previous)
+    {
+        // A full or removed source can leave a reversed traveler without a
+        // destination. UNKNOWN ejects the stack. Retry the blocked handoff
+        // instead, letting the normal boundary and routing checks run again.
+        if (route == ForgeDirection.UNKNOWN && previous != null && previous != ForgeDirection.UNKNOWN
+                && !pipeOutput(previous, true)) return previous;
+        return route;
+    }
+
     public static boolean bounce(boolean enabled, TileEntity pipe, ForgeDirection direction)
     {
         return enabled || (direction != null && direction != ForgeDirection.UNKNOWN && !link(pipe,
