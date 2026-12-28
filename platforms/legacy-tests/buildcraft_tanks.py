@@ -12,13 +12,22 @@ def check_buildcraft(path):
         raise ValueError("Expected the official BuildCraft 7.1.27 combined JAR")
 
 
-def check_tanks(console, restart):
+def check_transfers(console, restart, *, edit=False):
     if not restart:
         console("gp3dprobe buildcraft prepare", "GP3D probe passed buildcraft prepare")
+        console("gp3dprobe pipes prepare", "GP3D probe passed pipes prepare")
         for _ in range(3):
             console(None, "GP3D BuildCraft settled")
+        console("gp3dprobe pipes power", "GP3D probe passed pipes power")
+        if edit:
+            console(None, "GP3D pipes traveling")
+            console("gp3dprobe pipes divide", "GP3D probe passed pipes divide")
+    else:
+        console("gp3dprobe pipes resume", "GP3D probe passed pipes resume")
+    console(None, "GP3D pipe ticks complete")
     phase = "restart" if restart else "live"
     console("gp3dprobe buildcraft " + phase, "GP3D probe passed buildcraft " + phase)
+    console("gp3dprobe pipes " + phase, "GP3D probe passed pipes " + phase)
 
 
 def hybrid(args):
@@ -46,8 +55,8 @@ def hybrid(args):
         shutil.copyfile(args.plugin, root / "plugins/GriefPrevention3D.jar")
         for restart in (False, True):
             with server_process(args.java, root) as (console, _):
-                check_tanks(console, restart)
-    print("PASS hybrid BuildCraft 7.1.27 tank transfers and restart")
+                check_transfers(console, restart)
+    print("PASS hybrid BuildCraft 7.1.27 tanks, pipe transfers and restart")
 
 
 if __name__ == "__main__":

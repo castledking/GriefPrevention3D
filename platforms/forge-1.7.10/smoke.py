@@ -894,14 +894,14 @@ def run(root, java, port, restart, login_compat=None, *, vanilla=False, extra_mo
             owner.wait(lambda: owner.loc[0] == owner.loc[2] == 0.5 and abs(owner.loc[1] - 4) < 0.01, "BuildCraft claim position")
             expect_command(owner, "claim 3d 2 5", CREATED)
         elif buildcraft:
-            from buildcraft_tanks import check_tanks
+            from buildcraft_tanks import check_transfers
 
             def console(command, marker):
                 if command:
                     send(command)
                 wait(marker)
 
-            check_tanks(console, restart)
+            check_transfers(console, restart, edit=True)
         elif vanilla:
             if extra_mod:
                 vanilla_rejection(port, clients, send, wait)
@@ -1013,7 +1013,7 @@ def main():
             shutil.copy(args.buildcraft, root / "mods")
             for restart in (False, True):
                 run(root, java, port, restart, buildcraft="tanks")
-            print("PASS Forge 1614 BuildCraft 7.1.27 tanks, cached fluid transfer and restart")
+            print("PASS Forge 1614 BuildCraft 7.1.27 tanks, cached handlers, pipe transfers and restart")
             return
         if args.tools:
             # Keep default minimum sizes. Reserve enough blocks for a legal resize.

@@ -14,10 +14,10 @@ final class BuildCraftProbe
 {
     private static final ForgeDirection SIDE = ForgeDirection.UP;
 
-    private static FluidStack water(int amount) { return new FluidStack(FluidRegistry.WATER, amount); }
+    static FluidStack water(int amount) { return new FluidStack(FluidRegistry.WATER, amount); }
 
     // Composite tank info can obscure which physical tile holds the water.
-    private static IFluidTank storage(TileEntity tile)
+    static IFluidTank storage(TileEntity tile)
     {
         try
         {
@@ -28,7 +28,7 @@ final class BuildCraftProbe
         catch (ReflectiveOperationException error) { throw new AssertionError(error); }
     }
 
-    private static Block tankBlock()
+    static Block tankBlock()
     {
         try { return (Block) Class.forName("buildcraft.BuildCraftFactory").getField("tankBlock").get(null); }
         catch (ReflectiveOperationException error) { throw new AssertionError(error); }

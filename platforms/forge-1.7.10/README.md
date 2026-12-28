@@ -40,7 +40,7 @@ python3 -B platforms/legacy-tests/buildcraft_tanks.py "$java8" "$server" "$libra
   "$plugin" "$bridge" platforms/forge-1.7.10/build/probes/ForgeFixture.jar "$buildcraft" "$eula"
 ```
 
-The native runner uses a non-operator FML client to create a 3D claim before installing BuildCraft. The [hybrid runner](../legacy-tests/buildcraft_tanks.py) seeds the equivalent claim at X/Z −2 through 2, Y 4 through 8, and enables tile ticks without players in its temporary world. The [tank fixture](src/fixture/java/com/griefprevention/fixture/BuildCraftProbe.java) runs with no players connected. It primes the mod's neighbor cache, lets the server tick, then inspects each physical tank after 25 ticks and after restart.
+The native runner uses a non-operator FML client to create a 3D claim before installing BuildCraft. The [hybrid runner](../legacy-tests/buildcraft_tanks.py) seeds the equivalent claim at X/Z −2 through 2, Y 4 through 8, and enables tile ticks without players in its temporary world. The [tank fixture](src/fixture/java/com/griefprevention/fixture/BuildCraftProbe.java) runs with no players connected. It primes the mod's neighbor cache, waits 25 ticks before powering the pipes, then checks each physical tank and pipe after the transfers and again after restart.
 
 Before the fix, filling or draining an upper tank could affect the protected tank below it. Overflow traveled in the other direction. Gravity alone also crossed the ceiling on native Forge. The guards now check each vertical BuildCraft link, even outside a machine tick, and check Forge `IFluidHandler` fills and both drain overloads during machine access. Simulated and committed transfers follow the same rule.
 
@@ -56,7 +56,24 @@ On December 27, Forge 1614, Crucible 5.4 and Thermos 57 and 58 alpha produced th
 
 A separate [two-player test](src/machineProbe/java/com/griefprevention/fixture/RetainedInventories.java) uses a Forge fluid handler without BuildCraft. It retains a reference before a claim changes, then tries to drain 300 mB and add 100 mB. The old native build left 500 mB in a protected tank. All four updated hosts kept 700 mB when denied and 500 mB when allowed through the resize and restart checks.
 
-BuildCraft warns about Cauldron-derived servers on the hybrids. These checks cover the tested tank operations. Modded client login, GUIs, pipes, other fluids and complete modpacks still need testing.
+### Powered transport pipes
+
+The same commands run the [pipe fixture](src/fixture/java/com/griefprevention/fixture/BuildCraftPipes.java). Each line connects a source chest or tank to a wooden extraction pipe, a stone transport pipe and a receiving chest or tank. The fixture supplies power through BuildCraft's energy interface. A temporary Forge chunk ticket keeps four test chunks active without players. After 420 machine ticks the fixture counts each endpoint, the items or fluid inside each pipe and loose diamonds in the world. The second boot waits 160 machine ticks so BuildCraft can restore queued items.
+
+On December 28 the previous JARs allowed a blocked pipe to eject diamonds into the world. A drop could land outside the claim even though the destination chest stayed empty. On native Forge, creating a claim after the pipes connected or while the diamonds were moving let all three diamonds reach the other chest. The guards now check cached neighbors and both stages of item routing. A blocked route can use BuildCraft's own return path. Water output checks also run before filling a side section, since BuildCraft resets disconnected sections on reload.
+
+Forge 1614, Crucible 5.4 and Thermos 57 and 58 alpha passed the following checks live and after restart. All three diamonds and all 100 mB of water in each line were accounted for.
+
+| Boundary location | Diamond line | Water line |
+| --- | --- | --- |
+| Same claim or all wilderness | Three reached destination | All reached destination |
+| Source to wooden pipe | Three stayed at source | All stayed at source |
+| Between the two pipes | Three returned to source | All remained in wooden pipe |
+| Stone pipe to destination | Three returned to source | All remained in stone pipe |
+
+On native Forge the fixture also called the claim service after the neighbors were cached. The new claim split the intake or the middle of an existing line and left a separate line entirely inside. These matched the corresponding rows above. A final command verified all three diamonds were traveling in the first pipe before placing a boundary between the pipes. They returned to the source, with no loose diamonds or destination items on either boot. The hybrid tests used a pre-existing claim throughout.
+
+BuildCraft warns about Cauldron-derived servers on the hybrids. The BuildCraft tests have no logged-in players. The two-player tests use a separate fixture without BuildCraft. Modded clients, full or removed source inventories that cannot accept returns, other pipe types, fluids already moving when the boundary changes, other BuildCraft versions and complete modpacks still need testing.
 
 ## Data and messages
 

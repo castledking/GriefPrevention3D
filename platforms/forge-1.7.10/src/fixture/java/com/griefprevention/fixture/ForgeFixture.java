@@ -26,6 +26,7 @@ import net.minecraft.world.NextTickListEntry;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.ForgeChunkManager;
 import net.minecraftforge.common.util.BlockSnapshot;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.common.util.FakePlayerFactory;
@@ -46,6 +47,7 @@ public final class ForgeFixture
     private static final int DISTANT_X = 16384 + 8;
     private static Block machine;
     private static Block timer;
+    @Mod.Instance("gp3dtest") static ForgeFixture instance;
 
     @Mod.EventHandler public void init(FMLPreInitializationEvent event)
     {
@@ -60,6 +62,7 @@ public final class ForgeFixture
         MachineProbe.register();
         QueuedProbe.register();
         RandomProbe.register();
+        ForgeChunkManager.setForcedChunkLoadingCallback(this, (tickets, world) -> {});
     }
 
     private static boolean queued(World world, int x, int y, int z)
@@ -75,11 +78,14 @@ public final class ForgeFixture
         private IInventory foreignChest, localChest;
         private boolean loadSavedChest;
         BuildCraftProbe fluids;
+        int pipeTicks;
 
         @Override public void func_145845_h()
         {
             super.func_145845_h();
             if (fluids != null) fluids.tick();
+            if (pipeTicks == 386) System.out.println("GP3D pipes traveling");
+            if (pipeTicks > 0 && --pipeTicks == 0) System.out.println("GP3D pipe ticks complete");
             if (loadSavedChest)
             {
                 loadSavedChest = false;
@@ -138,7 +144,7 @@ public final class ForgeFixture
         return MinecraftForge.EVENT_BUS.post(new BlockEvent.BreakEvent(x, y, z, w, Blocks.field_150348_b, 0, visitor));
     }
 
-    private static int diamonds(IInventory inventory)
+    static int diamonds(IInventory inventory)
     {
         int count = 0;
         for (int slot = 0; slot < inventory.func_70302_i_(); slot++)
@@ -221,6 +227,7 @@ public final class ForgeFixture
             switch (args[0])
             {
                 case "buildcraft": BuildCraftProbe.run(w, machine, args[1]); break;
+                case "pipes": BuildCraftPipes.run(w, args[1]); break;
                 case "kit":
                     ItemStack[] slots = guest.field_71071_by.field_70462_a;
                     check(slots[0] != null && slots[0].func_77973_b() == Item.func_150899_d(284)

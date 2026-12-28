@@ -8,6 +8,7 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.FrameNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.InsnNode;
@@ -35,6 +36,8 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
     private static final String OBJECT = "Ljava/lang/Object;";
     private static final String DIRECTION = "Lnet/minecraftforge/common/util/ForgeDirection;";
     private static final String FLUID_STACK = "Lnet/minecraftforge/fluids/FluidStack;";
+    private static final String PIPE_ITEMS = "buildcraft/transport/PipeTransportItems";
+    private static final String TRAVELER = "buildcraft/transport/TravelingItem";
     private static final String TANK = "Lbuildcraft/factory/TileTank;";
     private static final String HOPPER = "Lnet/minecraft/tileentity/IHopper;";
     private static final String HOPPER_CLASS = "net/minecraft/tileentity/TileEntityHopper";
@@ -82,7 +85,7 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
         {
             // Do not resolve a mod's class hierarchy while FML is still loading it.
             // A subclass may override a single slot or fluid method.
-            TransferMethods transfers = new TransferMethods(type.equals("buildcraft.factory.TileTank"));
+            TransferMethods transfers = new TransferMethods(type);
             reader.accept(transfers, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
             declaredTransfers = transfers.count;
             if (declaredTransfers == 0) return bytes;
@@ -197,6 +200,11 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
             if (custom && fluidMethod(method.access, key))
             {
                 guard(method, MACHINE, "fluid", OBJECT, 0, 0, key.endsWith("I") ? IRETURN : ARETURN);
+                changes++;
+            }
+            if (custom && pipeMethod(type, method.name, method.desc))
+            {
+                hookPipe(method);
                 changes++;
             }
             if (type.equals("buildcraft.factory.TileTank") && tankLink(method.access, key))
@@ -334,17 +342,109 @@ public final class ProtectionTransformer implements IClassTransformer, Opcodes
 
     private static final class TransferMethods extends ClassVisitor
     {
+        private final String type;
         private int count;
 
-        private final boolean tank;
-        private TransferMethods(boolean tank) { super(ASM5); this.tank = tank; }
+        private TransferMethods(String type) { super(ASM5); this.type = type; }
 
         @Override public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] exceptions)
         {
             if (name.startsWith("func_70") && slotMethod(access, name + desc)
                     || (name.equals("fill") || name.equals("drain")) && fluidMethod(access, name + desc)
-                    || tank && tankLink(access, name + desc)) ++count;
+                    || type.equals("buildcraft.factory.TileTank") && tankLink(access, name + desc)
+                    || pipeMethod(type, name, desc)) ++count;
             return null;
+        }
+    }
+
+    private static boolean pipeMethod(String type, String name, String desc)
+    {
+        switch (type)
+        {
+            case "buildcraft.transport.TileGenericPipe":
+                return name.equals("getTile") && desc.equals("(" + DIRECTION + "Z)" + TILE);
+            case "buildcraft.transport.PipeTransportFluids":
+                return name.equals("computeCurrentConnectionStatesAndTickFlows") && desc.equals("(S)I");
+            case "buildcraft.transport.PipeTransportItems":
+                return name.equals("getPossibleMovements") && desc.equals("(L" + TRAVELER + ";)" + LIST)
+                        || name.equals("handleTileReached") && desc.equals("(L" + TRAVELER + ";" + TILE + ")V");
+            default:
+                return false;
+        }
+    }
+
+    private static void hookPipe(MethodNode method)
+    {
+        if (method.name.equals("getTile"))
+        {
+            // BuildCraft caches adjacent tiles and can deliver directly to another
+            // pipe, without going back through World or the inventory interfaces.
+            for (AbstractInsnNode exit : method.instructions.toArray())
+            {
+                if (exit.getOpcode() != ARETURN) continue;
+                InsnList check = new InsnList();
+                check.add(new VarInsnNode(ALOAD, 0));
+                check.add(new MethodInsnNode(INVOKESTATIC, MACHINE, "pipeNeighbor", "(" + TILE + TILE + ")" + TILE, false));
+                method.instructions.insertBefore(exit, check);
+            }
+        }
+        else if (method.name.equals("handleTileReached"))
+        {
+            // The output was chosen before travel. A boundary can move by
+            // the time the item reaches the next tile. Use the normal return
+            // path instead of treating a now-inaccessible tile as open air.
+            InsnList check = new InsnList();
+            check.add(new VarInsnNode(ALOAD, 1));
+            check.add(new FieldInsnNode(GETFIELD, TRAVELER, "output", DIRECTION));
+            check.add(new VarInsnNode(ALOAD, 1));
+            check.add(new FieldInsnNode(GETFIELD, TRAVELER, "input", DIRECTION));
+            check.add(new VarInsnNode(ALOAD, 1));
+            check.add(new FieldInsnNode(GETFIELD, TRAVELER, "blacklist", "Ljava/util/EnumSet;"));
+            check.add(new MethodInsnNode(INVOKESTATIC, MACHINE, "pipeHandoff",
+                    "(" + DIRECTION + DIRECTION + "Ljava/util/Set;)Z", false));
+            LabelNode proceed = new LabelNode();
+            check.add(new JumpInsnNode(IFNE, proceed));
+            check.add(new VarInsnNode(ALOAD, 0));
+            check.add(new VarInsnNode(ALOAD, 1));
+            check.add(new MethodInsnNode(INVOKEVIRTUAL, PIPE_ITEMS, "reverseItem", "(L" + TRAVELER + ";)V", false));
+            check.add(new InsnNode(RETURN));
+            check.add(proceed);
+            check.add(new FrameNode(F_SAME, 0, null, 0, null));
+            method.instructions.insert(check);
+        }
+        else if (method.name.equals("computeCurrentConnectionStatesAndTickFlows"))
+        {
+            // BuildCraft caches canReceive across claim edits. Don't move fluid
+            // into a disconnected output section that will reset on reload.
+            for (AbstractInsnNode insn : method.instructions.toArray())
+            {
+                if (!(insn instanceof MethodInsnNode)) continue;
+                MethodInsnNode output = (MethodInsnNode) insn;
+                if (!output.owner.equals("buildcraft/transport/Pipe") || !output.name.equals("outputOpen")
+                        || !output.desc.equals("(" + DIRECTION + ")Z")) continue;
+                // Retain the face while letting the mod evaluate both existing and new outputs.
+                method.instructions.insertBefore(output, new InsnNode(DUP_X1));
+                method.instructions.insert(output, new MethodInsnNode(INVOKESTATIC, MACHINE, "pipeOutput",
+                        "(" + DIRECTION + "Z)Z", false));
+            }
+        }
+        else
+        {
+            // Use the mod's own return-path check if its default dead-end action
+            // would launch the item into a different claim.
+            for (AbstractInsnNode insn : method.instructions.toArray())
+            {
+                if (insn.getOpcode() != GETFIELD) continue;
+                FieldInsnNode field = (FieldInsnNode) insn;
+                if (!field.owner.equals(PIPE_ITEMS) || !field.name.equals("allowBouncing") || !field.desc.equals("Z")) continue;
+                InsnList check = new InsnList();
+                check.add(new VarInsnNode(ALOAD, 0));
+                check.add(new FieldInsnNode(GETFIELD, PIPE_ITEMS, "container", "Lbuildcraft/transport/TileGenericPipe;"));
+                check.add(new VarInsnNode(ALOAD, 1));
+                check.add(new FieldInsnNode(GETFIELD, TRAVELER, "input", DIRECTION));
+                check.add(new MethodInsnNode(INVOKESTATIC, MACHINE, "bounce", "(Z" + TILE + DIRECTION + ")Z", false));
+                method.instructions.insert(insn, check);
+            }
         }
     }
 

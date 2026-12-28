@@ -131,7 +131,7 @@ fun forgeCheck(name: String, summary: String, vararg flags: String, buildCraft: 
 forgeCheck("checkForgeServer", "Two loopback FML clients, modded machine and world probes on Forge 1614.")
 forgeCheck("checkForgeTools", "Shovel drawing, scroll resizing, inspection and trust across restart on Forge 1614.", "--tools")
 
-forgeCheck("checkForgeBuildCraft", "Test BuildCraft 7.1.27 fluid transfers across a 3D claim ceiling.", buildCraft = true)
+forgeCheck("checkForgeBuildCraft", "Test BuildCraft 7.1.27 tanks and pipes across 3D claim boundaries.", buildCraft = true)
 
 // A hybrid runs the normal plugin. Package just the tile hooks and the bridge to its live API.
 val crucible = sourceSets.create("crucible") {

@@ -20,6 +20,7 @@ import net.minecraft.tileentity.TileEntityFurnace;
 import net.minecraft.tileentity.TileEntityHopper;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
+import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.IFluidHandler;
 
 import java.lang.reflect.Field;
@@ -320,18 +321,53 @@ public final class MachineHooks
         return MACHINE.get() == null || !(target instanceof IFluidHandler) || located(target);
     }
 
+    public static TileEntity pipeNeighbor(TileEntity neighbor, TileEntity pipe)
+    {
+        if (neighbor == null || MACHINE.get() == null) return neighbor;
+        return neighbor.func_145831_w() == pipe.func_145831_w() && link(pipe,
+                neighbor.field_145851_c, neighbor.field_145848_d, neighbor.field_145849_e) ? neighbor : null;
+    }
+
+    public static boolean pipeOutput(ForgeDirection direction, boolean open)
+    {
+        Origin current = MACHINE.get();
+        return open && (current == null || machine(current.world, current.x + direction.offsetX,
+                current.y + direction.offsetY, current.z + direction.offsetZ));
+    }
+
+    public static boolean pipeHandoff(ForgeDirection output, ForgeDirection input, Set<ForgeDirection> visited)
+    {
+        if (pipeOutput(output, true)) return true;
+        // The original route excluded the incoming side. Let reverseItem consider
+        // it again under the normal pipe, inventory and current claim checks.
+        if (input != null) visited.remove(input.getOpposite());
+        return false;
+    }
+
+    public static boolean bounce(boolean enabled, TileEntity pipe, ForgeDirection direction)
+    {
+        return enabled || (direction != null && direction != ForgeDirection.UNKNOWN && !link(pipe,
+                pipe.field_145851_c + direction.offsetX, pipe.field_145848_d + direction.offsetY, pipe.field_145849_e + direction.offsetZ));
+    }
+
     // BuildCraft 7.1 traverses cached vertical links even outside tile ticks, e.g. a bucket
     // used on the top tank can drain the bottom tank. Stop traversal at each claim boundary.
     public static boolean tankLink(TileEntity source, int step)
     {
+        return link(source, source.field_145851_c, source.field_145848_d + step, source.field_145849_e);
+    }
+
+    private static boolean link(TileEntity source, int x, int y, int z)
+    {
         World world = source.func_145831_w();
         if (world == null || source.func_145837_r()) return false;
         if (world.field_72995_K) return true;
-        int x = source.field_145851_c, y = source.field_145848_d, z = source.field_145849_e;
-        if (!world.func_72899_e(x, y + step, z)) return false;
-        try (Origin ignored = new Origin(world, x, y, z))
+        if (!world.func_72899_e(x, y, z)) return false;
+        Origin current = MACHINE.get();
+        if (current != null && current.machine == source) return machine(world, x, y, z);
+        try (Origin ignored = new Origin(world, source.field_145851_c, source.field_145848_d, source.field_145849_e))
         {
-            return machine(world, x, y + step, z);
+            return machine(world, x, y, z);
         }
     }
 
