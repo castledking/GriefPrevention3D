@@ -6,7 +6,7 @@ import re
 import sys
 from tempfile import TemporaryDirectory
 
-from split import ROOT, require
+from split import ROOT, contents, require
 
 
 def report(file, version):
@@ -16,10 +16,36 @@ def report(file, version):
 
 
 def bukkit_versions(fabric):
-    versions = ["1.7.10"]
+    # Match the pre-1.7.10 CraftBukkit builds in the SugarTab companion matrix.
+    versions = ["b1.7.3", "b1.8.1", "1.0", "1.1", "1.2.2", "1.2.3", "1.2.4", "1.2.5",
+                "1.3.2", "1.4.2", "1.4.5", "1.4.6", "1.4.7", "1.5.1", "1.5.2", "1.6.2",
+                "1.6.4", "1.7.2", "1.7.5", "1.7.9", "1.7.10"]
     for minor, last_patch in ((8, 9), (9, 4), (10, 2), (11, 2), (12, 2), (13, 2)):
         versions.extend(f"1.{minor}" + (f".{patch}" if patch else "") for patch in range(last_patch + 1))
     return versions + fabric[:fabric.index("26.4.1") + 1]
+
+
+def combined_bukkit(modern, beta):
+    """Keep both verified inputs intact except for the old standalone entry point."""
+    payload = contents(modern)
+    require(b"main: me.ryanhamshire.GriefPrevention.GriefPrevention" in payload["plugin.yml"],
+            "Bukkit entry point changed")
+    early = ROOT / beta["path"]
+    require(sha256(early.read_bytes()).hexdigest() == beta["sha256"], "Beta input changed after verification")
+    adapters = contents(early)
+    del adapters["plugin.yml"], adapters["com/griefprevention/poseidon/PoseidonPlugin.class"]
+    path = ROOT / "build/combined-bukkit/GriefPrevention3D.jar"
+    merged = contents(path)
+    require(payload.items() <= merged.items(), "Bukkit release changed a modern file")
+    require(adapters.items() <= merged.items(), "Bukkit release lost a historical file")
+    classic = merged.keys() - payload.keys() - adapters.keys()
+    require(all(name.startswith("com/griefprevention/poseidon/Classic") and name.endswith(".class")
+                and int.from_bytes(merged[name][6:8], "big") <= 52 for name in classic),
+            "Unexpected file or bytecode in Classic Bukkit adapter")
+    for entry in ("BetaRuntime", "ClassicRuntime", "EarlyBukkit", "ClassicProtection",
+                  "ClassicEntityProtection", "BetaProtection"):
+        require(f"com/griefprevention/poseidon/{entry}.class" in merged, f"Missing Bukkit adapter {entry}")
+    return path.read_bytes()
 
 
 def stage(version):
@@ -46,7 +72,6 @@ def stage(version):
         ("quilt", "Quilt", quilt),
         ("legacy-fabric", "LegacyFabric", one(legacy, "legacy-fabric")),
         ("forge", "Forge-1.7.10", one(legacy, "forge")),
-        ("bukkit-b1.7.3", "Poseidon-b1.7.3", one(legacy, "bukkit")),
         ("ornithe", "Ornithe", ornithe),
     ]
     # Keep single-generation downloads on GitHub for pinned installations.
@@ -74,10 +99,13 @@ def stage(version):
             loaders = row["modrinth"]["loaders"]
             targets = row["modrinth"]["game_versions"]
             if suffix == "bukkit":
+                data = combined_bukkit(original, one(legacy, "bukkit"))
+                size, digest = len(data), sha256(data).hexdigest()
+                require(size <= 5_000_000, "Combined Bukkit download exceeds 5 MB")
                 loaders = ["bukkit", "folia", "paper", "purpur", "spigot"]
                 targets = bukkit_versions(games)
             else:
-                expected = {"bukkit-b1.7.3": "bukkit", None: "ornithe"}.get(suffix, suffix)
+                expected = suffix or "ornithe"
                 require(loaders == [expected], f"Wrong loader for {name}")
             require(targets and len(set(targets)) == len(targets), f"Invalid game versions for {name}")
             require(not set(row.get("held_versions", ())).intersection(targets), f"On hold: {name}")

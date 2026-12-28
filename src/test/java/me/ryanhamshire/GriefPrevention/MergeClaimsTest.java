@@ -401,7 +401,14 @@ class MergeClaimsTest
         try
         {
             GriefPrevention.instance = plugin;
-            new EquipShovelProcessingTask(player).run();
+            EquipShovelProcessingTask feedback = new EquipShovelProcessingTask(player);
+            assertMergeSelectionCleared(data);
+            Location first = new Location(null, 3, 64, 7);
+            data.lastShovelLocation = first;
+            data.claimResizing = parent;
+            feedback.run();
+            assertSame(first, data.lastShovelLocation);
+            assertSame(parent, data.claimResizing);
         }
         finally
         {

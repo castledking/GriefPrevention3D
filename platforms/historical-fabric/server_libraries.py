@@ -11,8 +11,15 @@ from zipfile import ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / "build"
 QUILT_LOADERS = ("0.31.0-beta.9", "0.30.2")
+ORNITHE_BETA = ("b1.7", "b1.7.2", "b1.7.3")
+ORNITHE_GAMES = ORNITHE_BETA + ("1.7.6", "1.7.7", "1.7.8", "1.7.9", "1.7.10")
 BETA_SERVER = BUILD / "minecraft/BetaServer.jar"
 BETA_MAPPINGS = BUILD / "quilt-beta/calamus-gen2-server-b1.7.3.jar"
+
+
+def ornithe_versions():
+    """Fabric Loader normalizes the Beta launcher IDs to semantic versions."""
+    return ["1.0.0-beta." + game[3:] if game.startswith("b1.") else game for game in ORNITHE_GAMES]
 
 
 def pins(scopes):
@@ -22,8 +29,11 @@ def pins(scopes):
             yield digest, url
 
 
-def pinned(scopes, offline):
+def pinned(scopes, offline, *, directory=None):
     folder = BUILD / "server-libraries"
+    if directory:
+        # Each release server URL ends in server.jar. Keep the verified inputs distinct.
+        folder /= directory
     folder.mkdir(parents=True, exist_ok=True)
     for digest, url in pins(scopes):
         path = folder / url.rsplit("/", 1)[1]
@@ -38,7 +48,20 @@ def pinned(scopes, offline):
         yield path
 
 
-def quilt_beta_mappings(calamus, server_path=None):
+def game_server(game, offline):
+    if game == "b1.7.3":
+        return BETA_SERVER
+    if game == "1.7.10":
+        return BUILD / "minecraft/ReleaseServer.jar"
+    server, = pinned({"server-" + game}, offline, directory=game)
+    return server
+
+
+def beta_mappings_path(game):
+    return BETA_MAPPINGS.with_name(f"calamus-gen2-server-{game}.jar")
+
+
+def quilt_beta_mappings(calamus, server_path=None, game="b1.7.3"):
     # Quilt's game remapper starts from "official". Project the pinned Tiny v1
     # resource to its server side, keeping every descriptor in intermediary.
     resource = "mappings/mappings.tiny"
@@ -62,7 +85,7 @@ def quilt_beta_mappings(calamus, server_path=None):
 
     # Do not mutate the mapping cache shared by Fabric. Stable timestamps keep
     # this local resource reproducible. It contains no game or mod classes.
-    output = BETA_MAPPINGS
+    output = beta_mappings_path(game)
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as staging:
         staged = Path(staging) / output.name
@@ -74,13 +97,12 @@ def quilt_beta_mappings(calamus, server_path=None):
     return output
 
 
-def quilt_beta_overlay(server, calamus):
-    # Same vanilla Beta 1.7.3 server as build.gradle.kts. No downloads or Gradle
-    # cache required for an installed server.
-    server_digest = "033a127e4a25a60b038f15369c89305a3d53752242a1cff11ae964954e79ba4d"
-    (calamus_digest, _), = pins({"Ornithe-b1.7.3"})
+def quilt_beta_overlay(server, calamus, game="b1.7.3"):
+    # Check installed files without downloading anything or requiring a Gradle cache.
+    (server_digest, _), = pins({"server-" + game})
+    (calamus_digest, _), = pins({"Ornithe-" + game})
     for path, digest in ((server, server_digest), (calamus, calamus_digest)):
-        if path.resolve() == BETA_MAPPINGS.resolve():
+        if path.resolve() == beta_mappings_path(game).resolve():
             raise ValueError(f"Input aliases generated mapping resource: {path}")
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise ValueError(f"Unexpected digest for {path}")
@@ -88,16 +110,17 @@ def quilt_beta_overlay(server, calamus):
         raise ValueError(f"JVM path separator in {BUILD}")
     # Both Quilt loaders choose the first Tiny resource containing intermediary.
     # Give the two-entry mapping JAR priority over the original Calamus library.
-    return "-Xbootclasspath/a:" + str(quilt_beta_mappings(calamus, server))
+    return "-Xbootclasspath/a:" + str(quilt_beta_mappings(calamus, server, game))
 
 
 def libraries(loader, target, offline, quilt_version=QUILT_LOADERS[0], *, keep_calamus=False):
     scopes = {"common", loader}
     if loader == "quilt":
         scopes.add(f"quilt-{quilt_version}")
-    if loader == "quilt" and target == "Ornithe-b1.7.3" and not keep_calamus:
+    if loader == "quilt" and target.startswith("Ornithe-b1.") and not keep_calamus:
+        game = target.split("-", 1)[1]
         calamus, = pinned({target}, offline)
-        yield quilt_beta_mappings(calamus)
+        yield quilt_beta_mappings(calamus, game_server(game, offline), game)
     else:
         scopes.add(target)
     yield from pinned(scopes, offline)
@@ -105,6 +128,7 @@ def libraries(loader, target, offline, quilt_version=QUILT_LOADERS[0], *, keep_c
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Print the dedicated Quilt Gen2 Beta server classpath")
+    parser.add_argument("--game", choices=ORNITHE_BETA, default="b1.7.3")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--quilt-beta-loader", choices=QUILT_LOADERS, default=QUILT_LOADERS[0])
     mode.add_argument("--quilt-beta-overlay", nargs=2, type=Path, metavar=("SERVER", "CALAMUS"),
@@ -113,9 +137,9 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.quilt_beta_overlay:
         try:
-            print(quilt_beta_overlay(*args.quilt_beta_overlay))
+            print(quilt_beta_overlay(*args.quilt_beta_overlay, args.game))
         except (OSError, ValueError) as error:
             parser.error(str(error))
         parser.exit()
-    paths = libraries("quilt", "Ornithe-b1.7.3", args.offline, args.quilt_beta_loader)
-    print(os.pathsep.join(str(path) for path in [*paths, BETA_SERVER]))
+    paths = libraries("quilt", "Ornithe-" + args.game, args.offline, args.quilt_beta_loader)
+    print(os.pathsep.join(str(path) for path in [*paths, game_server(args.game, args.offline)]))

@@ -1,18 +1,18 @@
-# GP3D on Beta 1.7.3 Bukkit servers
+# Historical Bukkit servers
 
-**Experimental, functionally tested.** This server-only plugin targets the 2011 Bukkit event API. Its separate Java 8 JAR embeds the shared legacy command layer and GP3D core. It doesn't bundle a server or require a client mod. Never install it alongside the modern Bukkit plugin. Modern Bukkit addon APIs are unavailable on this target.
+**Experimental, functionally tested.** The `20.0.0+bukkit` server JAR includes a pre-annotation adapter for Beta 1.7.3, Beta 1.8.1 and early releases, and a Classic adapter for the later 1.1 builds through the tested 1.7.5 build. The same file uses the regular implementation on the tested 1.7.9 and newer servers. [Check the exact targets](../LEGACY-PLATFORMS.md#combined-bukkit-download) before installation. The early adapters share GP3D's legacy command layer and core. They require Java 8 or newer on the server and no client mod. Modern Bukkit addon APIs are unavailable on those adapters.
 
 ## Build and install
 
-From the repository root with a Gradle-compatible JDK and a Java 8 test toolchain installed, run
+Download `GriefPrevention3D.jar` from the Bukkit entry on Modrinth or `GriefPrevention3D-Bukkit-20.0.0.jar` from GitHub. For a local build, use JDK 21 and a Java 8 test toolchain.
 
 ```sh
-./gradlew -PlegacyPlatforms=true -Pjitpack=true :poseidon:jar :poseidon:test
+./gradlew -PlegacyPlatforms=true -Pjitpack=true :releaseBukkitJar :poseidon:test
 ```
 
-Copy only `platforms/poseidon/build/libs/GriefPrevention3D-Poseidon-b1.7.3.jar` to the server's `plugins/` directory. Verify the log includes `[GP3D] Beta protection active` before admitting players. A bad identity mode, unreadable store or missing required event during initialization triggers login refusal. Keep backups and test against a copy of the world.
+Install `build/combined-bukkit/GriefPrevention3D.jar` in `plugins/`. Remove the previous standalone Beta plugin when replacing it. The standalone file under `platforms/poseidon/build/libs/` remains a test input. Look for `[GP3D] Beta protection active` or `[GP3D] Classic Bukkit protection active` before admitting players on early servers. An incompatible identity mode, unreadable store or missing required event triggers login refusal. Keep backups and test against a copy of the world.
 
-The adapter uses unique Bukkit world names as keys and limits Y to 0–127. Keep world names stable across restarts and dimension changes. The plugin stores `identity.properties`, `identity.mode`, claim and player files, `config.yml`, `Lang/` and message overrides together in `plugins/GriefPreventionData/`. Claim block delivery uses online minutes.
+The adapters use unique Bukkit world names as keys. The pre-annotation implementation limits Y to 0–127. Classic uses the server's reported height. Keep world names stable across restarts and dimension changes. The plugin stores `identity.properties`, `identity.mode`, claim and player files, `config.yml`, `Lang/` and message overrides together in `plugins/GriefPreventionData/`. Claim block delivery uses online minutes.
 
 **Before upgrading**, stop the server and back up both folders. On first startup GP3D checks the configured identity mode and host capabilities, then moves the contents of `plugins/GriefPrevention3D-Beta/data/` and its sibling `identity.properties` into `plugins/GriefPreventionData/`. If both locations contain data, startup refuses logins. Review both stores offline and keep only the intended one in service. The folder move preserves ownership and trust.
 
@@ -178,14 +178,71 @@ The original server was assembled from both revisions' unchanged Java sources wi
 
 The b1092 server SHA-256 was `d704c4325011ca06489cc41d66755d1ae0a0258952274d28e9663f0b70439389`. Both the initial moving-cart build and the subsequent startup guard passed all three launches. In the rail test the guest retained three diamonds, the cart retained twelve and the cursor was empty. Container trust permitted a later transfer of five.
 
+The `:poseidon:smokeMergedBukkit` task exercises the same scenarios with the combined release file. With the same JAR as the release stager, both Poseidon generations and UberBukkit passed claim, trust, kit, tool, visualization, container, entity and restart checks. They also refused logins with an incompatible identity mode. UberBukkit still logged a second shutdown after saving chunks.
+
+### Early CraftBukkit player and inventory tests
+
+The separate [early.py](early.py) test runs a supplied JAR on a fresh loopback CraftBukkit server. It compiles the [two-player probe and world fixture](src/early/) against the supplied server. The fixture belongs only in the disposable test world. Run on an isolated host with a JDK 8 installation, for example
+
+```sh
+python3 platforms/poseidon/early.py /path/to/jdk8 /path/to/craftbukkit-b1337.jar \
+  /path/to/GriefPrevention3D.jar 17
+```
+
+The final argument selects the Minecraft protocol. Use 14 for Beta 1.7.3, 17 for Beta 1.8.1, 22 for release 1.0, 23 for 1.1, 28 for 1.2.2–1.2.3 and 29 for 1.2.4–1.2.5. The server and plugin hashes, player messages and test outcomes go to standard output. Each run keeps both startup logs and the world under `build/early` or `--output`.
+
+Two non-operator players create a default 100-block claim, check that a guest cannot open a chest, then grant container trust and open it. After stopping and restarting the same world, the test verifies the kit cooldown and trust list. The guest picks up three diamonds before the owner revokes trust. The server must close the window, return the three diamonds and retain the other five in the chest after a click on the old window. The owner then abandons the claim and the guest regains access. These are headless protocol clients in an offline test environment. They do not verify public login services, graphical clients or all protection events.
+
+| Runtime | CraftBukkit builds that passed the two-player test |
+| --- | --- |
+| Pre-annotation | Beta 1.7.3 b1092, Beta 1.8.1 b1325, b1337 and b1463, 1.0 b1529, 1.0.1 b1597 and b1712, 1.1 b1818 |
+| Classic | 1.1 R6 b1988, 1.2.2 `bff540b`, 1.2.3 `e60705a`, 1.2.4 b2117, 1.2.5 b2222 |
+
+In Beta 1.8.1 the cursor getter moved and the old close method began sending a cursor update. In 1.0 the inventory field type also changed. GP3D checks for a known combination of cursor and close methods before accepting players on pre-annotation servers. The first Classic build dropped cursor items on the ground during revocation on all five hosts. The corrected implementation returns what fits to the player's inventory before closing and leaves any overflow to the server.
+
+On these 13 builds the test also checks the actual block and held stack after attempted placement and breaking without trust, with container trust, with build trust and after revocation. The stick must send four glowstone corners and eight gold nibs on a floating one-block floor, with no change to the world or packets to the other player. After restart the kit shovel must create another 10×10 claim. Live pistons and water must stop at the boundary and work in the control lane.
+
+### Classic physics and entity tests
+
+[mid.py](mid.py) compiles disposable [world](src/mid/) and [entity](src/entity/) fixtures against each supplied CraftBukkit server. Use the combined Bukkit JAR and JDK 8 on an isolated test host. The default test uses two adjacent claims. It compares event cancellation with the final blocks and dispenser contents. The controls exercise same-claim and wilderness actions.
+
+```sh
+python3 platforms/poseidon/mid.py /path/to/jdk8 /path/to/craftbukkit-1.6.4.jar /path/to/GriefPrevention3D.jar 78
+python3 platforms/poseidon/mid.py /path/to/jdk8 /path/to/craftbukkit-1.2.4.jar /path/to/GriefPrevention3D.jar 29 --entities
+python3 platforms/poseidon/mid.py /path/to/jdk8 /path/to/craftbukkit-b2649.jar /path/to/GriefPrevention3D.jar 60 --hopper-refusal
+```
+
+| Protocol | Tested builds for physics and entities |
+| --- | --- |
+| 39 | 1.3.1 b2340 and 1.3.2 b2396, b2403 |
+| 47, 49 | 1.4.2 b2455 and 1.4.5 b2488 respectively |
+| 51 | 1.4.6 b2561, b2586 and 1.4.7 b2624, b2634 |
+| 60, 61 | 1.5.1 b2754, b2755 and 1.5.2 b2788 respectively |
+| 74, 78 | 1.6.2 b2879 and 1.6.4 b2918 respectively |
+
+The 14 servers each passed 12 blocked and 12 allowed cases covering piston pushes, sticky pulls, dispenser buckets, water, lava, wool burning and TNT. The separate 1.5.0 b2649 control has hoppers but lacks the inventory transfer event. It must refuse a player before world entry. This build remains excluded.
+
+The entity suite also runs on 1.1 R6 and 1.2.2–1.2.5 using the early protocols above and on 1.7.2 and 1.7.5 using [classic.py](classic.py). Across these 21 builds, five thrown potions per build hit two players across a claim boundary. The test checks intensity and actual poison or speed effects for both players, including self-effects, an unattributed projectile and re-enabling PvP. Melee, combustion, animal interactions, mob block changes, trampling and vehicle checks dispatch Bukkit events on live entities. These controls exercise plugin decisions without simulating the whole game action.
+
+### Shaped subdivision tests
+
+Use a local EULA file from a server where you have already accepted the Minecraft EULA.
+
+```sh
+python3 platforms/poseidon/classic.py /path/to/jdk8 /path/to/craftbukkit-1.7.9.jar /path/to/GriefPrevention3D.jar 1.7.9 --eula /path/to/eula.txt --downward
+python3 platforms/poseidon/classic.py /path/to/jdk8 /path/to/craftbukkit-1.7.5.jar /path/to/GriefPrevention3D.jar 1.7.5 --eula /path/to/eula.txt --entities
+```
+
+The geometry test on 1.7.2 b3020, 1.7.5 b3042 and 1.7.9 b3096 starts a claim immediately after equipping the kit shovel. The delayed equip hint must preserve the first corner. The owner creates an L with `/3dssc`, closes it and selects the opposite height. Omit `--downward` to build upward. The guest gets container trust only in the child. Chests at both inclusive faces must open, while chests in the notch and one block above or below must stay closed. The test checks trust again after restart and revocation. On 1.7.9 the runner enables `AllowShapedClaims` and `AllowShapedSubClaims` in its disposable world.
+
 ### Incompatible CraftBukkit controls
 
-Of 15 archived server builds spanning Beta 1.2_01 through 1.8.1, only 1.7.3 b1092 compiled the unchanged adapter without missing API or server methods. Builds through Beta 1.6.6 received static checks only. The following five additional builds were used as negative controls.
+The original compatibility survey covered 15 archived server builds from Beta 1.2_01 through 1.8.1. Builds through Beta 1.6.6 received static checks only. Four builds remain negative controls.
 
 | Beta releases | Builds | Expected refusal |
 | --- | --- | --- |
 | 1.7, 1.7_01, 1.7.2 | b945, b950, b958 | Missing piston events. These builds also lack the permission method used by the adapter. |
-| 1.8, 1.8.1 | b1102, b1337 | The cursor getter moved. The former close method now sends a cursor update. Before the guard both servers incorrectly reported active protection. |
+| 1.8 | b1102 | Lacks the inventory close method required by the Beta 1.8.1 adapter. |
 
 The opt-in negative check omits the fixture, verifies the specific initialization error and requires a real disconnect packet with `Claim protection unavailable`. It fails on a successful login, a timeout or a protocol mismatch. Use protocol 14 for the first row and 17 for the second.
 

@@ -59,10 +59,10 @@ val fixture by tasks.registering(Jar::class) {
     from("src/smoke/plugin.yml")
 }
 
-tasks.register<JavaExec>("smokePoseidon") {
+fun smokeTask(name: String, plugin: TaskProvider<Jar>) = tasks.register<JavaExec>(name) {
     group = "verification"
     description = "Exercises two protocol 14 clients, persistence and an incompatible identity restart over loopback."
-    dependsOn(tasks.jar, fixture)
+    dependsOn(plugin, fixture)
     classpath = sourceSets["test"].runtimeClasspath
     mainClass.set("com.griefprevention.poseidon.BetaSmoke")
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(8)) })
@@ -77,7 +77,10 @@ tasks.register<JavaExec>("smokePoseidon") {
             }
             systemProperty("gp3d.test.rejectProtocol", reject.get())
         }
-        args(output.get().asFile, tasks.jar.get().archiveFile.get().asFile, fixture.get().archiveFile.get().asFile,
+        args(output.get().asFile, plugin.get().archiveFile.get().asFile, fixture.get().archiveFile.get().asFile,
             server.getOrElse(""), java.getOrElse(""))
     }
 }
+
+smokeTask("smokePoseidon", tasks.jar)
+smokeTask("smokeMergedBukkit", rootProject.tasks.named<Jar>("releaseBukkitJar"))

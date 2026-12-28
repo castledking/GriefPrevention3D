@@ -114,6 +114,7 @@ import org.bukkit.World.Environment;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandMap;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.FileConfiguration;
@@ -131,6 +132,24 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 public class GriefPrevention extends JavaPlugin {
+
+    // The plugin class and plugin.yml entry point must stay stable for addons that cast the plugin.
+    private static final String EARLY_RUNTIME = earlyRuntime();
+    private CommandExecutor earlyCommands;
+
+    private static String earlyRuntime() {
+        try {
+            Class.forName("org.bukkit.event.block.BlockMultiPlaceEvent", false, GriefPrevention.class.getClassLoader());
+            return null;
+        } catch (ClassNotFoundException beforeAccountProfiles) {
+            try {
+                Class.forName("org.bukkit.event.Event$Type", false, GriefPrevention.class.getClassLoader());
+                return "com.griefprevention.poseidon.BetaRuntime";
+            } catch (ClassNotFoundException annotatedEvents) {
+                return "com.griefprevention.poseidon.ClassicRuntime";
+            }
+        }
+    }
 
     private static final @NotNull ClaimEditor claimEditor = new ClaimEditorSkeleton();
 
@@ -495,6 +514,17 @@ public class GriefPrevention extends JavaPlugin {
     // initializes well... everything
     public void onEnable() {
         instance = this;
+        if (EARLY_RUNTIME != null) {
+            log = getServer().getLogger();
+            try {
+                Class<?> adapter = Class.forName(EARLY_RUNTIME, true, getClass().getClassLoader());
+                earlyCommands = (CommandExecutor) adapter.getConstructor(JavaPlugin.class).newInstance(this);
+                adapter.getMethod("enable").invoke(earlyCommands);
+            } catch (ReflectiveOperationException | LinkageError failure) {
+                throw new IllegalStateException("Cannot start GP3D on this Bukkit server using " + EARLY_RUNTIME, failure);
+            }
+            return;
+        }
         log = instance.getLogger();
         this.startupStartTime = System.currentTimeMillis();
 
@@ -929,9 +959,29 @@ public class GriefPrevention extends JavaPlugin {
         GriefPrevention.AddLogEntry("Command map refresh complete for " + refreshed + " player(s).");
     }
 
+    // Beta lacks FileConfiguration and TabCompleter. Keep the subtype checks in a separate
+    // class so the JVM can verify the plugin before onEnable selects a server implementation.
+    private static final class ModernBukkit {
+        static FileConfiguration config() {
+            return YamlConfiguration.loadConfiguration(new File(DataStore.configFilePath));
+        }
+
+        static FileConfiguration emptyConfig() {
+            return new YamlConfiguration();
+        }
+
+        static void completer(org.bukkit.command.PluginCommand command, GriefPrevention plugin) {
+            command.setTabCompleter(plugin);
+        }
+
+        static void completer(org.bukkit.command.PluginCommand command, TrustTabCompleter completer) {
+            command.setTabCompleter(completer);
+        }
+    }
+
     private void loadConfig() {
         // load the config if it exists
-        FileConfiguration config = YamlConfiguration.loadConfiguration(new File(DataStore.configFilePath));
+        FileConfiguration config = ModernBukkit.config();
         // load database settings before outConfig overwrites GriefPreventionData/config.yml
         this.databaseConfig = DatabaseConfig.load(
             new File(DataStore.dataLayerFolderPath),
@@ -943,7 +993,7 @@ public class GriefPrevention extends JavaPlugin {
 
         this.config_perPlayerLocale = config.getBoolean("GriefPrevention.PerPlayerLocale", true);
 
-        FileConfiguration outConfig = new YamlConfiguration();
+        FileConfiguration outConfig = ModernBukkit.emptyConfig();
         try {
             outConfig
                 .options()
@@ -1975,7 +2025,7 @@ public class GriefPrevention extends JavaPlugin {
                 continue;
             }
             command.setExecutor(this);
-            command.setTabCompleter(this);
+            ModernBukkit.completer(command, this);
             java.util.List<String> labels = commandLabels(command);
             if (labels.size() > 1) {
                 command.setAliases(new java.util.ArrayList<>(labels.subList(1, labels.size())));
@@ -1988,7 +2038,7 @@ public class GriefPrevention extends JavaPlugin {
     private void setTrustTabCompleter(String name, TrustTabCompleter trustTabCompleter) {
         org.bukkit.command.PluginCommand command = findPluginCommand(name);
         if (command != null) {
-            command.setTabCompleter(trustTabCompleter);
+            ModernBukkit.completer(command, trustTabCompleter);
         }
     }
 
@@ -2281,7 +2331,7 @@ public class GriefPrevention extends JavaPlugin {
     private boolean setDebugLoggingEnabled(boolean enabled) {
         this.config_logs_debugEnabled = enabled;
 
-        FileConfiguration config = YamlConfiguration.loadConfiguration(new File(DataStore.configFilePath));
+        FileConfiguration config = ModernBukkit.config();
         config.set("GriefPrevention.Abridged Logs.Included Entry Types.Debug", enabled);
         try {
             config.save(DataStore.configFilePath);
@@ -2314,6 +2364,7 @@ public class GriefPrevention extends JavaPlugin {
 
     // handles slash commands
     public boolean onCommand(CommandSender sender, Command cmd, String commandLabel, String[] args) {
+        if (EARLY_RUNTIME != null) return earlyCommands != null && earlyCommands.onCommand(sender, cmd, commandLabel, args);
         Player player = null;
         if (sender instanceof Player) {
             player = (Player) sender;
@@ -4200,6 +4251,8 @@ public class GriefPrevention extends JavaPlugin {
     private static final Map<UUID, String> PLAYER_NAME_CACHE = createNameCache();
 
     private static Map<UUID, String> createNameCache() {
+        // Early servers have their own validated name store and may predate Guava's CacheBuilder.
+        if (EARLY_RUNTIME != null) return new ConcurrentHashMap<>();
         try {
             return CacheBuilder.newBuilder().expireAfterAccess(5, TimeUnit.MINUTES).<UUID, String>build().asMap();
         } catch (NoSuchMethodError oldGuava) {
@@ -4343,6 +4396,17 @@ public class GriefPrevention extends JavaPlugin {
     }
 
     public void onDisable() {
+        if (EARLY_RUNTIME != null) {
+            try {
+                if (earlyCommands != null) ((AutoCloseable) earlyCommands).close();
+            } catch (Exception failure) {
+                log.log(Level.SEVERE, "Failed to close the historical Bukkit adapter", failure);
+            } finally {
+                earlyCommands = null;
+                instance = null;
+            }
+            return;
+        }
         this.stopFastStats();
         if (this.metricsHandler != null) {
             this.metricsHandler.shutdown();
@@ -6624,7 +6688,7 @@ public class GriefPrevention extends JavaPlugin {
             return false;
         }
 
-        FileConfiguration config = YamlConfiguration.loadConfiguration(new File(DataStore.configFilePath));
+        FileConfiguration config = ModernBukkit.config();
         config.set("GriefPrevention.VisualizationGlow", this.config_visualizationGlow);
         if (this.metricsHandler != null) {
             this.metricsHandler.refresh();

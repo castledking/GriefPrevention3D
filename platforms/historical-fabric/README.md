@@ -1,8 +1,8 @@
 # Historical Fabric and Quilt servers
 
-Install **one** server JAR in `mods/`. The Modrinth version **20.0.0+ornithe** downloads as `GriefPrevention3D.jar` and covers both generations of Ornithe mappings on Beta 1.7.3 and 1.7.10. The [selector](src/ranged/java/com/griefprevention/ornithe/AdapterGate.java) reads class names before applying any mixins. Look for `[GP3D] Ornithe adapter` followed by `beta1`, `beta2`, `release1` or `release2` in the server log. Unknown or ambiguous mappings stop startup. Babric and Legacy Fabric each have a separate download.
+Install **one** server JAR in `mods/`. The Modrinth version **20.0.0+ornithe** downloads as `GriefPrevention3D.jar` and covers both generations of Ornithe mappings on Beta 1.7, 1.7.2, 1.7.3 and release 1.7.6–1.7.10. The [selector](src/ranged/java/com/griefprevention/ornithe/AdapterGate.java) reads class names before applying any mixins. Look for `[GP3D] Ornithe adapter` followed by `beta1`, `beta2`, `release1` or `release2` in the server log. Unknown or ambiguous mappings stop startup. Babric covers Beta 1.7.3. Legacy Fabric covers releases 1.7.6–1.7.10. Each has its own download.
 
-To build the combined Ornithe JAR, run `./gradlew -PlegacyPlatforms=true :historical-fabric:checkRangedOrnithe` on JDK 21. The [packager](ranged.py) verifies all four remaps and shares one copy of the claim runtime. The table lists the individual test builds in `build/libs`, each prefixed with `GriefPrevention3D-`.
+To build the combined Ornithe JAR, run `./gradlew -PlegacyPlatforms=true :historical-fabric:checkRangedOrnithe` on JDK 21. The [packager](ranged.py) verifies all four remaps and shares one copy of the claim runtime. The following table lists the original test builds in `build/libs`, each prefixed with `GriefPrevention3D-`.
 
 | Minecraft | Server profile | Loader tested | JAR suffix | Evidence |
 | --- | --- | --- | --- | --- |
@@ -119,7 +119,7 @@ For a dedicated Gen2 server, [server_libraries.py](server_libraries.py) reads th
 
 You can keep the installed server, loader and Calamus JARs unchanged if you can set a JVM option. Copy [server_libraries.py](server_libraries.py) and [server-libraries.lock](server-libraries.lock) together into a writable folder. The helper works offline without Gradle and checks the hashes of your vanilla Beta server and the original Gen2 Tiny v1 mappings. Use the generated option on every boot. Keep `GriefPrevention3D-Ornithe-b1.7.3.jar` in `mods/`.
 
-For example, from the server directory, adjust the three input paths and launcher name for your installation.
+The example below uses Beta 1.7.3. For Beta 1.7 or 1.7.2 pass `--game b1.7` or `--game b1.7.2` and use the corresponding Minecraft version, server and Calamus JAR throughout. The helper writes a separate mapping file for each game.
 
 ```sh
 mapping=$(python3 -B ./server_libraries.py --quilt-beta-overlay ./server.jar \
@@ -184,21 +184,22 @@ Repeat with `--quilt-beta-loader 0.31.0-beta.9`. Omit `--quilt-copy-networking` 
 
 ## Ranged Ornithe verification
 
-The 20.0.0 candidate was 1,157,592 bytes with SHA-256 `6fec56b32798fdfd8a386bf6619a2b7169e22bb052352539165f733bb98f7780`. The same JAR, installed as `GriefPrevention3D.jar`, passed all eight combinations of the two games, two mapping generations and Fabric Loader 0.19.3 or Quilt Loader 0.31.0-beta.9. The Beta Gen2 Quilt test used dedicated server mappings. The test fixture recorded 16 boots and 32 offline player sessions on Java 8.
+The 1,143,451-byte Ornithe JAR passed all 32 combinations of eight Minecraft versions, two mapping generations, and Fabric Loader 0.19.3 or Quilt Loader 0.31.0-beta.9. Beta Gen2 on Quilt used the dedicated server mappings above. The tests check the chosen adapter, create a claim, deny a guest access to a chest and grant container trust. The trust survives restart. Revocation blocks access until abandonment.
 
-Each profile checked the selected adapter, created a claim, denied a guest access to a chest and then granted container trust. After restart the guest could still open the chest until revocation. Abandoning the claim restored access. These focused tests exclude optional APIs, authenticated clients and the extended protection suite.
+The staged release test installs each listing as `GriefPrevention3D.jar` and checks its hash and game tag against the manifest. The fresh-install suite covers default area limits, near and distant shovel clicks, subdivisions, shapes, saved balances and kit delays. The wider suite adds pistons, fluids, fire, moving inventories, projectiles, permission changes, scroll resizing, a restricted shaped child and its notch.
 
-From the repository root, prepare the fixtures and use an existing accepted EULA file for 1.7.10.
+Both suites passed on all 32 Ornithe profiles, all five Legacy Fabric versions and Babric Beta 1.7.3. Each profile ran twice with a restart in each suite, for 152 server boots and 418 headless player sessions in total. These isolated server tests exclude public authentication and graphical rendering.
+
+From the repository root use JDK 21 for Gradle and an existing accepted Minecraft EULA file for the release servers.
 
 ```sh
-./gradlew -PlegacyPlatforms=true :historical-fabric:prepareHistoricalFixtures \
-  :historical-fabric:betaClientClasses :historical-fabric:checkRangedOrnithe
+./gradlew -PlegacyPlatforms=true :stageReleaseAssets :historical-fabric:prepareHistoricalFixtures \
+  :historical-fabric:betaClientClasses
 python3 -B platforms/historical-fabric/matrix.py /path/to/jdk8/bin/java \
-  --eula /path/to/eula.txt --quick \
-  --ranged-ornithe platforms/historical-fabric/build/libs/GriefPrevention3D-Ornithe-20.0.0.jar
+  --eula /path/to/eula.txt --release-assets build/release-assets --defaults
 ```
 
-Add `--offline` to reuse cached inputs. Omit `--quick` for the extended checks.
+The staged matrix selects all 38 game, loader and mapping combinations. Use `--quick` for the focused checks or omit both options for the wider suite. Add `--target quilt-OrnitheGen1-1.7.6` for a single row or `--offline` for cached inputs. Use `--ranged-ornithe /path/to/GriefPrevention3D-Ornithe-20.0.0.jar` in place of `--release-assets` to test just Ornithe. Without either option the runner selects the original ten individual profiles.
 
 ## Reproduce the checks
 

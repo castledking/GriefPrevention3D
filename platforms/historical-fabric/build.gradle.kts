@@ -1,7 +1,9 @@
 // Build against the real dedicated servers. Feather is our source namespace. Route the
 // compiled mixins through the server's original names to target other intermediaries.
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+import groovy.json.JsonOutput
 import java.net.URI
+import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.zip.ZipFile
 
@@ -73,6 +75,8 @@ fun remap(name: String, input: TaskProvider<out Task>, mappings: TaskProvider<Ta
         inputs.property("to", to)
         outputs.file(target)
         doFirst {
+            // Tiny Remapper updates an existing archive in place, leaving removed classes behind.
+            Files.deleteIfExists(target.toPath())
             args(input.get().outputs.files.singleFile, target, mappings.get().outputs.files.singleFile,
                 from, to, "--threads=3")
             if (game != null) args(game.get().outputs.files.singleFile, "--mixin")
@@ -169,8 +173,15 @@ for (beta in listOf(true, false)) {
                     from({ zipTree(bundled.singleFile) })
                     val station = if (platform == "Babric") ", \"StationChunkMixin\", \"StationStorageMixin\"" else ""
                     if (platform != "Babric") exclude("**/StationChunkMixin.class", "**/StationStorageMixin.class")
+                    // The dedicated Legacy Fabric servers from 1.7.6 share these mapped hooks.
+                    // Earlier releases use a different signature for operator changes.
+                    val minecraft = when {
+                        beta -> "1.0.0-beta.7.3"
+                        platform == "LegacyFabric" -> listOf("1.7.6", "1.7.7", "1.7.8", "1.7.9", game)
+                        else -> game
+                    }
                     val values = mapOf("version" to project.version, "platform" to platform,
-                        "minecraft" to if (beta) "1.0.0-beta.7.3" else game,
+                        "minecraft" to JsonOutput.toJson(minecraft),
                         "extraMixin" to if (beta) ", \"ExplosionFireMixin\"$station"
                             else ", \"BrewingStandStorageMixin\", \"HopperStorageMixin\", \"MinecartStorageMixin\"" +
                                 ", \"BlockUpdateAccessor\", \"HopperMixin\", \"HopperCartMixin\", \"FireballMixin\", \"FireballIgnitionMixin\"" +
@@ -243,12 +254,18 @@ tasks.named<JavaCompile>(ranged.compileJavaTaskName) {
     options.release.set(8)
     options.compilerArgs.add("-Xlint:-options")
 }
+val checkHistoricalTargets by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Check historical server profiles and mapping pins without network access."
+    commandLine("python3", "-B", "-m", "unittest", "test_historical_targets")
+}
 val checkRangedOrnithe by tasks.registering(Exec::class) {
     group = "verification"
-    description = "Build and verify the server-only Ornithe JAR for both historical games and mapping generations."
+    description = "Build and verify the server-only Ornithe JAR for both mapping generations."
     val gate = ranged.output.classesDirs.singleFile.resolve("com/griefprevention/ornithe/AdapterGate.class")
-    dependsOn(tasks.test)
-    inputs.files(ornitheJars, ornitheAdapters, gate, file("ranged.py"), file("../legacy-tests/artifacts.py"))
+    dependsOn(tasks.test, checkHistoricalTargets)
+    inputs.files(ornitheJars, ornitheAdapters, gate, file("ranged.py"), file("server_libraries.py"),
+        file("../legacy-tests/artifacts.py"))
     inputs.property("version", project.version.toString())
     outputs.file(layout.buildDirectory.file("libs/GriefPrevention3D-Ornithe-$version.jar"))
     outputs.file(layout.buildDirectory.file("reports/ranged.json"))

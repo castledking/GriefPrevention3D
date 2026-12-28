@@ -17,24 +17,38 @@ import time
 import uuid
 from zipfile import ZipFile
 
-from server_libraries import BUILD, ROOT, QUILT_LOADERS, libraries, pinned, quilt_beta_overlay
+from server_libraries import (BUILD, ROOT, ORNITHE_BETA, ORNITHE_GAMES, QUILT_LOADERS,
+                              game_server, libraries, ornithe_versions, pinned, quilt_beta_overlay)
 
 sys.path.insert(0, str(ROOT.parent / "legacy-tests"))
 from protocol5 import Client, check_status
 from artifacts import verify
 
-MATRIX = [
-    ("fabric", "Ornithe", "b1.7.3"),
-    ("quilt", "Ornithe", "b1.7.3"),  # Dedicated Gen2 server mappings, see server_libraries.py.
-    ("fabric", "OrnitheGen1", "b1.7.3"),
-    ("quilt", "OrnitheGen1", "b1.7.3"),
-    ("fabric", "Babric", "b1.7.3"),
-    ("fabric", "Ornithe", "1.7.10"),
-    ("quilt", "Ornithe", "1.7.10"),
-    ("fabric", "OrnitheGen1", "1.7.10"),
-    ("quilt", "OrnitheGen1", "1.7.10"),
-    ("fabric", "LegacyFabric", "1.7.10"),
-]
+LEGACY_FABRIC_GAMES = ("1.7.6", "1.7.7", "1.7.8", "1.7.9", "1.7.10")
+
+
+def matrix(ranged, ornithe_only):
+    # The individual Ornithe artifacts stay pinned to their exact compile-time targets.
+    for game in (ORNITHE_GAMES if ranged else ("b1.7.3", "1.7.10")):
+        for platform in ("Ornithe", "OrnitheGen1"):
+            for loader in ("fabric", "quilt"):
+                yield loader, platform, game
+    if not ornithe_only:
+        yield "fabric", "Babric", "b1.7.3"
+        # Legacy Fabric uses different intermediary mappings. Keep its supported set independent.
+        for game in (LEGACY_FABRIC_GAMES if ranged else ("1.7.10",)):
+            yield "fabric", "LegacyFabric", game
+
+
+def targets(options):
+    rows = list(matrix(options.release_assets or options.ranged_ornithe, options.ranged_ornithe))
+    if not options.target:
+        return rows
+    # Exact names must win. For instance, b1.7 must not start b1.7.2 and b1.7.3 as well.
+    if any(options.target in (row[2], "-".join(row)) for row in matrix(True, False)):
+        return [row for row in rows if options.target in (row[2], "-".join(row))]
+    return [row for row in rows if options.target in "-".join(row)]
+
 
 CREATED = "§aClaim created! Use /trust to share it with friends."
 REMAINING = "§eYou may claim up to "
@@ -154,7 +168,48 @@ def check_corner_chat(packets):
         raise AssertionError(f"Expected one complete claim corner packet, got {packets!r}")
 
 
-def release_clients(port, restart, log, permissions, quick=False):
+def default_claim_checks(restart):
+    """One player script for both protocols. Tuples after the actor are block hits (x, y, z, face)."""
+    if restart:
+        return [
+            ("owner", "/claimslist", "x2, z105(-25 blocks)", "75 blocks left to spend"),
+            ("guest", "/claimslist", "x4, z109(-100 blocks)", "0 blocks left to spend"),
+            ("guest", "/claimkit", COOLDOWN),
+        ]
+    # The first kit slot equips the shovel. Wait for its mode prompt before clicking.
+    mode = "Shovel returned to basic claims mode."
+    basic = "Returned to basic claim creation mode."
+    return [
+        ("owner", "/fixture prepare", "verified prepare"),
+        ("guest", "/fixture prepare", "verified prepare"),
+        ("owner", "/fixture shovelDefaultLane", "verified shovelDefaultLane"),
+        ("owner", "/claim 3", "100 total claim blocks"),
+        ("owner", "/claim kit", KIT_RECEIVED, mode),
+        ("owner", (5, 103, 105, 1), "Claim corner set!"),
+        ("owner", (11, 103, 111, 1), "100 total claim blocks"),
+        ("guest", "/claimkit", KIT_RECEIVED, mode),
+        # A vanilla air click should find (8,105,128). Reject 4x25 without spending the 100 blocks.
+        ("guest", (-1, 255, -1, 255), "Claim corner set!"),
+        ("guest", (5, 103, 104, 1), "5 blocks wide"),
+        ("guest", "/claim blocks", "100 more blocks"),
+        ("guest", (4, 103, 109, 1), CREATED),
+        ("guest", "/claimslist", "x4, z109(-100 blocks)", "0 blocks left to spend"),
+        ("guest", "/subdivideclaim", "Subdivision mode."),
+        ("guest", (5, 103, 109, 1), "Subdivision corner set!"),
+        ("guest", (7, 103, 111, 1), "Subdivision created!"),
+        ("guest", "/bc", basic),
+        ("guest", "/3dsc", "3D Subdivision mode."),
+        ("guest", (8, 104, 109, 1), "Subdivision corner set!"),
+        ("guest", (8, 103, 112, 1), "Subdivision created!"),
+        ("guest", "/3dssc", "3D shaped subdivision mode."),
+        ("guest", "/bc", basic),
+        ("owner", "/claim shape 2,105 4,105 4,106 8,106 8,108 2,108", "25 total claim blocks"),
+        ("owner", "/claim shape 2,105 5,105 5,106 8,106 8,108 2,108", CREATED),
+        ("owner", "/claimslist", "x2, z105(-25 blocks)", "75 blocks left to spend"),
+    ]
+
+
+def release_clients(port, restart, log, permissions, quick=False, defaults=False):
     # A "Done" log alone doesn't exercise the server's protocol pipeline.
     check_status(port)
     with release_session("ClaimOwner", port, log) as owner, release_session("GuestTester", port, log) as guest:
@@ -178,6 +233,17 @@ def release_clients(port, restart, log, permissions, quick=False):
             # The transfer pair is saved with up to 400 ticks left to run.
             timeout = {"waitTransfer": 35, "waitShrink": 10}.get(action, 5)
             player.wait_chat("verified " + action, since=before, timeout=timeout)
+
+        if defaults:
+            for actor, action, *replies in default_claim_checks(restart):
+                player = {"owner": owner, "guest": guest}[actor]
+                if isinstance(action, str):
+                    command(player, action, *replies)
+                else:
+                    before = len(player.chats)
+                    player.send(8, struct.pack(">iBiBhBhhBBB", *action, 284, 1, 0, -1, 8, 15, 8))
+                    player.wait_chat(replies[0], since=before)
+            return
 
         def shovel():
             fixture(guest, "shovelLane")
@@ -603,27 +669,54 @@ def release_clients(port, restart, log, permissions, quick=False):
             split_chest()
 
 
+def staged_jar(directory, platform, game):
+    """Select the advertised server download, never a per-generation development JAR."""
+    manifest, = directory.glob("GriefPrevention3D-*.json")
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    version = data["version"]
+    family = "Ornithe" if platform.startswith("Ornithe") else platform
+    loader = {"Ornithe": "ornithe", "Babric": "babric", "LegacyFabric": "legacy-fabric"}[family]
+    name = f"GriefPrevention3D-{family}-{version}.jar"
+    row, = [item for item in data["artifacts"] if item["name"] == name]
+    listing = row["modrinth"]
+    if (listing["loaders"] != [loader] or game not in listing["game_versions"]
+            or listing["environment"] != "dedicated_server_only"
+            or listing["filename"] != "GriefPrevention3D.jar"):
+        raise ValueError(f"Wrong release listing for {platform} {game}: {listing}")
+    jar = directory / name
+    if jar.stat().st_size != row["bytes"] or hashlib.sha256(jar.read_bytes()).hexdigest() != row["sha256"]:
+        raise ValueError(f"Release manifest mismatch for {jar}")
+    return jar
+
+
 def check(args, loader, platform, game):
     target = f"{platform}-{game}"
-    beta = game == "b1.7.3"
+    beta = game.startswith("b")
+    # The fixtures use the same intermediary names as the corresponding adapter.
+    fixture = f"{platform}-{'b1.7.3' if beta else '1.7.10'}"
     folder = Path(tempfile.mkdtemp(dir=BUILD, prefix=f"{loader}-{target}-"))
     print(f"Testing {loader} {target} in {folder}", flush=True)
     (folder / "mods").mkdir()
-    if args.ranged_ornithe:
+    if args.release_assets or args.ranged_ornithe:
         # Exercise the exact download under its Modrinth filename on each mapping set.
         installed = folder / "mods/GriefPrevention3D.jar"
-        shutil.copyfile(args.ranged_ornithe, installed)
+        source = staged_jar(args.release_assets, platform, game) if args.release_assets else args.ranged_ornithe
+        shutil.copyfile(source, installed)
+        print(f"Installed {installed.name} SHA-256 {hashlib.sha256(installed.read_bytes()).hexdigest()}", flush=True)
+    else:
+        artifact = BUILD / "libs" / f"GriefPrevention3D-{target}.jar"
+        installed = folder / "mods" / artifact.name
+        shutil.copyfile(artifact, installed)
+    ranged = platform.startswith("Ornithe") and (args.release_assets or args.ranged_ornithe)
+    if ranged:
         with ZipFile(installed) as archive:
             mod = json.loads(archive.read("fabric.mod.json"))
         if (mod["id"] != "griefprevention3d" or mod["environment"] != "server"
-                or mod["depends"]["minecraft"] != ["1.0.0-beta.7.3", "1.7.10"]):
+                or mod["depends"]["minecraft"] != ornithe_versions()):
             raise AssertionError(f"Expected the ranged Ornithe server JAR, got {mod}")
-        print(f"Ranged Ornithe SHA-256 {hashlib.sha256(installed.read_bytes()).hexdigest()}", flush=True)
     else:
-        artifact = BUILD / "libs" / f"GriefPrevention3D-{target}.jar"
-        verify(artifact, platform, game)
-        shutil.copy(artifact, folder / "mods")
-    shutil.copy(BUILD / "fixtures" / f"fixture-{target}.jar", folder / "mods")
+        verify(installed, platform, game)
+    shutil.copy(BUILD / "fixtures" / f"fixture-{fixture}.jar", folder / "mods")
     mod_ids = {}
     for mod in args.mod:
         with ZipFile(mod) as archive:
@@ -635,7 +728,7 @@ def check(args, loader, platform, game):
             raise ValueError(f"Duplicate mod filename {mod.name}")
         shutil.copy(mod, folder / "mods")
     paths = [str(path.resolve(strict=True)) for path in args.library]
-    server = BUILD / "minecraft" / ("BetaServer.jar" if beta else "ReleaseServer.jar")
+    server = game_server(game, args.offline)
     quilt = loader == "quilt"
     if args.profile and not quilt and not beta:
         # Fabric discovers logging libraries in an unordered set. Give it the
@@ -656,7 +749,7 @@ def check(args, loader, platform, game):
     flags = ["-Dgp3d.integrationTest=true"]
     if args.quilt_beta_overlay:
         calamus, = pinned({target}, offline=True)
-        flags.append(quilt_beta_overlay(server, calamus))
+        flags.append(quilt_beta_overlay(server, calamus, game))
     if args.delay_release_activation:
         flags.append("-Dgp3d.delayReleaseActivation=true")
     if args.quilt_copy_networking:
@@ -692,17 +785,18 @@ def check(args, loader, platform, game):
     # These disposable boundary tests use deliberately small rectangles and polygons.
     # Keep the same fixture-only limits through migration, including the offline identity marker
     # required whenever the data folder already contains a config at startup.
-    data.mkdir(parents=True)
-    (data / "identity.mode").write_text("name\n")
     limits = ("GriefPrevention:\n  Claims:\n    MinimumWidth: 1\n    MinimumArea: 1\n"
               "    ShapedMinimumArea: 1\n")
-    (data / "config.yml").write_text(limits)
+    if not args.defaults:
+        data.mkdir(parents=True)
+        (data / "identity.mode").write_text("name\n")
+        (data / "config.yml").write_text(limits)
     overrides = ("Messages:\n"
                  "  ClaimKitCooldown:\n"
                  "    Text: '&dNext kit in {0}.'\n"
                  "  NoContainersPermission: '&eChest protected by {0}'\n")
     for attempt in (0, 1):
-        if attempt:
+        if attempt and not args.defaults:
             # Recreate a pre-upgrade server from the first run's real claims, accounts and cooldowns.
             (data / "messages.yml").write_text(overrides, encoding="utf-8")
             previous.parent.mkdir(exist_ok=True)
@@ -737,27 +831,35 @@ def check(args, loader, platform, game):
             contents = log.read_text(errors="replace")
             if "[GP3D] Historical server ready" not in contents:
                 raise AssertionError(f"GP3D did not initialize, see {log}")
-            if args.ranged_ornithe:
+            if ranged:
+                if f"Loading Minecraft {game} with {loader.title()} Loader " not in contents:
+                    raise AssertionError(f"Expected {loader} on Minecraft {game}, see {log}")
                 adapter = ("beta" if beta else "release") + ("1" if platform == "OrnitheGen1" else "2")
                 selected = re.findall(r"\[GP3D\] Ornithe adapter (\w+)", contents)
                 if selected != [adapter]:
                     raise AssertionError(f"Expected only {adapter}, got {selected}, see {log}")
             if (data / "identity.mode").read_text().strip() != "name" or (previous / "identity.mode").exists():
                 raise AssertionError(f"Unexpected GP3D data location or identity mode, see {log}")
-            if (data / "config.yml").read_text() != limits:
+            config = (data / "config.yml").read_text(encoding="utf-8")
+            if args.defaults:
+                for key, value in (("MinimumWidth", 5), ("MinimumArea", 100), ("ShapedMinimumWidth", 1),
+                                   ("ShapedMinimumArea", 25), ("ClaimKitDelay", 86400)):
+                    if not re.search(rf"^ +{key}: {value}$", config, re.MULTILINE):
+                        raise AssertionError(f"Expected default {key} {value}, see {log}")
+            elif config != limits:
                 raise AssertionError(f"Fixture claim limits changed, see {log}")
             if not (data / "Lang/messages_en.yml").is_file() or not (data / "messages.yml").is_file():
                 raise AssertionError(f"Missing message resources, see {log}")
-            if attempt and (data / "messages.yml").read_text(encoding="utf-8") != overrides:
+            if attempt and not args.defaults and (data / "messages.yml").read_text(encoding="utf-8") != overrides:
                 raise AssertionError(f"Restart overwrote custom messages, see {log}")
-            if attempt and not (data / "alias.yml").is_file():
+            if attempt and not args.defaults and not (data / "alias.yml").is_file():
                 raise AssertionError(f"Existing aliases did not migrate, see {log}")
             if quilt_beta:
                 check_mod_list(contents, {"quilt_loader": quilt_version}, log)
                 if args.quilt_beta_overlay and "Loaded mapping namespaces: [intermediary, official]" not in contents:
                     raise AssertionError(f"Quilt did not select the Gen2 server mappings, see {log}")
-                # Quilt must produce the same 444 server class names as the independent
-                # Tiny Remapper build with the original Gen2 serverOfficial namespace.
+                # These Beta patches share all 444 intermediary server class names.
+                # Compare with the independent Tiny Remapper build of the compile-time target.
                 remapped, = folder.glob(".cache/quilt_loader/remappedJars/*/server-intermediary.jar")
                 with ZipFile(remapped) as actual, ZipFile(BUILD / "minecraft/BetaIntermediary.jar") as expected:
                     if ({n for n in actual.namelist() if n.endswith(".class")}
@@ -794,10 +896,17 @@ def check(args, loader, platform, game):
                     client_flags.append("-Dgp3d.delayBetaHandshake=true")
                 if args.quick:
                     client_flags.append("-Dgp3d.quick=true")
+                if args.defaults:
+                    client_flags.append("-Dgp3d.defaults=true")
+                    with (folder / "default-claims.tsv").open("w", encoding="utf-8") as script:
+                        for actor, action, *replies in default_claim_checks(attempt):
+                            if not isinstance(action, str):
+                                action = ",".join(map(str, action))
+                            print(actor, action, *replies, sep="\t", file=script)
                 subprocess.run([args.java, *client_flags, "-cp", client, "com.griefprevention.fixture.BetaClient", str(port), str(attempt)],
                                cwd=folder, check=True, timeout=55)
             else:
-                release_clients(port, attempt, log, "legacy-fabric-api" in mod_ids, args.quick)
+                release_clients(port, attempt, log, "legacy-fabric-api" in mod_ids, args.quick, args.defaults)
         finally:
             if process.poll() is None:
                 try:
@@ -812,6 +921,10 @@ def check(args, loader, platform, game):
         check_server_log(contents, log)
         if process.returncode:
             raise AssertionError(f"Server exited with {process.returncode}, see {log}")
+        if args.defaults:
+            print("Verified saved claims, balances and kit cooldown" if attempt else
+                  "Verified default limits, near and far clicks, subdivisions and shapes", flush=True)
+            continue
         if args.quick:
             print("Verified saved trust, revocation and abandonment" if attempt else
                   "Verified claim creation, denied chest and container trust", flush=True)
@@ -850,7 +963,7 @@ def check(args, loader, platform, game):
             splashes = re.findall(r"\[GP3D test\] verified splash (\w+)", contents)
             if splashes != expected:
                 raise AssertionError(f"Unexpected splash checks {splashes}, see {log}")
-    label = "quick " if args.quick else ""
+    label = "defaults " if args.defaults else "quick " if args.quick else ""
     print(f"PASS {label}{loader} {target} including restart", flush=True)
 
 
@@ -858,10 +971,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("java")
     parser.add_argument("--offline", action="store_true")
-    parser.add_argument("--target", help="Only run platforms whose name or Minecraft version contains this string")
-    parser.add_argument("--ranged-ornithe", type=Path, metavar="JAR",
+    parser.add_argument("--target", help="Select an exact game or full profile, otherwise match a substring")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--release-assets", type=Path, metavar="DIR",
+                        help="Test the three staged server downloads against their release manifest")
+    source.add_argument("--ranged-ornithe", type=Path, metavar="JAR",
                         help="Use one ranged server JAR for every selected Ornithe game, loader and generation")
-    parser.add_argument("--quick", action="store_true",
+    suite = parser.add_mutually_exclusive_group()
+    suite.add_argument("--defaults", action="store_true",
+                       help="Check the stock config, shovel, claim sizes, subdivisions and kit cooldown after restart")
+    suite.add_argument("--quick", action="store_true",
                         help="Run only the two-player claim, chest, trust and restart checks on baseline servers")
     parser.add_argument("--quilt-beta-loader", choices=QUILT_LOADERS,
                         help="Quilt loader for the dedicated Ornithe Gen2 Beta profile only")
@@ -870,46 +989,43 @@ if __name__ == "__main__":
     parser.add_argument("--delay-beta-handshake", action="store_true",
                         help="Wait 100 ms after connecting before the first packet on Ornithe Gen2 Beta")
     parser.add_argument("--delay-release-activation", action="store_true",
-                        help="Hold each 1.7.10 channel open across a full network tick before activation")
+                        help="Hold each 1.7.x release channel open across a full network tick before activation")
     parser.add_argument("--quilt-copy-networking", action="store_true",
                         help="Use Quilt's local JAR copy for the Beta OSL 0.18.0 networking module")
-    parser.add_argument("--eula", type=Path, help="Path to an existing accepted eula.txt for 1.7.10")
+    parser.add_argument("--eula", type=Path, help="Path to an existing accepted eula.txt for release servers")
     parser.add_argument("--mod", type=Path, action="append", default=[], help="Extra local mod JAR for a single target")
     parser.add_argument("--library", type=Path, action="append", default=[], help="Extra server classpath JAR for a single target")
     parser.add_argument("--profile", choices=("osl-0.18.0", "osl-0.18.0-legacy-api"),
-                        help="Ornithe Gen2 with OSL. Only 1.7.10 adds Lifecycle Events 0.6.1 and optionally Legacy Fabric API")
+                        help="Ornithe Gen2 with OSL. Release servers add Lifecycle Events 0.6.1 and optionally Legacy Fabric API")
     options = parser.parse_args()
-    selected = [row for row in MATRIX if not options.target or options.target in "-".join(row)]
-    if options.ranged_ornithe:
-        selected = [row for row in selected if row[1].startswith("Ornithe")]
-    if options.quick and (options.profile or options.mod or options.library or options.delay_release_activation):
-        parser.error("--quick only supports baseline servers")
+    selected = targets(options)
+    if (options.quick or options.defaults) and (options.profile or options.mod or options.library or options.delay_release_activation):
+        parser.error("--quick and --defaults only support baseline servers")
     if not selected:
         parser.error("No matching server")
-    if options.quilt_beta_loader and selected != [("quilt", "Ornithe", "b1.7.3")]:
-        parser.error("Select --target quilt-Ornithe-b1.7.3 for --quilt-beta-loader")
-    if options.quilt_beta_overlay and selected != [("quilt", "Ornithe", "b1.7.3")]:
-        parser.error("Select --target quilt-Ornithe-b1.7.3 for --quilt-beta-overlay")
-    if options.delay_beta_handshake and (len(selected) != 1 or selected[0][1:] != ("Ornithe", "b1.7.3")):
+    gen2_beta = len(selected) == 1 and selected[0][1] == "Ornithe" and selected[0][2] in ORNITHE_BETA
+    quilt_beta = gen2_beta and selected[0][0] == "quilt"
+    if (options.quilt_beta_loader or options.quilt_beta_overlay) and not quilt_beta:
+        parser.error("Select one Gen2 Quilt Beta target for the dedicated mappings")
+    if options.delay_beta_handshake and not gen2_beta:
         parser.error("Select one Ornithe Gen2 Beta target for --delay-beta-handshake")
-    if options.delay_release_activation and any(game != "1.7.10" for _, _, game in selected):
-        parser.error("Select only 1.7.10 targets for --delay-release-activation")
-    if options.quilt_copy_networking and (selected != [("quilt", "Ornithe", "b1.7.3")]
-                                          or options.profile != "osl-0.18.0"):
-        parser.error("Use --target quilt-Ornithe-b1.7.3 --profile osl-0.18.0 for --quilt-copy-networking")
+    if options.delay_release_activation and any(game.startswith("b") for _, _, game in selected):
+        parser.error("Select only release targets for --delay-release-activation")
+    if options.quilt_copy_networking and (not quilt_beta or options.profile != "osl-0.18.0"):
+        parser.error("Use a Gen2 Quilt Beta target with --profile osl-0.18.0 for --quilt-copy-networking")
     if (options.mod or options.library) and len(selected) != 1:
         parser.error("Choose a single --target for optional mods")
-    if any(game == "1.7.10" for _, _, game in selected):
+    if any(not game.startswith("b") for _, _, game in selected):
         if not options.eula or not options.eula.is_file() or "eula=true" not in options.eula.read_text().splitlines():
-            parser.error("1.7.10 requires --eula /path/to/accepted/eula.txt")
+            parser.error("Release servers require --eula /path/to/accepted/eula.txt")
     if options.profile:
         if len(selected) != 1 or selected[0][1] != "Ornithe":
             parser.error("Select a single Ornithe Gen2 server for an OSL profile")
         mods = {"osl018-mod"}
         libs = {"osl018-lib"}
-        if selected[0][2] == "b1.7.3":
+        if gen2_beta:
             if options.profile != "osl-0.18.0":
-                parser.error("Legacy Fabric API requires a 1.7.10 target")
+                parser.error("Legacy Fabric API requires a release target")
             libs.add("osl018-beta-lib")
         else:
             mods.add("osl018-release-mod")

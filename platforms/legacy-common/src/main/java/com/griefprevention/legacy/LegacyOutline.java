@@ -50,7 +50,7 @@ public final class LegacyOutline
             if (markers.size() < MAX_MARKERS)
                 markers.putIfAbsent(new OrthogonalPoint2i(end.x() - dx, end.z() - dz), LegacyMarker.NIB);
         }
-        int base = Math.max(b.minY(), y - 1);
+        int base = Math.min(b.maxY(), Math.max(b.minY(), y - 1));
         markers.forEach((column, marker) -> {
             BlockPoint point = project(column, base, b, surface);
             if (point != null) show.accept(point, marker);
@@ -107,7 +107,9 @@ public final class LegacyOutline
         // Find the local floor rather than projecting straight onto a roof above the viewer.
         int x = point.x(), y = base, z = point.z();
         if (surface == null) return new BlockPoint(x, y, z);
-        if (surface.solid(x, y, z))
+        // Commands supply the viewer's feet, while tools supply the clicked block.
+        // A floating floor can be solid at the click itself with only air below.
+        if (surface.solid(x, y, z) || (y < b.maxY() && surface.solid(x, y + 1, z)))
         {
             while (y < b.maxY() && y - base < SEARCH_HEIGHT && surface.solid(x, y + 1, z)) y++;
         }

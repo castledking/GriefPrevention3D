@@ -173,7 +173,7 @@ public final class BetaSmoke implements Closeable
                 if (REJECT_PROTOCOL != 0)
                 {
                     String reason = REJECT_PROTOCOL == 14 ? "org/bukkit/event/block/BlockPistonEvent"
-                            : "Expected Beta 1.7.3 cursor and inventory close methods";
+                            : "Expected known cursor and inventory close methods";
                     String output = read(log);
                     if (!output.contains(reason) || !output.contains("[GP3D] Claim protection unavailable")
                             || output.contains("[GP3D] Beta protection active"))
@@ -346,7 +346,7 @@ public final class BetaSmoke implements Closeable
         owner.build("100 100 100", true);
         guest.command("/deleteclaim", "§aClaim deleted.");
         guest.command("/ac", "§aAdministrative claims mode active.");
-        guest.command("/claim create 4", "§aClaim created!");
+        guest.command("/create 4", "§aClaim created!");
         guest.command("/bc", "§aReturned to basic claim creation mode.");
         guest.command("/adminclaimslist", ": x96, z96");
         guest.revokeAndClick(owner, "adminclaims", 54, 27);
@@ -610,6 +610,8 @@ public final class BetaSmoke implements Closeable
         drawL("Shaped subdivision created.");
         command("/abandonclaim", "§aClaim abandoned.");
 
+        command("/shapedsubdivide3d", "3D shaped subdivision mode.");
+        command("/3dshapedsubdivideclaim", "3D shaped subdivision mode.");
         command("/3dssc", "3D shaped subdivision mode.");
         ground(82, 101, 284, "Corner set.");
         selectSlot(1);

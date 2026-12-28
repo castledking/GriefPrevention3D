@@ -10,8 +10,6 @@ import net.minecraft.server.EntityHuman;
 import net.minecraft.server.EntityPlayer;
 import net.minecraft.server.IInventory;
 import net.minecraft.server.InventoryLargeChest;
-import net.minecraft.server.InventoryPlayer;
-import net.minecraft.server.ItemStack;
 import net.minecraft.server.TileEntity;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
@@ -22,8 +20,6 @@ import org.bukkit.entity.StorageMinecart;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.vehicle.VehicleMoveEvent;
 
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
 import java.util.AbstractSet;
 import java.util.Iterator;
@@ -41,21 +37,11 @@ final class BetaWindows
     private final Field second = half("c");
     private final Field blocked;
     private final LegacyClaims claims;
+    private final BetaInventory inventoryAccess;
 
-    BetaWindows(LegacyClaims claims)
+    BetaWindows(LegacyClaims claims, BetaInventory inventoryAccess)
     {
-        // Beta 1.8 still has y(), but it sends a cursor update instead of closing
-        // the window. Its j() returns void. Check the exact pair before login.
-        try
-        {
-            MethodHandles.Lookup lookup = MethodHandles.publicLookup();
-            lookup.findVirtual(InventoryPlayer.class, "j", MethodType.methodType(ItemStack.class));
-            lookup.findVirtual(EntityPlayer.class, "y", MethodType.methodType(void.class));
-        }
-        catch (ReflectiveOperationException error)
-        {
-            throw new IllegalStateException("Expected Beta 1.7.3 cursor and inventory close methods", error);
-        }
+        this.inventoryAccess = inventoryAccess;
         // All five hosts consult this set in Container.c(viewer) immediately before
         // processing a click. Verify its meaning, not just the obfuscated field name.
         try
@@ -126,7 +112,7 @@ final class BetaWindows
         EntityPlayer viewer = ((CraftPlayer) player).getHandle();
         try
         {
-            if (blockedViewers(viewer.activeContainer) instanceof TransactionGuard) close(viewer);
+            if (blockedViewers(viewer.activeContainer) instanceof TransactionGuard) inventoryAccess.close(viewer);
         }
         catch (IllegalAccessException error)
         {
@@ -156,7 +142,7 @@ final class BetaWindows
         // change and has no PlayerChangedWorldEvent. Close before the transfer.
         if (event.isCancelled() || event.getTo() == null || event.getTo().getWorld() == event.getPlayer().getWorld()) return;
         EntityPlayer viewer = ((CraftPlayer) event.getPlayer()).getHandle();
-        if (storage(viewer.activeContainer)) close(viewer);
+        if (storage(viewer.activeContainer)) inventoryAccess.close(viewer);
     }
 
     private static boolean storage(Container open)
@@ -198,7 +184,7 @@ final class BetaWindows
         if (!(inventory instanceof Entity) && allowed(inventory, actor, false)) return;
         if (!canTransact(handle, open, inventory, actor))
         {
-            close(handle);
+            inventoryAccess.close(handle);
             return;
         }
 
@@ -211,13 +197,13 @@ final class BetaWindows
                 blocked.set(open, new TransactionGuard(original, () -> {
                     if (handle.activeContainer != open) return false;
                     if (canTransact(handle, open, inventory, actor)) return true;
-                    close(handle);
+                    inventoryAccess.close(handle);
                     return false;
                 }));
         }
         catch (IllegalAccessException error)
         {
-            close(handle);
+            inventoryAccess.close(handle);
             throw new IllegalStateException(error);
         }
     }
@@ -229,20 +215,6 @@ final class BetaWindows
         if (inventory instanceof Entity && (((Entity) inventory).world != viewer.world || !open.b(viewer)))
             return false;
         return allowed(inventory, actor, true);
-    }
-
-    private static void close(EntityPlayer handle)
-    {
-        // A normal Beta close drops the carried stack. Return as much as fits to
-        // the player before closing. Only a leftover stack follows vanilla's drop path.
-        ItemStack carried = handle.inventory.j();
-        if (carried != null)
-        {
-            handle.inventory.pickup(carried);
-            if (carried.count == 0) handle.inventory.b((ItemStack) null);
-        }
-        handle.y(); // Send Packet101CloseWindow and reset the active container synchronously.
-        if (carried != null) handle.updateInventory(handle.defaultContainer);
     }
 
     private boolean allowed(IInventory inventory, UUID actor, boolean staff)

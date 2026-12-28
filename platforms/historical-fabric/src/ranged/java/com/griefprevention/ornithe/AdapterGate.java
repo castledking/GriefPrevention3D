@@ -16,14 +16,14 @@ public final class AdapterGate implements IMixinConfigPlugin {
     }
 
     private static String select() {
-        // Both games share the interaction manager's intermediary name within
-        // each generation. AlphaChunkStorage and Connection distinguish games.
+        // Every supported patch uses the same interaction manager name within
+        // each generation. AlphaChunkStorage and Connection distinguish the two eras.
         boolean gen1 = present("C_2128050");
         boolean gen2 = present("C_14230742");
         boolean beta = present(gen1 ? "C_3881094" : "C_72739095");
         boolean release = present(gen1 ? "C_4354908" : "C_05587068");
         if (gen1 == gen2 || beta == release) {
-            throw new MixinError("Expected exactly one Ornithe server mapping for Beta 1.7.3 or 1.7.10");
+            throw new MixinError("Expected one supported Ornithe server mapping for Beta 1.7.x or release 1.7.x");
         }
         return (beta ? "beta" : "release") + (gen1 ? "1" : "2");
     }

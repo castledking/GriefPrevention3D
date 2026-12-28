@@ -1,6 +1,6 @@
 # Legacy Minecraft compatibility
 
-**Development branch `feat/legacy-platforms`** · 20.0.0 release candidates · 2026-12-28
+20.0.0 release candidates · 2026-12-28
 
 The original test matrix was built on the 19.3.9 development checkout. Published 19.3.9 files do not include these changes. The new targets remain **experimental**. No new platform has full protection coverage or production approval. See [20.0.0 packaging](#packaging-and-release-policy) for the exact candidate set.
 
@@ -18,10 +18,14 @@ Use exactly the server profile shown. The JAR column omits the common `GriefPrev
 
 | Minecraft | Host and JVM | JAR | Highest evidence |
 | --- | --- | --- | --- |
-| Beta 1.7.3 | CraftBukkit 26bd45c2 / Bukkit 79ac053e and archived CraftBukkit b1092, Java 8 | Poseidon-b1.7.3 | Functional, two clients and restart |
-| Beta 1.7.3 | Project Poseidon 1.1.12-261108-0541-6943873, Java 8 | Poseidon-b1.7.3 | Functional, two clients and restart |
-| Beta 1.7.3 | Poseidon V2 2.0.0-rc-5, Java 25 | Poseidon-b1.7.3 | Functional, two clients and restart |
-| Beta 1.7.3 | UberBukkit 2.0.2-241217-1442-3a5552b, Java 8 | Poseidon-b1.7.3 | Functional, two clients and restart |
+| Beta 1.7.3 | CraftBukkit 26bd45c2 / Bukkit 79ac053e and archived CraftBukkit b1092, Java 8 | Bukkit | Functional, two clients and restart |
+| Beta 1.7.3 | Project Poseidon 1.1.12-261108-0541-6943873, Java 8 | Bukkit | Functional, two clients and restart |
+| Beta 1.7.3 | Poseidon V2 2.0.0-rc-5, Java 25 | Bukkit | Functional, two clients and restart |
+| Beta 1.7.3 | UberBukkit 2.0.2-241217-1442-3a5552b, Java 8 | Bukkit | Functional, two clients and restart |
+| Beta 1.8.1, 1.0–1.2.5 | [Selected CraftBukkit builds](poseidon/README.md#early-craftbukkit-player-and-inventory-tests), Java 8 | Bukkit | Functional, two clients, held items on trust revocation and restart |
+| 1.3.2–1.7.9 | [Selected CraftBukkit builds](#combined-bukkit-download), Java 8 | Bukkit | Functional, two clients, trust, chest access and restart |
+| Beta 1.7, 1.7.2, 1.7.3 and release 1.7.6–1.7.10 | Ornithe Gen1 and Gen2, Fabric 0.19.3 and Quilt 0.31.0-beta.9, Java 8 | Ornithe | [Fresh installs and extended protection with restart on all 32 profiles](historical-fabric/README.md#ranged-ornithe-verification) |
+| 1.7.6–1.7.10 | Legacy Fabric, Fabric 0.19.3, Java 8 | LegacyFabric | Functional, extended protection and fresh installs with restart |
 | Beta 1.7.3 | Ornithe Gen2, Fabric 0.19.3, Java 8 | Ornithe-b1.7.3 | Functional, three clients and restart |
 | Beta 1.7.3 | Ornithe Gen2 with [dedicated server mappings](historical-fabric/README.md#ornithe-gen2-beta-on-quilt), Quilt 0.30.2 and 0.31.0-beta.9, Java 8 | Ornithe-b1.7.3 | Functional with a dedicated classpath or an [extra Java 8 option](historical-fabric/README.md#existing-gen2-quilt-installation-on-java-8), three clients and restart. Stock mappings alone fail before mod loading |
 | Beta 1.7.3 | Ornithe Gen1 server, Fabric 0.19.3 and Quilt 0.31.0-beta.9, Java 8 | OrnitheGen1-b1.7.3 | Functional on each, three clients and restart |
@@ -363,29 +367,46 @@ python3 -B platforms/legacy-tests/modern/smoke.py 1.21.11 build/libs/GriefPreven
 
 The modern client task depends on the existing boot and linkage tasks. The standalone runner copies a matching test installation from the Gradle cache. Pass `--server-dir` if multiple builds are installed for a version. Use `--boot-only` to check only startup and `gpstatus`. See [protocol details for 26.2–26.4.1](legacy-tests/modern/README.md). The client tasks are opt-in and run separately from the normal CI suite.
 
+## Combined Bukkit download
+
+Use one `20.0.0+bukkit` JAR on all listed Bukkit-family hosts. The [early adapters](poseidon/README.md) handle old Bukkit events and player names. The regular plugin handles server builds with the modern placement API, including the tested 1.7.9 build. The download keeps the original main class and descriptor. The release check compares every file from the modern Bukkit split and all shared files from the Beta build with their copies in the merged archive. The Maven plugin and Thermos converter continue to use the modern split.
+
+The 20 additional tags match the SugarTab companion list. They represent specific releases. Support for the endpoints does not imply every intervening patch or fork works.
+
+| Minecraft releases | Evidence on the combined download |
+| --- | --- |
+| b1.7.3, b1.8.1, 1.0, 1.1, 1.2.2, 1.2.3, 1.2.4, 1.2.5 | [Two-player inventory and restart tests](poseidon/README.md#early-craftbukkit-player-and-inventory-tests), including both event systems on 1.1 |
+| 1.3.2, 1.4.2, 1.4.5, 1.4.6, 1.4.7, 1.5.1, 1.5.2, 1.6.2, 1.6.4 | A guest opened a chest in wilderness, lost access after claiming, regained it with trust and kept it over restart. Revocation blocked the guest again until abandonment. Hopper tests from 1.5.1 checked both transfer directions and same-claim and wilderness controls. |
+| 1.7.2, 1.7.5, 1.7.9 | [Shovel and 3D shaped child tests](poseidon/README.md#shaped-subdivision-tests), chest access at both height limits, trust, revocation and restart. Enable both shaped-claim flags for the 1.7.9 test. |
+
+The [Classic protection probes](poseidon/README.md#classic-physics-and-entity-tests) checked 336 block-physics outcomes across 14 builds and 105 potion collisions across 21 builds. The extra 1.3.1 b2340 test does not change the release tags. On 13 earlier builds the [two-player test](poseidon/README.md#early-craftbukkit-player-and-inventory-tests) checked all 12 private markers on a floating floor, placement and breaking at four trust levels, pistons and water.
+
+CraftBukkit 1.5.0 b2649 has hoppers without the required inventory transfer event. GP3D refused a test login and the release omits that version. On any upgrade between name-based and UUID-based servers, [migrate verified identities offline](poseidon/README.md) before switching. A shared JAR cannot establish which account owns an old name.
+
+The same combined file passed the 1.7.10 CraftBukkit, Spigot and PaperSpigot client and event suites, plus two-player tests on Spigot 1.8.8 and Paper, Purpur and Folia 1.21.11. Folia also passed concurrent creation and resize. These checks cover the exercised mechanics on the specified servers. They do not certify public authentication, every addon, or every protection event.
+
 ## Packaging and release policy
 
-Run `./gradlew -PlegacyPlatforms=true :stageReleaseAssets` with JDK 21 and Python 3. The [stager](legacy-tests/release_assets.py) writes thirteen Java JARs for GitHub and a manifest named `GriefPrevention3D-20.0.0.json` under `build/release-assets/`. It checks the source reports, content hashes and decimal 5 MB limit before replacing a build. The manifest records the byte count and SHA-256 of every JAR. Its nine Modrinth entries also specify the game tags, loader, environment, channel, download filename and both version fields. Staging has no network publication step. CASTLEDCODEX independently validates this set and handles any future publication.
+Run `./gradlew -PlegacyPlatforms=true :stageReleaseAssets` with JDK 21 and Python 3. The [stager](legacy-tests/release_assets.py) writes twelve Java JARs for GitHub and a manifest named `GriefPrevention3D-20.0.0.json` under `build/release-assets/`. It checks the source reports, content hashes and decimal 5 MB limit before replacing a build. The manifest records the byte count and SHA-256 of every JAR. Its eight Modrinth entries also specify the game tags, loader, environment, channel, download filename and both version fields. Staging has no network publication step. CASTLEDCODEX independently validates this set and handles any future publication.
 
 | Modrinth name and version | Minecraft targets | Installation |
 | --- | --- | --- |
-| `20.0.0+bukkit` | 78 tags, 1.7.10 through 26.4.1 | `GriefPrevention3D.jar` in `plugins/` on Bukkit, Spigot, Paper, Purpur or Folia, where available |
+| `20.0.0+bukkit` | 98 tags, [Beta and early releases](#combined-bukkit-download) plus 1.7.10 through 26.4.1 | `GriefPrevention3D.jar` in `plugins/` on Bukkit, Spigot, Paper, Purpur or Folia, where available |
 | `20.0.0+fabric` | 50 tags, 1.14 through 26.4.1 | Fabric JAR, matching Fabric API and optional EconomyCraft |
 | `20.0.0+neoforge` | 1.20.2–1.21.11, 26.1.2, 26.2 and 26.3 | NeoForge JAR |
 | `20.0.0+babric` | Beta 1.7.3 | Babric JAR with Babric mappings |
 | `20.0.0+quilt` | [14 exact versions](quilt-26.4/README.md#ranged-quilt-candidate) | Quilt JAR. Add matching Fabric API through 26.3. Omit it for 26.4 and 26.4.1. |
-| `20.0.0+legacy-fabric` | 1.7.10 | LegacyFabric JAR with Legacy Fabric mappings |
+| `20.0.0+legacy-fabric` | 1.7.6–1.7.10 | LegacyFabric JAR with Legacy Fabric mappings |
 | `20.0.0+forge` | 1.7.10 | Native Forge 1614 JAR in `mods/`, matching Forge client |
-| `20.0.0+bukkit-b1.7.3` | Beta 1.7.3 | Poseidon JAR in `plugins/` for historical CraftBukkit, Poseidon or UberBukkit |
-| `20.0.0+ornithe` | Beta 1.7.3 and 1.7.10 | One [Ornithe JAR](historical-fabric/README.md#ranged-ornithe-verification) for both games and both mapping generations |
+| `20.0.0+ornithe` | Beta 1.7, 1.7.2, 1.7.3 and release 1.7.6–1.7.10 | One [Ornithe JAR](historical-fabric/README.md#ranged-ornithe-verification) for eight games and both mapping generations |
 
-All nine Modrinth entries use the Release channel and dedicated server environment. Select the loader and game before downloading. The public filename is always `GriefPrevention3D.jar`. Only the Fabric entry declares Fabric API and EconomyCraft dependencies. Follow the separate instructions for older Quilt installations. SpigotMC points to the [Modrinth downloads](https://modrinth.com/plugin/griefprevention-3d#download).
+All eight Modrinth entries use the Release channel and dedicated server environment. Select the loader and game before downloading. The public filename is always `GriefPrevention3D.jar`. Only the Fabric entry declares Fabric API and EconomyCraft dependencies. Follow the separate instructions for older Quilt installations. SpigotMC points to the [Modrinth downloads](https://modrinth.com/plugin/griefprevention-3d#download).
 
 GitHub uses platform and version names. Its four extra Ornithe files are for installations pinned to a particular game and mapping generation. On Beta, Gen2 Quilt still needs the [server mappings overlay](historical-fabric/README.md#ornithe-gen2-beta-on-quilt). The experimental [Endstone wheel](endstone/README.md) is a GitHub-only asset labeled `20.0.0+bedrock`.
 
-Install only the matching JAR. The 20.0.0 Universal archive is a local reference only. At 5,659,697 bytes it exceeds both the 5,000,000-byte distribution budget and the old single-file host limit (5,639,043 bytes). `:checkUniversalJar` still rejects that upload. Use `./gradlew :checkSplitJars` with JDK 21 and Python 3. It runs `:checkUniversalContents` and the [split verifier](legacy-tests/split.py) to check adapter isolation, content parity and the 5 MB cap per JAR. The NeoForge comparison uses the unchanged base JAR and checks the extra login files and split hash against the [login verifier](neoforge-26.4-compat/verify.py). A 5,000,001-byte test input failed as expected. `:checkUniversal` also runs boot and linkage checks.
+Install only the matching JAR. The 20.0.0 Universal archive is a local reference only. At about 5.66 MB it exceeds both the 5,000,000-byte distribution budget and the old single-file host limit (5,639,043 bytes). `:checkUniversalJar` still rejects that upload. Use `./gradlew :checkSplitJars` with JDK 21 and Python 3. It runs `:checkUniversalContents` and the [split verifier](legacy-tests/split.py) to check adapter isolation, content parity and the 5 MB cap per JAR. The NeoForge comparison uses the unchanged base JAR and checks the extra login files and split hash against the [login verifier](neoforge-26.4-compat/verify.py). A 5,000,001-byte test input failed as expected. `:checkUniversal` also runs boot and linkage checks.
 
-The split development builds measured 1,717,978 bytes for Bukkit, 3,173,340 for Fabric and 2,610,651 for NeoForge. Quilt measured 1,325,125 bytes for the standalone 26.4 adapter and 3,558,660 bytes for the 14-version JAR. The rebuilt ranged Quilt JAR passed client and restart checks on all 14 versions, including inventory permissions on 1.14.4, 1.15.2 and 1.16.5 and two-player protection checks on 26.2 through 26.4.1.
+The staged downloads measured about 2.04 MB for Bukkit, 3.17 MB for Fabric and 2.61 MB for NeoForge. Quilt measured 1,325,125 bytes for the standalone 26.4 adapter and about 3.56 MB for the 14-version JAR. The rebuilt ranged Quilt JAR passed client and restart checks on all 14 versions, including inventory permissions on 1.14.4, 1.15.2 and 1.16.5 and two-player protection checks on 26.2 through 26.4.1.
 
 On December 28 the reference JAR built before the Bukkit ceiling fix passed dedicated startup and runtime linkage on all 50 configured Fabric versions and 22 NeoForge versions. The split JARs also passed claim creation and restart with a protocol client on all 50 Fabric versions and the 20 listed NeoForge versions through 26.3. Separate [two-player tests](legacy-tests/modern/README.md) exercised the split Fabric JAR on 26.4.1, the dedicated Quilt adapter on 26.4.1 and the split NeoForge JAR on 26.3. Each passed shaped subdivisions, nested subdivisions, glow, protection and claim kits through restart.
 
@@ -393,7 +414,7 @@ All ten historical Fabric and Quilt profiles passed gameplay and restart. The se
 
 The [NeoForge 26.4.x login hold](neoforge-26.4-compat/README.md#december-28-retest) remains in effect pending wider client and networking coverage.
 
-The split report covers only the new 1.7.10 tag for Bukkit. The final Bukkit listing combines that tag with the established Bukkit family and the remaining release tags through 26.4.1. This range does not imply testing every possible server fork on every tag.
+The split report checks the modern Bukkit input. The release stager checks the combined Bukkit file and supplies the full tag list.
 
 **Candidate evidence.** Before adding claim kits, the staged Fabric and NeoForge JARs passed claim creation and restart on all 50 and 20 listed versions. NeoForge 1.21.2 needed a rerun after the first JVM timed out during shutdown following the world save. The [Quilt tests](quilt-26.4/README.md#200-test-results) covered 14 versions. Two-player protection tests covered Fabric and Quilt 26.2–26.4.1 and NeoForge 26.2–26.3. Paper 26.4.1 build 91 passed claim creation, chest denial, trust persistence, revocation, resizing and abandonment with two protocol clients. The protocol tests do not verify graphical rendering.
 

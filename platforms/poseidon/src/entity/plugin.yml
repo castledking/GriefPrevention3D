@@ -1,0 +1,7 @@
+name: GP3DClassicEntityFixture
+main: ClassicEntities
+version: '1'
+depend: [GriefPrevention3D]
+commands:
+  midentities:
+    description: Disposable server entity protection checks

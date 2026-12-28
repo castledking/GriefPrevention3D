@@ -1,0 +1,6 @@
+name: MidFixture
+main: MidFixture
+version: 1
+commands:
+  midtest:
+    description: Set up a disposable physics test world

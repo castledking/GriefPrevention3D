@@ -450,6 +450,36 @@ configurations.named("compatModernCompileClasspath") {
 
 apply(from = "platforms/bukkit-1.7.10/verification.gradle.kts")
 if (findProject(":historical-fabric") != null) {
+    // Preserve one Bukkit entry point and one copy of the core. The two older event
+    // implementations share tools and storage, but compile against incompatible APIs.
+    val earlyBukkitPayload by configurations.creating {
+        isCanBeConsumed = false
+        isTransitive = false
+    }
+    dependencies.add(earlyBukkitPayload.name, dependencies.project(mapOf("path" to ":poseidon", "configuration" to "runtimeElements")))
+    val classicBukkit = sourceSets.create("classicBukkit") {
+        java.srcDir("platforms/poseidon/src/classic/java")
+        compileClasspath += earlyBukkitPayload
+    }
+    dependencies.add(classicBukkit.compileOnlyConfigurationName, "org.bukkit:bukkit:$legacyBukkitVersion-R0.1-SNAPSHOT")
+    // Layer the release download over the checked Bukkit split. Keep the modern Maven
+    // artifact, the Thermos converter and the multi-loader reference archive isolated.
+    val releaseBukkitJar by tasks.registering(Jar::class) {
+        archiveFileName.set("GriefPrevention3D.jar")
+        destinationDirectory.set(layout.buildDirectory.dir("combined-bukkit"))
+        duplicatesStrategy = DuplicatesStrategy.FAIL
+        from(tasks.jar.flatMap { it.archiveFile }.map { zipTree(it.asFile) }) {
+            exclude("META-INF/MANIFEST.MF")
+        }
+        from(classicBukkit.output)
+        dependsOn(earlyBukkitPayload)
+        from({ earlyBukkitPayload.map(::zipTree) }) {
+            include("com/griefprevention/poseidon/**", "com/griefprevention/legacy/**",
+                "gp3d-locales.txt", "gp3d-legacy.properties", "legacy-messages.yml", "beta-config.yml", "Lang/**")
+            exclude("com/griefprevention/poseidon/PoseidonPlugin.class")
+        }
+    }
+
     tasks.register<Exec>("checkLegacyPlatforms") {
         group = "verification"
         description = "Test shared legacy behavior and verify isolated server artifacts and candidate metadata."
@@ -462,7 +492,7 @@ if (findProject(":historical-fabric") != null) {
         tasks.register<Exec>("stageReleaseAssets") {
             group = "distribution"
             description = "Stage checked server JARs and offline Modrinth metadata for CASTLEDCODEX."
-            dependsOn("checkPomVersion", "checkSplitJars", "checkLegacyPlatforms",
+            dependsOn("checkPomVersion", "checkSplitJars", "checkLegacyPlatforms", releaseBukkitJar,
                 ":historical-fabric:checkRangedOrnithe", ":quilt-26.4:checkRangedQuilt")
             commandLine("python3", "-B", "platforms/legacy-tests/release_assets.py", project.version.toString())
         }
@@ -470,7 +500,7 @@ if (findProject(":historical-fabric") != null) {
     tasks.register("checkLegacyServers") {
         group = "verification"
         description = "Run the loopback Poseidon, historical loader and Forge suites with -PlegacyEula=..."
-        dependsOn("checkLegacyPlatforms", ":poseidon:smokePoseidon", ":historical-fabric:checkHistoricalServers",
+        dependsOn("checkLegacyPlatforms", ":poseidon:smokeMergedBukkit", ":historical-fabric:checkHistoricalServers",
             ":forge-1.7.10:checkForgeServer", ":forge-1.7.10:checkForgeTools")
     }
 }

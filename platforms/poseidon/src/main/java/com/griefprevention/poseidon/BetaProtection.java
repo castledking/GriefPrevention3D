@@ -1,6 +1,5 @@
 package com.griefprevention.poseidon;
 
-import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.legacy.LegacyClaims;
 import com.griefprevention.messages.MessageKey;
 import org.bukkit.Location;
@@ -57,12 +56,12 @@ import java.util.function.Predicate;
 final class BetaProtection implements Listener
 {
     private static final BlockFace[] HORIZONTAL = {BlockFace.NORTH, BlockFace.SOUTH, BlockFace.WEST, BlockFace.EAST};
-    private final PoseidonPlugin plugin;
+    private final BetaRuntime plugin;
     private final LegacyClaims claims;
     private final BetaWindows windows;
     private Egg hatchingEgg;
 
-    BetaProtection(PoseidonPlugin plugin, LegacyClaims claims, BetaWindows windows)
+    BetaProtection(BetaRuntime plugin, LegacyClaims claims, BetaWindows windows)
     {
         this.plugin = plugin;
         this.claims = claims;
@@ -76,7 +75,7 @@ final class BetaProtection implements Listener
         protect(Event.Type.BLOCK_DAMAGE, BlockDamageEvent.class, e -> build(e.getPlayer(), e.getBlock()));
         protect(Event.Type.SIGN_CHANGE, SignChangeEvent.class, e -> build(e.getPlayer(), e.getBlock()));
         protect(Event.Type.PLAYER_INTERACT, PlayerInteractEvent.class, this::interact);
-        protect(Event.Type.PLAYER_DROP_ITEM, PlayerDropItemEvent.class, this::drop);
+        protect(Event.Type.PLAYER_DROP_ITEM, PlayerDropItemEvent.class, plugin::allowDrop);
         protect(Event.Type.PLAYER_BUCKET_FILL, PlayerBucketFillEvent.class, e -> build(e.getPlayer(), e.getBlockClicked()));
         protect(Event.Type.PLAYER_BUCKET_EMPTY, PlayerBucketEmptyEvent.class,
                 e -> build(e.getPlayer(), e.getBlockClicked().getRelative(e.getBlockFace())));
@@ -88,8 +87,8 @@ final class BetaProtection implements Listener
             return claims.canCross(world(source), source.getX(), source.getY(), source.getZ(),
                     target.getX(), target.getY(), target.getZ());
         });
-        plugin.getServer().getPluginManager().registerEvent(Event.Type.PLAYER_EGG_THROW, this,
-                (listener, raw) -> hatch((PlayerEggThrowEvent) raw), Event.Priority.Highest, plugin);
+        plugin.host.getServer().getPluginManager().registerEvent(Event.Type.PLAYER_EGG_THROW, this,
+                (listener, raw) -> hatch((PlayerEggThrowEvent) raw), Event.Priority.Highest, plugin.host);
         protect(Event.Type.CREATURE_SPAWN, CreatureSpawnEvent.class, this::spawn);
         protect(Event.Type.BLOCK_PISTON_EXTEND, BlockPistonExtendEvent.class, e -> piston(e, e.getLength() + 1));
         protect(Event.Type.BLOCK_PISTON_RETRACT, BlockPistonRetractEvent.class, e -> piston(e, e.isSticky() ? 2 : 1));
@@ -99,7 +98,7 @@ final class BetaProtection implements Listener
                 e -> e.getNewState().getTypeId() != 51 || !claimed(e.getBlock()));
         // Beta ignites blocks *before* EntityExplodeEvent. Remove only the incendiary flag at prime time.
         protect(Event.Type.EXPLOSION_PRIME, ExplosionPrimeEvent.class, e -> {
-            if (e.getFire() && nearClaim(e.getEntity().getLocation(), e.getRadius(), 0)) e.setFire(false);
+            if (e.getFire() && plugin.nearClaim(e.getEntity().getLocation(), e.getRadius(), 0)) e.setFire(false);
             return true;
         });
         // Some early CraftBukkit builds ignore edits to blockList(). Cancel the whole blast.
@@ -133,7 +132,7 @@ final class BetaProtection implements Listener
 
     private <T extends Event & Cancellable> void protect(Event.Type type, Class<T> eventClass, Predicate<T> allow)
     {
-        plugin.getServer().getPluginManager().registerEvent(type, this, (listener, raw) -> {
+        plugin.host.getServer().getPluginManager().registerEvent(type, this, (listener, raw) -> {
             T event = eventClass.cast(raw);
             // Bukkit can mark an air click cancelled solely because no block was hit.
             if (event.isCancelled() && !(event instanceof PlayerInteractEvent
@@ -148,7 +147,7 @@ final class BetaProtection implements Listener
                 event.setCancelled(true);
                 throw failure;
             }
-        }, Event.Priority.Highest, plugin);
+        }, Event.Priority.Highest, plugin.host);
     }
 
     private static String world(Block block)
@@ -215,23 +214,8 @@ final class BetaProtection implements Listener
         // Beta fires a single place event even when a door or bed writes a second block.
         int type = BetaBlocks.type(b);
         if (type == 54) return checkChest(b, other -> build(player, other));
-        Block other = partner(b, type);
+        Block other = plugin.partner(b, type);
         return other == null || build(player, other);
-    }
-
-    private static Block partner(Block b, int id)
-    {
-        if (id != 26 && id != 64 && id != 71) return null;
-        int data = BetaBlocks.data(b);
-        int offset = (data & 8) == 0 ? 1 : -1;
-        if (id != 26) return b.getRelative(0, offset, 0);
-        switch (data & 3)
-        {
-            case 0: return b.getRelative(0, 0, offset);
-            case 1: return b.getRelative(-offset, 0, 0);
-            case 2: return b.getRelative(0, 0, -offset);
-            default: return b.getRelative(offset, 0, 0);
-        }
     }
 
     private static boolean checkChest(Block chest, Predicate<Block> allowed)
@@ -242,22 +226,6 @@ final class BetaProtection implements Listener
             if (BetaBlocks.type(neighbor) == 54 && !allowed.test(neighbor)) return false;
         }
         return true;
-    }
-
-    private boolean drop(PlayerDropItemEvent event)
-    {
-        Player player = event.getPlayer();
-        if (!plugin.scrollClick(player, false)) return true;
-        // Q removes one item from the hand before this event. A cursor drop can contain an
-        // entire stack. Original CraftBukkit returns only one item when such a drop is vetoed.
-        org.bukkit.inventory.ItemStack dropped = event.getItemDrop().getItemStack();
-        if (dropped.getAmount() != 1) return true;
-        org.bukkit.inventory.ItemStack hand = player.getItemInHand();
-        // Only cancel if the host can put the item back. A full inventory may have no room
-        // for an unrelated item dropped from the cursor.
-        if (hand == null || hand.getTypeId() == 0) return false;
-        return hand.getTypeId() != dropped.getTypeId() || hand.getDurability() != dropped.getDurability()
-                || hand.getAmount() >= hand.getMaxStackSize();
     }
 
     private boolean interact(PlayerInteractEvent event)
@@ -291,27 +259,16 @@ final class BetaProtection implements Listener
                 // Nether beds explode without a prime event. The center can be two blocks
                 // beyond the clicked half, and the blast has strength five.
                 if (event.getAction() == Action.RIGHT_CLICK_BLOCK && b.getWorld().getEnvironment() != World.Environment.NORMAL
-                        && nearClaim(b.getLocation(), 5, 2)) return false;
-                return access(player, b) && access(player, partner(b, type));
+                        && plugin.nearClaim(b.getLocation(), 5, 2)) return false;
+                return access(player, b) && access(player, plugin.partner(b, type));
             case 64: case 71: // doors
-                return access(player, b) && access(player, partner(b, type));
+                return access(player, b) && access(player, plugin.partner(b, type));
             case 69: case 70: case 72: case 77: case 96: // lever, plates, button, trapdoor
                 return access(player, b);
             default:
                 // Includes trampling soil, tuning note blocks and changing repeater delay.
                 return build(player, b);
         }
-    }
-
-    private boolean nearClaim(Location at, float strength, int offset)
-    {
-        // In air each ray spends 0.75 energy per block and starts at up to 1.3 times
-        // the blast strength. Bound the query even for a plugin-supplied explosion.
-        if (!Float.isFinite(strength) || strength < 0 || strength > 64) return true;
-        int r = (int) Math.ceil(2 * strength) + offset;
-        int x = at.getBlockX(), y = at.getBlockY(), z = at.getBlockZ();
-        return claims.intersects(at.getWorld().getName(), ClaimBounds.rectangle(
-                x - r, y - r, z - r, x + r, y + r, z + r));
     }
 
     private boolean flow(BlockFromToEvent event)
@@ -330,7 +287,7 @@ final class BetaProtection implements Listener
         event.setHatching(false);
         if (!build(plugin.actor(event.getPlayer()), egg.getLocation())) return;
         hatchingEgg = egg;
-        plugin.getServer().getScheduler().scheduleSyncDelayedTask(plugin, () -> {
+        plugin.host.getServer().getScheduler().scheduleSyncDelayedTask(plugin.host, () -> {
             if (hatchingEgg == egg) hatchingEgg = null;
         }, 1);
         event.setHatching(true);

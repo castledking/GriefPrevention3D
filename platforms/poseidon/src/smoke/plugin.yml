@@ -1,7 +1,7 @@
 name: GP3DTestFixture
 main: com.griefprevention.poseidon.BetaFixture
 version: '1'
-depend: [GriefPrevention3D-Beta]
+softdepend: [GriefPrevention3D-Beta, GriefPrevention3D]
 commands:
   gpfixture:
     description: Disposable loopback integration test only

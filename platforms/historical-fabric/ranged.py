@@ -5,14 +5,17 @@ from pathlib import Path
 import sys
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
+from server_libraries import ORNITHE_GAMES, ornithe_versions
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "legacy-tests"))
 from artifacts import MAPPINGS, ROOT, verify
 
 SOURCE = "com/griefprevention/historical/"
 PREFIX = "com/griefprevention/ornithe/"
 GATE = PREFIX + "AdapterGate"
-GAMES = {"beta": "b1.7.3", "release": "1.7.10"}
-# The required target which distinguishes the two games within each mapping generation.
+# Remap once per era and generation. The same Calamus names cover the tested patches.
+BUILD_GAMES = {"beta": "b1.7.3", "release": "1.7.10"}
+# The required target which distinguishes the two eras within each mapping generation.
 MARKERS = {"beta1": "C_3881094", "beta2": "C_72739095", "release1": "C_4354908", "release2": "C_05587068"}
 
 
@@ -29,7 +32,7 @@ def build(gate, version):
     files = {GATE + ".class": gate.read_bytes()}
     configs = []
     common = None
-    for era, game in GAMES.items():
+    for era, game in BUILD_GAMES.items():
         for gen, platform in (("1", "OrnitheGen1"), ("2", "Ornithe")):
             key = era + gen
             target = PREFIX + key + "/"
@@ -64,7 +67,7 @@ def build(gate, version):
     require(not common.keys() & files.keys(), "Shared payload overlaps Ornithe adapters")
     files.update(common)
     mod.update(name="GriefPrevention3D (Ornithe, experimental)", mixins=configs)
-    mod["depends"]["minecraft"] = ["1.0.0-beta.7.3", "1.7.10"]
+    mod["depends"]["minecraft"] = ornithe_versions()
     files["fabric.mod.json"] = encoded(mod)
     output = Path(f"build/libs/GriefPrevention3D-Ornithe-{version}.jar")
     with ZipFile(output, "w") as archive:
@@ -78,7 +81,7 @@ def build(gate, version):
         "path": str(output.resolve().relative_to(ROOT)), "bytes": output.stat().st_size,
         "sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
         "github": {"name": output.name, "label": "Ornithe servers, Gen1 and Gen2"},
-        "modrinth": {"game_versions": list(GAMES.values()), "loaders": ["ornithe"], "version_type": "release"},
+        "modrinth": {"game_versions": list(ORNITHE_GAMES), "loaders": ["ornithe"], "version_type": "release"},
     }
 
 

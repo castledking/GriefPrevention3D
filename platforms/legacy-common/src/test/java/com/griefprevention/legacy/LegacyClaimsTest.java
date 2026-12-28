@@ -323,6 +323,19 @@ class LegacyClaimsTest
         for (BlockPoint p : markers) assertEquals(63 + p.x(), p.y());
     }
 
+    @Test void aSingleLayerPlatformIsVisibleFromBothTheClickedBlockAndThePlayersFeet()
+    {
+        ok("claim 4");
+        for (int y : new int[]{63, 64})
+        {
+            markers.clear();
+            assertTrue(claims.command(alice, false, "world", 0, y, 0, new String[]{"show"},
+                    replies::add, markers::add, (x, h, z) -> h == 63 || h == 60 || h == 70));
+            assertEquals(12, markers.size());
+            for (BlockPoint p : markers) assertEquals(63, p.y());
+        }
+    }
+
     @Test void largeRectanglesStillUseTwelveMarkers()
     {
         assertTrue(claims.command(alice, true, "world", 0, 64, 0,

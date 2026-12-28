@@ -19,18 +19,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static com.griefprevention.poseidon.PoseidonPlugin.send;
+import static com.griefprevention.poseidon.EarlyBukkit.send;
 
 /** One private, replaceable set of client-side markers for each viewer. */
 final class BetaInspection
 {
-    private final PoseidonPlugin plugin;
+    private final EarlyBukkit plugin;
     private final LegacyClaims claims;
     private final BetaSettings settings;
     private final Map<Player, Runnable> previews = new IdentityHashMap<>();
     private final Map<Player, Long> lastError = new IdentityHashMap<>();
 
-    BetaInspection(PoseidonPlugin plugin, LegacyClaims claims, BetaSettings settings)
+    BetaInspection(EarlyBukkit plugin, LegacyClaims claims, BetaSettings settings)
     {
         this.plugin = plugin;
         this.claims = claims;
@@ -94,7 +94,7 @@ final class BetaInspection
         }
         else
         {
-            if (target == null) target = target(player.getEyeLocation(), settings.distance);
+            if (target == null) target = target(player.getEyeLocation(), settings.distance, plugin.maxY);
             ClaimSnapshot claim = target == null ? null : at(target);
             if (target == null) error(player, text(MessageKey.TOO_FAR_AWAY));
             else if (claim == null) send(player, "§b" + text(MessageKey.BLOCK_NOT_CLAIMED));
@@ -110,7 +110,7 @@ final class BetaInspection
         show(player, world, points);
     }
 
-    private static void outline(World world, ClaimSnapshot claim, int y, Map<BlockPoint, LegacyMarker> points)
+    private void outline(World world, ClaimSnapshot claim, int y, Map<BlockPoint, LegacyMarker> points)
     {
         LegacyOutline.show(claim, y, (point, marker) -> {
             if (points.size() >= LegacyOutline.MAX_MARKERS || !world.isChunkLoaded(point.x() >> 4, point.z() >> 4)) return;
@@ -143,29 +143,29 @@ final class BetaInspection
     // before the caller can check its state, so test the coordinates first.
     static Location target(Location eye, int distance)
     {
+        return target(eye, distance, 127);
+    }
+
+    static Location target(Location eye, int distance, int maxY)
+    {
         World world = eye.getWorld();
         Vector look = eye.getDirection();
         BlockPoint hit = LegacyTarget.trace((x, y, z) ->
-                y < 0 || y >= 128 || !world.isChunkLoaded(x >> 4, z >> 4) ? -1 : world.getBlockTypeIdAt(x, y, z),
+                y < 0 || y > maxY || !world.isChunkLoaded(x >> 4, z >> 4) ? -1 : world.getBlockTypeIdAt(x, y, z),
                 distance, eye.getX(), eye.getY(), eye.getZ(), look.getX(), look.getY(), look.getZ());
         return hit == null ? null : new Location(world, hit.x(), hit.y(), hit.z());
     }
 
-    private static boolean solid(World world, int x, int y, int z)
+    private boolean solid(World world, int x, int y, int z)
     {
-        if (y < 0 || y > 127 || !world.isChunkLoaded(x >> 4, z >> 4)) return false;
-        // Beta's Bukkit Material lacks isSolid. Use the same server block table as the world.
-        int type = world.getBlockTypeIdAt(x, y, z);
-        net.minecraft.server.Block[] blocks = net.minecraft.server.Block.byId;
-        if (type <= 0 || type >= blocks.length || blocks[type] == null) return false;
-        net.minecraft.server.Material material = blocks[type].material;
-        return material.isSolid() || material.isLiquid();
+        if (y < 0 || y > plugin.maxY || !world.isChunkLoaded(x >> 4, z >> 4)) return false;
+        return plugin.solid(world, x, y, z);
     }
 
     private void show(Player player, World world, Map<BlockPoint, LegacyMarker> points)
     {
         clear(player);
-        points.keySet().removeIf(point -> point.y() < 0 || point.y() > 127
+        points.keySet().removeIf(point -> point.y() < 0 || point.y() > plugin.maxY
                 || !world.isChunkLoaded(point.x() >> 4, point.z() >> 4));
         if (points.isEmpty()) return;
         points.forEach((point, marker) -> player.sendBlockChange(
@@ -176,11 +176,11 @@ final class BetaInspection
             {
                 if (!world.isChunkLoaded(point.x() >> 4, point.z() >> 4)) continue;
                 Block block = world.getBlockAt(point.x(), point.y(), point.z());
-                player.sendBlockChange(block.getLocation(), BetaBlocks.type(block), BetaBlocks.data(block));
+                player.sendBlockChange(block.getLocation(), world.getBlockTypeIdAt(point.x(), point.y(), point.z()), plugin.data(block));
             }
         };
         previews.put(player, restore);
-        plugin.getServer().getScheduler().scheduleSyncDelayedTask(plugin, () -> {
+        plugin.host.getServer().getScheduler().scheduleSyncDelayedTask(plugin.host, () -> {
             if (previews.remove(player, restore)) restore.run();
         }, settings.visualizationTicks);
     }

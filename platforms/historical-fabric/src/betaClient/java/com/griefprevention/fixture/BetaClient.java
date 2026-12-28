@@ -511,11 +511,35 @@ public final class BetaClient implements Closeable
         owner.command("/claim abandon", "§aClaim abandoned.");
     }
 
+    /** Replay the same fresh-install actions and replies as the protocol 5 client. */
+    private static void defaults(BetaClient owner, BetaClient guest) throws IOException
+    {
+        for (String line : Files.readAllLines(Paths.get("default-claims.tsv")))
+        {
+            String[] step = line.split("\t");
+            BetaClient player = step[0].equals("owner") ? owner : guest;
+            if (step[1].startsWith("/"))
+                player.send(new ChatMessagePacket(step[1]));
+            else
+            {
+                String[] hit = step[1].split(",");
+                player.use(Integer.parseInt(hit[0]), Integer.parseInt(hit[1]),
+                        Integer.parseInt(hit[2]), Integer.parseInt(hit[3]));
+            }
+            for (int i = 2; i < step.length; i++) player.chat(step[i]);
+        }
+    }
+
     public static void main(String[] args) throws IOException
     {
         int port = Integer.parseInt(args[0]);
         try (BetaClient owner = new BetaClient(port, "ClaimOwner"); BetaClient guest = new BetaClient(port, "GuestTester"))
         {
+            if (Boolean.getBoolean("gp3d.defaults"))
+            {
+                defaults(owner, guest);
+                return;
+            }
             if (Boolean.getBoolean("gp3d.quick"))
             {
                 owner.fixture("prepare");

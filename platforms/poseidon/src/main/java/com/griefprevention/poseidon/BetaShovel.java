@@ -17,7 +17,7 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.UUID;
 
-import static com.griefprevention.poseidon.PoseidonPlugin.send;
+import static com.griefprevention.poseidon.EarlyBukkit.send;
 
 /** Per-player, main-thread selection. Switching away cancels an unfinished drawing. */
 final class BetaShovel
@@ -36,12 +36,12 @@ final class BetaShovel
     }
 
     private final Map<Player, Held> held = new IdentityHashMap<>();
-    private final PoseidonPlugin plugin;
+    private final EarlyBukkit plugin;
     private final LegacyClaims claims;
     private final BetaSettings settings;
     private final BetaInspection inspection;
 
-    BetaShovel(PoseidonPlugin plugin, LegacyClaims claims, BetaSettings settings, BetaInspection inspection)
+    BetaShovel(EarlyBukkit plugin, LegacyClaims claims, BetaSettings settings, BetaInspection inspection)
     {
         this.plugin = plugin;
         this.claims = claims;
@@ -102,7 +102,7 @@ final class BetaShovel
 
     void startScroll(Player player, UUID id)
     {
-        BetaScroll scroll = BetaScroll.start(player, id, claims, settings);
+        BetaScroll scroll = BetaScroll.start(player, id, claims, settings, plugin);
         if (scroll == null) return;
         cancel(player);
         Held state = equipped(player);
@@ -151,7 +151,7 @@ final class BetaShovel
             plugin.recheckWindows();
         }
         // The newly selected slot could contain a placeable block. Always consume this click.
-        BetaScroll.refreshHand(player);
+        plugin.refreshHand(player);
         return true;
     }
 
@@ -172,7 +172,7 @@ final class BetaShovel
 
     boolean click(Player player, UUID id, Location point)
     {
-        if (point == null) point = BetaInspection.target(player.getEyeLocation(), settings.distance);
+        if (point == null) point = BetaInspection.target(player.getEyeLocation(), settings.distance, plugin.maxY);
         if (point == null || point.getWorld() != player.getWorld())
         {
             send(player, "§c" + settings.messages.text(MessageKey.TOO_FAR_AWAY));
@@ -280,7 +280,7 @@ final class BetaShovel
     private void preview(Player player, Held state, Runnable show)
     {
         int revision = ++state.revision;
-        plugin.getServer().getScheduler().scheduleSyncDelayedTask(plugin, () -> {
+        plugin.host.getServer().getScheduler().scheduleSyncDelayedTask(plugin.host, () -> {
             if (held.get(player) != state || state.revision != revision || player.getWorld() != state.world) return;
             show.run();
             state.showing = true;

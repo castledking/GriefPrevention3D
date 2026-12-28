@@ -6,7 +6,7 @@
   "environment": "server",
   "mixins": ["gp3d.historical.mixins.json"],
   "depends": {
-    "minecraft": "${minecraft}",
+    "minecraft": ${minecraft},
     "fabricloader": ">=0.19.3",
     "java": ">=8"
   }

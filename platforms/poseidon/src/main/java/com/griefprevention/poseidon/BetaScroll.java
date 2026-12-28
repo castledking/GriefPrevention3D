@@ -5,32 +5,31 @@ import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.legacy.LegacyClaims;
 import com.griefprevention.legacy.LegacyScroll;
 import com.griefprevention.messages.MessageKey;
-import net.minecraft.server.EntityPlayer;
-import net.minecraft.server.ItemStack;
-import net.minecraft.server.Packet103SetSlot;
 import org.bukkit.Location;
 import org.bukkit.World;
-import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
 
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
-import static com.griefprevention.poseidon.PoseidonPlugin.send;
+import static com.griefprevention.poseidon.EarlyBukkit.send;
 
 /** Beta has no server-to-client slot correction. Keep the original tool in its slot while scrolling. */
 final class BetaScroll
 {
     private final World world;
     private final int slot;
-    private final ItemStack tool;
+    private final BooleanSupplier holdsTool;
+    private final int maxY;
     private final LegacyScroll edit;
 
-    private BetaScroll(Player player, int slot, ItemStack tool, ClaimSnapshot selected)
+    private BetaScroll(Player player, int slot, BooleanSupplier holdsTool, ClaimSnapshot selected, int maxY)
     {
         this.world = player.getWorld();
         this.slot = slot;
-        this.tool = tool;
+        this.holdsTool = holdsTool;
+        this.maxY = maxY;
         this.edit = new LegacyScroll(selected, slot);
     }
 
@@ -41,21 +40,16 @@ final class BetaScroll
         return new double[]{eye.getX(), eye.getY(), eye.getZ(), look.getX(), look.getY(), look.getZ()};
     }
 
-    private static ItemStack stack(Player player, int slot)
-    {
-        return ((CraftPlayer) player).getHandle().inventory.items[slot];
-    }
-
     static boolean permitted(Player player)
     {
         return player.hasPermission("griefprevention.claims") && player.hasPermission("griefprevention.scrollresize");
     }
 
-    static BetaScroll start(Player player, UUID id, LegacyClaims claims, BetaSettings settings)
+    static BetaScroll start(Player player, UUID id, LegacyClaims claims, BetaSettings settings, EarlyBukkit plugin)
     {
         int slot = player.getInventory().getHeldItemSlot();
-        ItemStack stack = stack(player, slot);
-        if (stack == null || stack.count <= 0 || stack.id != settings.modificationToolId)
+        BooleanSupplier holdsTool = plugin.shovelInSlot(player, slot);
+        if (holdsTool == null)
         {
             send(player, "§c" + settings.messages.text(MessageKey.SCROLL_RESIZE_NEED_TOOL));
             return null;
@@ -74,13 +68,13 @@ final class BetaScroll
             send(player, "§c" + settings.messages.text(MessageKey.NO_PERMISSION_FOR_COMMAND));
             return null;
         }
-        return new BetaScroll(player, slot, stack, target);
+        return new BetaScroll(player, slot, holdsTool, target, plugin.maxY);
     }
 
     boolean valid(Player player, UUID id, LegacyClaims claims)
     {
         return id != null && player.getWorld() == world && !player.isDead() && !edit.expired()
-                && stack(player, slot) == tool && tool.count > 0 && permitted(player)
+                && holdsTool.getAsBoolean() && permitted(player)
                 && claims.canEdit(id, edit.selected, player.hasPermission("griefprevention.adminclaims"));
     }
 
@@ -92,18 +86,9 @@ final class BetaScroll
 
     void remind(Player player, BetaSettings settings, int selected)
     {
-        if (selected != slot && stack(player, slot) == tool && tool.count > 0)
+        if (selected != slot && holdsTool.getAsBoolean())
             send(player, "§e" + settings.message("BetaScrollReturnSlot",
                     "Select hotbar slot {0} to use your claim tool again.", slot + 1));
-    }
-
-    // Protocol 14 predicts item use locally. A cancelled placement can leave a ghost empty slot
-    // because the server compares its unchanged stack with the packet's pre-click stack.
-    static void refreshHand(Player player)
-    {
-        EntityPlayer handle = ((CraftPlayer) player).getHandle();
-        int selected = handle.inventory.itemInHandIndex;
-        handle.netServerHandler.sendPacket(new Packet103SetSlot(0, 36 + selected, handle.inventory.items[selected]));
     }
 
     void show(Player player, BetaInspection inspection)
@@ -115,7 +100,7 @@ final class BetaScroll
     {
         int delta = edit.scroll(previous, next);
         if (delta == 0) return false;
-        if (!edit.move(ray(player), delta, 0, 127))
+        if (!edit.move(ray(player), delta, 0, maxY))
         {
             send(player, "§c" + settings.messages.text(MessageKey.SCROLL_RESIZE_LIMIT));
             return true;

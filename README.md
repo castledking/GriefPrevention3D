@@ -206,15 +206,16 @@ Choose the loader and Minecraft version on [Modrinth](https://modrinth.com/plugi
 
 | Version suffix | Server and Minecraft versions |
 | --- | --- |
-| `+bukkit` | Bukkit, Spigot, Paper, Purpur and Folia from 1.7.10 through 26.4.1 where available |
+| `+bukkit` | [CraftBukkit Beta 1.7.3, Beta 1.8.1 and 18 releases from 1.0 to 1.7.9](platforms/LEGACY-PLATFORMS.md#combined-bukkit-download), plus Bukkit, Spigot, Paper, Purpur and Folia from 1.7.10 through 26.4.1 where available |
 | `+fabric` | Fabric 1.14–26.4.1 with matching Fabric API |
 | `+neoforge` | NeoForge 1.20.2–1.21.11, 26.1.2, 26.2 and 26.3. The 26.4.x builds remain on hold. |
 | `+quilt` | [14 Quilt versions](platforms/quilt-26.4/README.md#ranged-quilt-candidate). Install matching Fabric API through 26.3. Omit it for 26.4 and 26.4.1. |
-| `+bukkit-b1.7.3` | Beta 1.7.3 CraftBukkit, Project Poseidon and UberBukkit |
 | `+babric` | Beta 1.7.3 with Babric mappings |
 | `+forge` | Native Forge 1.7.10 |
-| `+legacy-fabric` | Legacy Fabric 1.7.10 |
-| `+ornithe` | Beta 1.7.3 and 1.7.10 on Fabric or Quilt. One JAR selects Gen1 or Gen2. [Beta Gen2 Quilt](platforms/historical-fabric/README.md#ornithe-gen2-beta-on-quilt) requires a server mappings overlay. |
+| `+legacy-fabric` | Legacy Fabric 1.7.6–1.7.10 |
+| `+ornithe` | Beta 1.7, 1.7.2, 1.7.3 and releases 1.7.6–1.7.10 on Fabric or Quilt. One JAR selects Gen1 or Gen2. [Beta Gen2 Quilt](platforms/historical-fabric/README.md#ornithe-gen2-beta-on-quilt) requires a server mappings overlay. |
+
+Project Poseidon and UberBukkit use the same `+bukkit` file. Stop the server and back up the data folder before replacing an older Beta JAR. Install only one copy.
 
 The historical and Quilt builds are experimental. Check the [tested server builds and known limits](platforms/LEGACY-PLATFORMS.md#packaging-and-release-policy) before upgrading. Forge/Bukkit hybrid builds remain outside this release.
 

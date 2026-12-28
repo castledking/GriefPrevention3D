@@ -62,10 +62,12 @@ public final class TestWorld
             case "checkTransfer":
                 QueuedMachine.verify(world, action.equals("checkTransfer"), true);
                 break;
+            case "shovelDefaultLane":
             case "shovelLane":
                 // Standing at (8.5,104,108.5), facing south. The far corner is beyond placement reach.
-                for (int z = 109; z < 119; z++) put(world, 8, 105, z, 0, 0);
-                put(world, 8, 105, 119, 1, 0);
+                int endZ = action.equals("shovelDefaultLane") ? 128 : 119;
+                for (int z = 109; z < endZ; z++) put(world, 8, 105, z, 0, 0);
+                put(world, 8, 105, endZ, 1, 0);
                 break;
             case "subdivisionLane":
                 // The lower chest from prepare is inside either child. These probe above and beside it.

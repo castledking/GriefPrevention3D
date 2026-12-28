@@ -82,8 +82,14 @@ def verify(path, platform, game, version=None):
         require(("fabric.mod.json" in names) == (platform in MAPPINGS), "unexpected Fabric metadata")
         if platform in MAPPINGS:
             meta = json.loads(archive.read("fabric.mod.json"))
-            expected = "1.0.0-beta.7.3" if game == "b1.7.3" else game
-            require(meta["environment"] == "server" and meta["depends"]["minecraft"] == expected, "wrong game")
+            expected = "1.0.0-beta." + game[3:] if game.startswith("b1.") else game
+            games = meta["depends"]["minecraft"]
+            if platform == "LegacyFabric":
+                require(games == [f"1.7.{n}" for n in range(6, 11)],
+                        "unexpected Legacy Fabric range")
+            else:
+                require(games == expected, "wrong game")
+            require(meta["environment"] == "server", "wrong environment")
             require(version is None or meta["version"] == version, "wrong mod version")
             mixin = json.loads(archive.read("gp3d.historical.mixins.json"))
             required = {"MiningMixin", "LightningMixin", "ProjectileMixin", "EggMixin", "LavaMixin",
@@ -92,7 +98,7 @@ def verify(path, platform, game, version=None):
                        "BrewingStandStorageMixin", "HopperStorageMixin", "MinecartStorageMixin"}
             enabled = set(mixin["server"])
             require(mixin["required"] and required <= enabled, "missing required mixins")
-            require((enabled & release) == (release if game == "1.7.10" else set()), "wrong 1.7.10 mixins")
+            require((enabled & release) == (set() if game.startswith("b") else release), "wrong release mixins")
             for name in mixin["server"]:
                 entry = (mixin["package"] + "." + name).replace(".", "/") + ".class"
                 require(entry in names, f"missing server mixin {entry}")
@@ -126,11 +132,15 @@ def report(version):
         suffix = "-" + version if module in ("forge-1.7.10", "thermos") else ""
         path = ROOT / "platforms" / module / "build/libs" / f"GriefPrevention3D-{platform}-{game}{suffix}.jar"
         verify(path, platform, game, version)
+        games = [game]
+        if platform == "LegacyFabric":
+            with ZipFile(path) as jar:
+                games = json.loads(jar.read("fabric.mod.json"))["depends"]["minecraft"]
         artifacts.append({
             "path": str(path.relative_to(ROOT)), "bytes": path.stat().st_size,
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
             "github": {"name": path.name, "label": f"Experimental Minecraft {game} • {label}"},
-            "modrinth": {"game_versions": [game], "loaders": [tag], "version_type": "alpha"} if tag else None,
+            "modrinth": {"game_versions": games, "loaders": [tag], "version_type": "alpha"} if tag else None,
         })
         print(f"Checked {path.name} ({path.stat().st_size} bytes)")
     return {"version": version, "publish": False, "artifacts": artifacts}

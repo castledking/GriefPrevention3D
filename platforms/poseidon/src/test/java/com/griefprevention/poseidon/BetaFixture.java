@@ -386,7 +386,9 @@ public final class BetaFixture extends JavaPlugin implements Listener
         {
             case "commands":
                 Plugin claims = getServer().getPluginManager().getPlugin("GriefPrevention3D-Beta");
-                if (claims == null || getServer().getPluginCommand("gp3d") != null)
+                boolean merged = claims == null;
+                if (merged) claims = getServer().getPluginManager().getPlugin("GriefPrevention3D");
+                if (claims == null || !claims.isEnabled() || getServer().getPluginCommand("gp3d") != null)
                     throw new AssertionError("Expected GP3D with no /gp3d command");
                 for (String alias : new String[]{"claim", "claimkit", "aclaim", "trust", "accesstrust", "containertrust",
                         "managetrust", "untrust", "abandonclaim", "extendclaim", "restrictsubclaim", "claimpvp",
@@ -402,6 +404,9 @@ public final class BetaFixture extends JavaPlugin implements Listener
                         "shapedsubdivide3d", "3dac", "3dadminclaims", "adminclaim3d", "adminclaims3d", "3dadminclaim",
                         "scrollresize", "sr", "src", "scrollresizeclaim"})
                 {
+                    // These aliases are dispatched only on old hosts. BetaSmoke uses them in game.
+                    if (merged && ("create".equals(alias) || "shapedsubdivide3d".equals(alias)
+                            || "3dshapedsubdivideclaim".equals(alias))) continue;
                     PluginCommand mapped = getServer().getPluginCommand(alias);
                     if (mapped == null || mapped.getPlugin() != claims)
                         throw new AssertionError("Missing GP3D command /" + alias);

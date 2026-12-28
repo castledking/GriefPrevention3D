@@ -1,0 +1,6 @@
+name: GP3DEarlyFixture
+version: 1
+main: EarlyFixture
+commands:
+  gpearly:
+    description: Isolated CraftBukkit protection test fixture
