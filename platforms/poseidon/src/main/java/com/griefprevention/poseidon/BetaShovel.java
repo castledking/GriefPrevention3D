@@ -114,9 +114,15 @@ final class BetaShovel
 
     boolean cancelScroll(Player player)
     {
+        return cancelScroll(player, player.getInventory().getHeldItemSlot());
+    }
+
+    private boolean cancelScroll(Player player, int selected)
+    {
         Held state = held.get(player);
         if (state == null || state.scroll == null) return false;
         state.scroll.cancelled(player, settings);
+        state.scroll.remind(player, settings, selected);
         cancel(player);
         return true;
     }
@@ -126,8 +132,9 @@ final class BetaShovel
         if (previous == next) return;
         Held state = held.get(player);
         if (state == null || state.scroll == null) cancel(player);
+        // Beta fires the event before the server commits the new slot.
         else if (!state.scroll.valid(player, plugin.actor(player), claims)
-                || !state.scroll.step(player, previous, next, settings, inspection)) cancelScroll(player);
+                || !state.scroll.step(player, previous, next, settings, inspection)) cancelScroll(player, next);
     }
 
     boolean applyScroll(Player player)
@@ -139,10 +146,12 @@ final class BetaShovel
         else if (state.scroll.apply(player, id, claims, settings))
         {
             held.remove(player);
+            state.scroll.remind(player, settings, player.getInventory().getHeldItemSlot());
             state.scroll.show(player, inspection);
             plugin.recheckWindows();
         }
         // The newly selected slot could contain a placeable block. Always consume this click.
+        BetaScroll.refreshHand(player);
         return true;
     }
 

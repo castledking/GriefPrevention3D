@@ -76,7 +76,7 @@ final class BetaProtection implements Listener
         protect(Event.Type.BLOCK_DAMAGE, BlockDamageEvent.class, e -> build(e.getPlayer(), e.getBlock()));
         protect(Event.Type.SIGN_CHANGE, SignChangeEvent.class, e -> build(e.getPlayer(), e.getBlock()));
         protect(Event.Type.PLAYER_INTERACT, PlayerInteractEvent.class, this::interact);
-        protect(Event.Type.PLAYER_DROP_ITEM, PlayerDropItemEvent.class, e -> !plugin.scrollClick(e.getPlayer(), false));
+        protect(Event.Type.PLAYER_DROP_ITEM, PlayerDropItemEvent.class, this::drop);
         protect(Event.Type.PLAYER_BUCKET_FILL, PlayerBucketFillEvent.class, e -> build(e.getPlayer(), e.getBlockClicked()));
         protect(Event.Type.PLAYER_BUCKET_EMPTY, PlayerBucketEmptyEvent.class,
                 e -> build(e.getPlayer(), e.getBlockClicked().getRelative(e.getBlockFace())));
@@ -241,6 +241,22 @@ final class BetaProtection implements Listener
             if (neighbor.getTypeId() == 54 && !allowed.test(neighbor)) return false;
         }
         return true;
+    }
+
+    private boolean drop(PlayerDropItemEvent event)
+    {
+        Player player = event.getPlayer();
+        if (!plugin.scrollClick(player, false)) return true;
+        // Q removes one item from the hand before this event. A cursor drop can contain an
+        // entire stack. Original CraftBukkit returns only one item when such a drop is vetoed.
+        org.bukkit.inventory.ItemStack dropped = event.getItemDrop().getItemStack();
+        if (dropped.getAmount() != 1) return true;
+        org.bukkit.inventory.ItemStack hand = player.getItemInHand();
+        // Only cancel if the host can put the item back. A full inventory may have no room
+        // for an unrelated item dropped from the cursor.
+        if (hand == null || hand.getTypeId() == 0) return false;
+        return hand.getTypeId() != dropped.getTypeId() || hand.getDurability() != dropped.getDurability()
+                || hand.getAmount() >= hand.getMaxStackSize();
     }
 
     private boolean interact(PlayerInteractEvent event)

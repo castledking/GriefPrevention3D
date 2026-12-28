@@ -5,7 +5,9 @@ import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.legacy.LegacyClaims;
 import com.griefprevention.legacy.LegacyScroll;
 import com.griefprevention.messages.MessageKey;
+import net.minecraft.server.EntityPlayer;
 import net.minecraft.server.ItemStack;
+import net.minecraft.server.Packet103SetSlot;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
@@ -86,6 +88,22 @@ final class BetaScroll
     {
         send(player, "§e" + settings.messages.text(edit.expired()
                 ? MessageKey.SCROLL_RESIZE_TIMED_OUT : MessageKey.SCROLL_RESIZE_CANCELLED));
+    }
+
+    void remind(Player player, BetaSettings settings, int selected)
+    {
+        if (selected != slot && stack(player, slot) == tool && tool.count > 0)
+            send(player, "§e" + settings.message("BetaScrollReturnSlot",
+                    "Select hotbar slot {0} to use your claim tool again.", slot + 1));
+    }
+
+    // Protocol 14 predicts item use locally. A cancelled placement can leave a ghost empty slot
+    // because the server compares its unchanged stack with the packet's pre-click stack.
+    static void refreshHand(Player player)
+    {
+        EntityPlayer handle = ((CraftPlayer) player).getHandle();
+        int selected = handle.inventory.itemInHandIndex;
+        handle.netServerHandler.sendPacket(new Packet103SetSlot(0, 36 + selected, handle.inventory.items[selected]));
     }
 
     void show(Player player, BetaInspection inspection)

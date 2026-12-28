@@ -439,9 +439,24 @@ public final class BetaFixture extends JavaPlugin implements Listener
                 world.getBlockAt(83, 102, 102).setTypeId(1);
                 break;
             case "ceiling":
+                player.getInventory().setItem(3, new ItemStack(22, 7));
                 player.getInventory().setItem(8, new ItemStack(1, 1));
                 player.teleport(new Location(world, 80.5, 100, 100.5, 0, -90));
                 break;
+            case "scrollitems":
+                net.minecraft.server.InventoryPlayer inventory = ((CraftPlayer) player).getHandle().inventory;
+                int tools = 0, stone = 0, lapis = 0;
+                for (net.minecraft.server.ItemStack stack : inventory.items)
+                {
+                    if (stack == null) continue;
+                    if (stack.id == 284) tools += stack.count;
+                    if (stack.id == 1) stone += stack.count;
+                    if (stack.id == 22) lapis += stack.count;
+                }
+                if (inventory.j() != null) throw new AssertionError("Unexpected cursor item");
+                player.sendMessage("tools=" + tools + " stone=" + stone + " lapis=" + lapis
+                        + " dropped=" + droppedItems(world, 22) + " lostTools=" + droppedItems(world, 284));
+                return true;
             case "unplaced":
                 if (world.getBlockAt(82, 100, 99).getTypeId() != 0 || player.getItemInHand().getTypeId() != 1
                         || player.getItemInHand().getAmount() != 1) throw new AssertionError("Scroll apply placed stone");

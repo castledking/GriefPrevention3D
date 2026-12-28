@@ -19,6 +19,7 @@ import net.minecraft.server.Packet53BlockChange;
 import net.minecraft.server.Packet100OpenWindow;
 import net.minecraft.server.Packet101CloseWindow;
 import net.minecraft.server.Packet102WindowClick;
+import net.minecraft.server.Packet103SetSlot;
 import net.minecraft.server.Packet106Transaction;
 import net.minecraft.server.Packet255KickDisconnect;
 
@@ -49,6 +50,8 @@ public final class BetaSmoke implements Closeable
     private final Socket socket;
     private final DataInputStream input;
     private final DataOutputStream output;
+    private BetaSmoke peer;
+    private long lastWrite;
     private final List<String> received = new ArrayList<>();
     private int windows;
     private int slots;
@@ -56,6 +59,7 @@ public final class BetaSmoke implements Closeable
     private short transaction;
     private int entityId;
     private Packet21PickupSpawn dropped;
+    private int stoneRefreshes;
 
     public static void main(String[] args) throws Exception
     {
@@ -193,6 +197,8 @@ public final class BetaSmoke implements Closeable
                         throw new AssertionError("Unexpected Beta data location or identity mode: " + log);
                     try (BetaSmoke owner = new BetaSmoke(port, "LandOwner"); BetaSmoke guest = new BetaSmoke(port, "GuestTest"))
                     {
+                        owner.peer = guest;
+                        guest.peer = owner;
                         owner.command("/gpfixture prepare", "ready=prepare");
                         guest.command("/gpfixture prepare", "ready=prepare");
                         if (pass == 0) first(process, owner, guest);
@@ -539,6 +545,56 @@ public final class BetaSmoke implements Closeable
         ground(79, 98, 284, closed);
     }
 
+    private void inventoryClick(int slot, int item, int count) throws IOException
+    {
+        Packet102WindowClick click = new Packet102WindowClick();
+        click.a = 0;
+        click.b = slot;
+        click.d = ++transaction;
+        if (item != 0) click.e = new net.minecraft.server.ItemStack(item, count, 0);
+        send(click);
+        Packet106Transaction ack = (Packet106Transaction) waitFor(p -> p instanceof Packet106Transaction
+                && ((Packet106Transaction) p).a == 0 && ((Packet106Transaction) p).b == transaction,
+                "player inventory click " + slot);
+        if (!ack.c) throw new AssertionError("Inventory click rejected for slot " + slot);
+    }
+
+    private void scrollInventory(BetaSmoke observer) throws IOException
+    {
+        // Q removes one held item before Bukkit fires the drop event. It must stay in the inventory.
+        command("/sr", "Scroll resize:");
+        Packet14BlockDig drop = new Packet14BlockDig();
+        drop.e = 4;
+        send(drop);
+        chat("Scroll resize cancelled.");
+        command("/gpfixture held 0 284", "ready=held");
+        checkResult("scrollitems", "tools=", "1 stone=1 lapis=7 dropped=0 lostTools=0");
+
+        // Move the shovel through the window 0 cursor while a preview is active.
+        command("/sr", "Scroll resize:");
+        selectSlot(8);
+        chat("Y 99-103");
+        int first = received.size();
+        inventoryClick(36, 284, 1);
+        inventoryClick(38, 0, 0);
+        if (received.subList(first, received.size()).stream().noneMatch(line -> line.contains("Scroll resize cancelled.")))
+            chat("Scroll resize cancelled.");
+        checkResult("scrollitems", "tools=", "1 stone=1 lapis=7 dropped=0 lostTools=0");
+        if (received.subList(first, received.size()).stream().anyMatch(line -> line.contains("Select hotbar slot")))
+            throw new AssertionError("Told player to return to a slot that no longer holds the tool");
+        observer.build("80 103 101", false);
+        selectSlot(2);
+        command("/gpfixture held 2 284", "ready=held");
+        command("/sr", "Scroll resize:");
+        selectSlot(6);
+        chat("Scroll resize cancelled.");
+        chat("§eSelect hotbar slot 3 to use your claim tool again.");
+        inventoryClick(38, 284, 1);
+        inventoryClick(36, 0, 0);
+        selectSlot(0);
+        command("/gpfixture held 0 284", "ready=held");
+    }
+
     private void drawingModes(BetaSmoke observer) throws IOException
     {
         command("/gpfixture height", "ready=height");
@@ -576,11 +632,19 @@ public final class BetaSmoke implements Closeable
         observer.build("80 103 101", false);
         observer.build("82 100 101", false);
         command("/gpfixture ceiling", "ready=ceiling");
+        scrollInventory(observer);
+        // A whole stack dragged outside the inventory is a real drop, not the Q shortcut.
+        command("/sr", "Scroll resize:");
+        inventoryClick(39, 22, 7);
+        inventoryClick(-999, 0, 0);
+        checkResult("scrollitems", "tools=", "1 stone=1 lapis=0 dropped=7 lostTools=0");
+        observer.build("80 103 101", false);
         command("/sr", "Scroll resize:");
         selectSlot(8);
         chat("Y 99-103");
         observer.build("80 103 101", false);
         command("/claim sr cancel", "Scroll resize cancelled.");
+        chat("§eSelect hotbar slot 1 to use your claim tool again.");
         observer.build("80 103 101", false);
         selectSlot(0);
         // Losing edit permission must discard an active preview, including with the new slot occupied.
@@ -599,8 +663,12 @@ public final class BetaSmoke implements Closeable
         command("/claim scrollresize", "Scroll resize:");
         selectSlot(8);
         chat("Y 99-103");
+        int before = stoneRefreshes;
         toolClick(82, 99, 99, 1, "Claim resized.");
+        chat("§eSelect hotbar slot 1 to use your claim tool again.");
         command("/gpfixture unplaced", "ready=unplaced");
+        if (stoneRefreshes == before) throw new AssertionError("No hotbar refresh for predicted placement");
+        System.out.println("PASS server refreshed selected stone after confirmation");
         observer.build("80 103 101", true);
         observer.build("80 104 101", false);
         selectSlot(0);
@@ -1030,6 +1098,7 @@ public final class BetaSmoke implements Closeable
     {
         Packet.a(packet, output);
         output.flush();
+        lastWrite = System.nanoTime();
     }
 
     private void command(String command, String expected) throws IOException
@@ -1343,11 +1412,22 @@ public final class BetaSmoke implements Closeable
         String last = "";
         while (System.nanoTime() < deadline)
         {
+            // Both clients share one thread. A long dimension transfer can leave the
+            // observer idle past CraftBukkit's read timeout before it reports the bed
+            // explosion. Keep that socket active without consuming its queued events.
+            if (peer != null && System.nanoTime() - peer.lastWrite >= TimeUnit.SECONDS.toNanos(5))
+                peer.send(new Packet0KeepAlive());
             Packet packet = Packet.a(input, false);
             if (packet == null) throw new IOException("Disconnected during " + description + " (last chat: " + last + ")");
             if (packet instanceof Packet255KickDisconnect) throw new IOException(((Packet255KickDisconnect) packet).a);
             if (packet instanceof Packet0KeepAlive) send(new Packet0KeepAlive());
             if (packet instanceof Packet1Login) entityId = ((Packet1Login) packet).a;
+            if (packet instanceof Packet103SetSlot)
+            {
+                Packet103SetSlot update = (Packet103SetSlot) packet;
+                if (update.a == 0 && update.b == 44 && update.c != null && update.c.id == 1 && update.c.count == 1)
+                    stoneRefreshes++;
+            }
             if (packet instanceof Packet21PickupSpawn && ((Packet21PickupSpawn) packet).h == 264)
                 dropped = (Packet21PickupSpawn) packet;
             if (packet instanceof Packet3Chat)
