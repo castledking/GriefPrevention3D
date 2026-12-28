@@ -1,11 +1,12 @@
 package com.griefprevention.api;
 
+import com.griefprevention.compat.Compat;
 import org.bukkit.command.CommandSender;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
-import com.griefprevention.compat.Compat;
 
 /**
  * Registry for addons that extend /claim and /aclaim completions and command execution.
@@ -20,8 +21,9 @@ public final class ClaimCommandAddonRegistry {
      * Register an addon to provide additional tab completions.
      */
     public static void register(ClaimCommandAddon addon) {
-        if (addon != null && !addons.contains(addon)) {
-            addons.add(addon);
+        if (addon == null) return;
+        synchronized (addons) {
+            if (indexOfAddon(addon) < 0) addons.add(addon);
         }
     }
 
@@ -29,7 +31,21 @@ public final class ClaimCommandAddonRegistry {
      * Unregister an addon.
      */
     public static void unregister(ClaimCommandAddon addon) {
-        addons.remove(addon);
+        if (addon == null) return;
+        synchronized (addons) {
+            int index = indexOfAddon(addon);
+            if (index >= 0) addons.remove(index);
+        }
+    }
+
+    // Both writers hold the same lock. Dispatch still uses a copy-on-write snapshot.
+    private static int indexOfAddon(ClaimCommandAddon addon) {
+        // Some legacy proxies return false even for equals(self). Preserve value
+        // equality as a fallback for distinct, equivalent addon instances.
+        for (int i = 0; i < addons.size(); i++) {
+            if (addons.get(i) == addon) return i;
+        }
+        return addons.indexOf(addon);
     }
 
     /**
@@ -44,19 +60,12 @@ public final class ClaimCommandAddonRegistry {
             String prefix
     ) {
         List<String> result = new ArrayList<>();
-        String lowerPrefix = (prefix != null ? prefix : "").toLowerCase();
+        String lowerPrefix = (prefix != null ? prefix : "").toLowerCase(Locale.ROOT);
 
         for (ClaimCommandAddon addon : addons) {
             try {
                 List<String> extra = addon.getTabCompletions(sender, rootCommand, subcommand, args);
-                if (extra != null) {
-                    for (String s : extra) {
-                        if (s != null && !Compat.isBlank(s) && !result.contains(s)
-                                && (lowerPrefix.isEmpty() || s.toLowerCase().startsWith(lowerPrefix))) {
-                            result.add(s);
-                        }
-                    }
-                }
+                addMatching(result, extra, lowerPrefix);
             } catch (Exception e) {
                 // Log but don't break other addons
                 org.bukkit.Bukkit.getLogger().warning(
@@ -71,25 +80,28 @@ public final class ClaimCommandAddonRegistry {
      */
     public static List<String> getAdditionalSubcommandCompletions(CommandSender sender, String rootCommand, String prefix) {
         List<String> result = new ArrayList<>();
-        String lowerPrefix = (prefix != null ? prefix : "").toLowerCase();
+        String lowerPrefix = (prefix != null ? prefix : "").toLowerCase(Locale.ROOT);
 
         for (ClaimCommandAddon addon : addons) {
             try {
                 List<String> extra = addon.getSubcommandCompletions(sender, rootCommand);
-                if (extra != null) {
-                    for (String s : extra) {
-                        if (s != null && !Compat.isBlank(s) && !result.contains(s)
-                                && (lowerPrefix.isEmpty() || s.toLowerCase().startsWith(lowerPrefix))) {
-                            result.add(s);
-                        }
-                    }
-                }
+                addMatching(result, extra, lowerPrefix);
             } catch (Exception e) {
                 org.bukkit.Bukkit.getLogger().warning(
                         "[GriefPrevention] ClaimCommandAddon " + addon.getClass().getName() + " threw: " + e.getMessage());
             }
         }
         return result;
+    }
+
+    private static void addMatching(List<String> result, List<String> extra, String lowerPrefix) {
+        if (extra == null) return;
+        for (String value : extra) {
+            if (value != null && !Compat.isBlank(value) && !result.contains(value)
+                    && (lowerPrefix.isEmpty() || value.toLowerCase(Locale.ROOT).startsWith(lowerPrefix))) {
+                result.add(value);
+            }
+        }
     }
 
     /**

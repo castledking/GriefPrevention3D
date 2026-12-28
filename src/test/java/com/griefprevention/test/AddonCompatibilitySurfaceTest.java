@@ -21,6 +21,7 @@ import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -41,14 +42,21 @@ class AddonCompatibilitySurfaceTest {
 
             method(addon, "getTabCompletions", CommandSender.class, String.class, String.class, String[].class);
             method(addon, "getSubcommandCompletions", CommandSender.class, String.class);
-            method(addon, "handleSubcommand", context);
+            Method callback = method(addon, "handleSubcommand", context);
+            assertTrue(callback.isDefault());
+            assertEquals(boolean.class, callback.getReturnType());
 
-            method(registry, "register", addon);
-            method(registry, "unregister", addon);
+            for (String name : new String[]{"register", "unregister"}) {
+                Method hook = method(registry, name, addon);
+                assertTrue(Modifier.isStatic(hook.getModifiers()));
+                assertEquals(void.class, hook.getReturnType());
+            }
             method(registry, "getAdditionalTabCompletions",
                     CommandSender.class, String.class, String.class, String[].class, String.class);
             method(registry, "getAdditionalSubcommandCompletions", CommandSender.class, String.class, String.class);
-            method(registry, "handleAddonSubcommand", context);
+            Method dispatch = method(registry, "handleAddonSubcommand", context);
+            assertTrue(Modifier.isStatic(dispatch.getModifiers()));
+            assertEquals(boolean.class, dispatch.getReturnType());
 
             context.getConstructor(CommandSender.class, String.class, String.class, String[].class, Claim.class);
             method(context, "getSender");
@@ -81,16 +89,16 @@ class AddonCompatibilitySurfaceTest {
     @Test
     void classicClaimSurfaceUsedByMaintainedAddonsRemainsAvailable() {
         assertDoesNotThrow(() -> {
-            field(Claim.class, "ownerID");
-            field(Claim.class, "parent");
-            field(Claim.class, "children");
+            assertEquals(UUID.class, Claim.class.getField("ownerID").getType());
+            assertEquals(Claim.class, Claim.class.getField("parent").getType());
+            assertEquals(ArrayList.class, Claim.class.getField("children").getType());
             // RealEstate and Parties are compiled against this exact field type.
             assertEquals(ArrayList.class, Claim.class.getField("managers").getType());
             method(Claim.class, "getID");
             method(Claim.class, "getOwnerID");
             method(Claim.class, "setOwnerID", UUID.class);
-            method(Claim.class, "getChildren");
-            method(Claim.class, "getSubclaims");
+            assertEquals(ArrayList.class, method(Claim.class, "getChildren").getReturnType());
+            assertEquals(ArrayList.class, method(Claim.class, "getSubclaims").getReturnType());
             method(Claim.class, "getLesserBoundaryCorner");
             method(Claim.class, "getGreaterBoundaryCorner");
             method(Claim.class, "getArea");
@@ -110,6 +118,9 @@ class AddonCompatibilitySurfaceTest {
     @Test
     void datastoreAndPlayerDataSurfaceUsedByMaintainedAddonsRemainsAvailable() {
         assertDoesNotThrow(() -> {
+            assertTrue(Modifier.isStatic(GriefPrevention.class.getField("instance").getModifiers()));
+            assertEquals(GriefPrevention.class, GriefPrevention.class.getField("instance").getType());
+            assertEquals(DataStore.class, GriefPrevention.class.getField("dataStore").getType());
             method(DataStore.class, "getClaims");
             method(DataStore.class, "getClaim", long.class);
             method(DataStore.class, "getClaimAt", Location.class, boolean.class, Claim.class);

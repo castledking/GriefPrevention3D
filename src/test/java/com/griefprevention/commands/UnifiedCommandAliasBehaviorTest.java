@@ -1,6 +1,10 @@
 package com.griefprevention.commands;
 
+import com.griefprevention.api.ClaimCommandAddon;
+import com.griefprevention.api.ClaimCommandAddonRegistry;
+import com.griefprevention.api.ClaimCommandContext;
 import com.griefprevention.test.ServerMocks;
+import me.ryanhamshire.GriefPrevention.Claim;
 import me.ryanhamshire.GriefPrevention.DataStore;
 import me.ryanhamshire.GriefPrevention.GriefPrevention;
 import me.ryanhamshire.GriefPrevention.Messages;
@@ -19,14 +23,18 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.logging.Logger;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doCallRealMethod;
@@ -277,6 +285,79 @@ class UnifiedCommandAliasBehaviorTest
         verify(player).hasPermission("griefprevention.claimkit.others");
         verify(plugin.dataStore).getMessage(player, Messages.NoPermissionForCommand);
         assertTrue(handler.onTabComplete(player, label, "claim", new String[]{"tools", "G"}).isEmpty());
+    }
+
+    @Test
+    void advertisedAddonSubcommandsReceiveArgumentTailsOnBothRoots() {
+        GriefPrevention plugin = newPlugin(CommandAliasConfiguration.empty());
+        Player player = mock(Player.class);
+        Claim selected = mock(Claim.class);
+        when(plugin.getSelectedOrCurrentClaim(player, false)).thenReturn(selected);
+        Command label = mock(Command.class);
+        ClaimCommandAddon addon = mock(ClaimCommandAddon.class);
+        ClaimCommandAddonRegistry.register(addon);
+        try {
+            for (String root : Arrays.asList("claim", "aclaim")) {
+                UnifiedCommandHandler handler = root.equals("claim")
+                        ? new UnifiedClaimCommand(plugin) : new UnifiedAdminClaimCommand(plugin);
+                when(addon.getSubcommandCompletions(player, root)).thenReturn(Collections.singletonList("Snapshot"));
+                when(addon.getTabCompletions(eq(player), eq(root), eq("snapshot"), any(String[].class)))
+                        .thenReturn(Arrays.asList("list", null, "", "LIST", "remove", "create"));
+                assertEquals(Collections.singletonList("Snapshot"),
+                        handler.onTabComplete(player, label, "renamed", new String[]{"snap"}));
+                assertEquals(Collections.singletonList("list"),
+                        handler.onTabComplete(player, label, "renamed", new String[]{"SNAPSHOT", "Li"}));
+                assertEquals(Arrays.asList("create", "list", "remove"),
+                        handler.onTabComplete(player, label, "renamed", new String[]{"snapshot", "CaseSensitive", ""}));
+                verify(addon).getTabCompletions(player, root, "snapshot", new String[]{"CaseSensitive", ""});
+                assertTrue(handler.onTabComplete(player, label, "renamed", new String[]{"snap", ""}).isEmpty());
+
+                when(addon.handleSubcommand(any())).thenAnswer(invocation -> {
+                    ClaimCommandContext context = invocation.getArgument(0);
+                    assertSame(selected, context.getSelectedOrCurrentClaim());
+                    assertEquals(root, context.getRootCommand());
+                    assertEquals("snapshot", context.getSubcommand());
+                    assertArrayEquals(new String[]{"CaseSensitive"}, context.getArgs());
+                    return true;
+                });
+                assertTrue(handler.onCommand(player, label, "renamed", new String[]{"Snapshot", "CaseSensitive"}));
+                verify(addon).handleSubcommand(any());
+                verify(addon, never()).getTabCompletions(eq(player), eq(root), eq("snap"), any());
+                org.mockito.Mockito.reset(addon);
+            }
+        } finally {
+            ClaimCommandAddonRegistry.unregister(addon);
+        }
+    }
+
+    @Test
+    void addonSuggestionsRespectDisabledNamesAndNativeHandlers(@TempDir Path tempDir) throws Exception {
+        CommandAliasConfiguration aliases = loadAliases(tempDir,
+                "enabled: true\nstandalone: false\nsubcommands:\n  claim:\n"
+                        + "    list:\n      enable: false\n      commands: [plots]\n"
+                        + "    create:\n      commands: [make]\n");
+        GriefPrevention plugin = newPlugin(aliases);
+        GriefPrevention.instance = plugin;
+        UnifiedClaimCommand handler = new UnifiedClaimCommand(plugin);
+        Player sender = mock(Player.class);
+        Command label = mock(Command.class);
+        ClaimCommandAddon addon = mock(ClaimCommandAddon.class);
+        when(addon.getSubcommandCompletions(sender, "claim")).thenReturn(Arrays.asList("list", "plots", "make"));
+        when(addon.getTabCompletions(eq(sender), eq("claim"), anyString(), any(String[].class)))
+                .thenReturn(Collections.singletonList("extra"));
+        ClaimCommandAddonRegistry.register(addon);
+        try {
+            for (String name : Arrays.asList("list", "plots")) {
+                assertTrue(!handler.onTabComplete(sender, label, "claim", new String[]{name}).contains(name));
+                assertTrue(handler.onTabComplete(sender, label, "claim", new String[]{name, ""}).isEmpty());
+            }
+            assertTrue(handler.onTabComplete(sender, label, "claim", new String[]{"make", "ex"}).contains("extra"));
+            verify(addon).getTabCompletions(sender, "claim", "create", new String[]{"ex"});
+            assertTrue(handler.onCommand(sender, label, "claim", new String[]{"make"}));
+            verify(addon, never()).handleSubcommand(any());
+        } finally {
+            ClaimCommandAddonRegistry.unregister(addon);
+        }
     }
 
     private static CommandAliasConfiguration loadAliases(Path tempDir, String yaml) throws Exception

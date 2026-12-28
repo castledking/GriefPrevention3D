@@ -227,22 +227,31 @@ final class ClaimCreateCommandAction implements TabExecutor
         }
         else
         {
-            GriefPrevention.sendMessage(player, TextMode.Success, Messages.CreateClaimSuccess);
-
-            if (plugin.creativeRulesApply(player.getLocation()))
-            {
-                GriefPrevention.sendMessage(player, TextMode.Instr, Messages.CreativeBasicsVideo2, GriefPrevention.instance.dataStore.getMessage(player, Messages.CreativeVideoURL));
-            }
-            else if (plugin.claimsEnabledForWorld(world))
-            {
-                GriefPrevention.sendMessage(player, TextMode.Instr, Messages.SurvivalBasicsVideo2, GriefPrevention.instance.dataStore.getMessage(player, Messages.SurvivalVideoURL));
-            }
-            BoundaryVisualization.visualizeClaim(player, result.claim, VisualizationType.CLAIM);
-            playerData.claimResizing = null;
-            playerData.lastShovelLocation = null;
-
-            AutoExtendClaimTask.scheduleAsync(result.claim);
+            handleCreatedClaim(player, playerData, world, result);
         }
+    }
+
+    private void handleCreatedClaim(
+            @NotNull Player player,
+            @NotNull PlayerData playerData,
+            @NotNull World world,
+            @NotNull CreateClaimResult result)
+    {
+        GriefPrevention.sendMessage(player, TextMode.Success, Messages.CreateClaimSuccess);
+
+        if (plugin.creativeRulesApply(player.getLocation()))
+        {
+            GriefPrevention.sendMessage(player, TextMode.Instr, Messages.CreativeBasicsVideo2, GriefPrevention.instance.dataStore.getMessage(player, Messages.CreativeVideoURL));
+        }
+        else if (plugin.claimsEnabledForWorld(world))
+        {
+            GriefPrevention.sendMessage(player, TextMode.Instr, Messages.SurvivalBasicsVideo2, GriefPrevention.instance.dataStore.getMessage(player, Messages.SurvivalVideoURL));
+        }
+        BoundaryVisualization.visualizeClaim(player, result.claim, VisualizationType.CLAIM);
+        playerData.claimResizing = null;
+        playerData.lastShovelLocation = null;
+
+        AutoExtendClaimTask.scheduleAsync(result.claim);
     }
 
     private boolean needsShovel(@NotNull PlayerData playerData, @NotNull Player player)

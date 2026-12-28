@@ -46,6 +46,7 @@ public abstract class UnifiedCommandHandler implements TabExecutor {
     protected final String canonicalCommand;
     protected final CommandAliasConfiguration.RootCommand rootCommandConfig;
     protected final boolean rootCommandEnabled;
+    private final Set<String> disabledSubcommands = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
 
     // Track dynamically registered commands for cleanup on reload
     private static final List<String> registeredDynamicCommands = new ArrayList<>();
@@ -935,45 +936,17 @@ public abstract class UnifiedCommandHandler implements TabExecutor {
         BiFunction<CommandSender, String[], Boolean> handler,
         String... defaultAliases
     ) {
-        if (!rootCommandEnabled) {
-            return;
-        }
-        String canonical = name.toLowerCase(Locale.ROOT);
-        CommandAliasConfiguration.Subcommand config =
-            rootCommandConfig != null ? rootCommandConfig.getSubcommand(canonical) : null;
-        if (config != null && !config.isEnabled()) {
-            return;
-        }
-
-        subcommands.put(canonical, handler);
-        subcommandConfigs.put(canonical, config);
-
-        // Always map canonical to itself for execution
-        aliasToCanonical.put(canonical, canonical);
-
-        // Register aliases from config (e.g., commands: [list2] means "list2" maps to canonical "list")
-        // If config aliases exist, use those for tab completion; otherwise use canonical name
-        if (config != null && !config.getCommands().isEmpty()) {
-            for (String configAlias : config.getCommands()) {
-                String lowerAlias = configAlias.toLowerCase(Locale.ROOT).trim();
-                aliasToCanonical.put(lowerAlias, canonical);
-                tabCompletionSuggestions.add(lowerAlias);
-            }
-        } else {
-            // No config aliases, use canonical name for tab completion
-            tabCompletionSuggestions.add(canonical);
-        }
-
-        // Register default aliases (for execution, not tab completion by default)
-        for (String alias : defaultAliases) {
-            registerAlias(canonical, alias);
-        }
+        registerSubcommandHandler(name, handler, defaultAliases);
     }
 
     /**
      * Register a subcommand handler with custom tab completion
      */
     protected void registerSubcommand(String name, TabExecutor tabExecutor, String... defaultAliases) {
+        registerSubcommandHandler(name, tabExecutor, defaultAliases);
+    }
+
+    private void registerSubcommandHandler(String name, Object handler, String[] defaultAliases) {
         if (!rootCommandEnabled) {
             return;
         }
@@ -981,11 +954,15 @@ public abstract class UnifiedCommandHandler implements TabExecutor {
         CommandAliasConfiguration.Subcommand config =
             rootCommandConfig != null ? rootCommandConfig.getSubcommand(canonical) : null;
         if (config != null && !config.isEnabled()) {
+            disabledSubcommands.add(canonical);
+            for (String alias : config.getCommands()) disabledSubcommands.add(alias.trim());
+            for (String alias : defaultAliases) {
+                if (alias != null) disabledSubcommands.add(alias.trim());
+            }
             return;
         }
 
-        // Store the TabExecutor as both a handler and for tab completion
-        subcommands.put(canonical, tabExecutor);
+        subcommands.put(canonical, handler);
         subcommandConfigs.put(canonical, config);
 
         // Always map canonical to itself for execution
@@ -1054,38 +1031,35 @@ public abstract class UnifiedCommandHandler implements TabExecutor {
                 .forEach(suggestions::add);
             // Merge addon subcommand completions
             List<String> addonSubs = ClaimCommandAddonRegistry.getAdditionalSubcommandCompletions(sender, canonicalCommand, prefix);
-            suggestions.addAll(addonSubs);
-            return new ArrayList<>(suggestions);
-        } else if (args.length >= 2) {
-            // User has typed a space after the subcommand, now complete arguments
-            String subcommand = args[0].toLowerCase();
-            String canonical = resolveCanonicalSubcommandName(subcommand);
-            Object handlerObj = canonical != null ? subcommands.get(canonical) : null;
-
-            if (handlerObj instanceof TabExecutor) {
-                String[] subArgs = new String[args.length - 1];
-                System.arraycopy(args, 1, subArgs, 0, subArgs.length);
-                org.bukkit.command.Command mockCommand = new org.bukkit.command.Command(canonical) {
-                    @Override
-                    public boolean execute(
-                        @NotNull org.bukkit.command.CommandSender sender,
-                        @NotNull String commandLabel,
-                        @NotNull String[] args
-                    ) {
-                        return false;
-                    }
-                };
-                List<String> base = ((TabExecutor) handlerObj).onTabComplete(sender, mockCommand, alias, subArgs);
-                return mergeAddonCompletions(sender, canonicalCommand, canonical, subArgs, base);
-            } else if (canonical != null) {
-                String[] subArgs = new String[args.length - 1];
-                System.arraycopy(args, 1, subArgs, 0, subArgs.length);
-                List<String> base = completeSubcommandArguments(sender, command, alias, canonical, subArgs, subArgs.length - 1);
-                return mergeAddonCompletions(sender, canonicalCommand, canonical, subArgs, base);
+            for (String name : addonSubs) {
+                if (!disabledSubcommands.contains(name)) suggestions.add(name);
             }
+            return new ArrayList<>(suggestions);
+        }
+        if (args.length < 2) return Collections.emptyList();
+
+        String canonical = resolveCanonicalSubcommandName(args[0]);
+        String[] subArgs = Arrays.copyOfRange(args, 1, args.length);
+        if (canonical == null) {
+            // Only complete a name advertised to this sender on this root. A partial
+            // match or a disabled native command must not trigger argument lookups.
+            String name = args[0].toLowerCase(Locale.ROOT);
+            if (!name.isEmpty() && !disabledSubcommands.contains(name)) {
+                for (String offered : ClaimCommandAddonRegistry.getAdditionalSubcommandCompletions(
+                        sender, canonicalCommand, name)) {
+                    if (name.equalsIgnoreCase(offered)) {
+                        return mergeAddonCompletions(sender, canonicalCommand, name, subArgs, null);
+                    }
+                }
+            }
+            return Collections.emptyList();
         }
 
-        return Collections.emptyList();
+        Object handler = subcommands.get(canonical);
+        List<String> base = handler instanceof TabExecutor
+                ? ((TabExecutor) handler).onTabComplete(sender, createMockCommand(canonical), alias, subArgs)
+                : completeSubcommandArguments(sender, command, alias, canonical, subArgs, subArgs.length - 1);
+        return mergeAddonCompletions(sender, canonicalCommand, canonical, subArgs, base);
     }
 
     private void applyRootCommandMetadata(@NotNull PluginCommand pluginCommand) {
