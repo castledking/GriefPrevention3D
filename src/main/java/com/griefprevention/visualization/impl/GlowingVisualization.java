@@ -1,10 +1,11 @@
 package com.griefprevention.visualization.impl;
 
-import com.griefprevention.visualization.Boundary;
+import com.griefprevention.util.IntVector;
 import com.griefprevention.visualization.VisualizationType;
 import me.ryanhamshire.GriefPrevention.GriefPrevention;
+import me.ryanhamshire.GriefPrevention.PlayerData;
+import me.ryanhamshire.GriefPrevention.compat.CompatUtil;
 import me.ryanhamshire.GriefPrevention.util.SchedulerUtil;
-import com.griefprevention.util.IntVector;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -12,58 +13,33 @@ import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Display;
-import org.bukkit.entity.Entity;
-import me.ryanhamshire.GriefPrevention.compat.CompatUtil;
 import org.bukkit.entity.Player;
-import me.ryanhamshire.GriefPrevention.PlayerData;
 import org.bukkit.util.Transformation;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.joml.AxisAngle4f;
 import org.joml.Vector3f;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+
 public class GlowingVisualization extends FakeBlockVisualization {
 
-    /** Per-player tracking container (single lock for Folia safety) */
-    private static final class Track {
-        final Set<BlockDisplay> displays = new HashSet<>();
-        final Set<Long> keys = new HashSet<>();
-        final Map<BlockDisplay, Long> keyByEntity = new HashMap<>();
-        int gen = 0; // increments when track is invalidated (prevents late tasks from resurrecting)
-    }
-    
-    private final Map<UUID, Track> tracks = new HashMap<>();
+    // Each application has its own position map. A null entry reserves a pending spawn.
+    // Detaching the map invalidates all of that application's queued callbacks at once.
+    private final Map<UUID, Map<IntVector, BlockDisplay>> tracks = new HashMap<>();
     private final Map<IntVector, BlockData> displayLocations = new HashMap<>();
     // Optional per-position glow color overrides (e.g., ADMIN_CLAIM glowstone corners -> orange)
     private final Map<IntVector, org.bukkit.Color> glowColorOverrides = new HashMap<>();
     private final GriefPrevention plugin;
     private static final float OUTLINE_SCALE = 1.005f;
-    private static final String TAG_BASE = "gp_vis";
-    private static final String TAG_SUBDIV = "gp_vis_subdiv";
-    private static final String TAG_OUTLINE = "gp_vis_outline";
     private static final AxisAngle4f ROT_IDENTITY = new AxisAngle4f(0f, 0f, 1f, 0f); // angle=0 means identity
-    // World min height offset for bit packing (supports y down to -2048)
-    private static final int Y_OFFSET = 2048;
-
-    /** Generate per-player tag for display ownership */
-    private static String tagFor(Player p) {
-        return TAG_BASE + "_" + p.getUniqueId();
-    }
-
-    /** Bit-pack block coords into a collision-free long key (x/z ±33M, y 0-4095 after offset) */
-    private static long key(int x, int y, int z) {
-        int py = y + Y_OFFSET;
-        // Guard against out-of-range Y (custom world heights beyond ±2048)
-        if ((py & ~0xFFF) != 0) {
-            py = Math.max(0, Math.min(0xFFF, py));
-        }
-        return (((long) x & 0x3FFFFFFL) << 38)
-             | (((long) z & 0x3FFFFFFL) << 12)
-             | ((long) py & 0xFFFL);
-    }
 
     /** Get default glow color for a block material */
     private static org.bukkit.Color defaultGlowColor(Material m) {
@@ -90,92 +66,67 @@ public class GlowingVisualization extends FakeBlockVisualization {
         }
     }
 
-    /** Get or create a Track for a player (synchronized on tracks map) */
-    private Track getOrCreateTrack(UUID playerId) {
+    @Override
+    protected boolean canReuse(@NotNull Player player) {
+        if (!super.canReuse(player)) return false;
+        // Unloading a chunk discards its temporary displays even if the viewer
+        // returns to the same position before the one-minute timer expires.
         synchronized (tracks) {
-            return tracks.computeIfAbsent(playerId, id -> new Track());
+            Map<IntVector, BlockDisplay> track = tracks.get(player.getUniqueId());
+            if (track == null || track.isEmpty()) return false;
+            for (Map.Entry<IntVector, BlockDisplay> marker : track.entrySet()) {
+                BlockDisplay display = marker.getValue();
+                if (display == null || !canReadMarker(marker.getKey()) || !display.isValid()) return false;
+            }
+            return true;
         }
     }
 
-    /** Get existing Track for a player, or null (synchronized on tracks map) */
-    private Track getTrack(UUID playerId) {
+    private void releaseDisplays(@Nullable Player player) {
+        Collection<Map<IntVector, BlockDisplay>> detached;
         synchronized (tracks) {
-            return tracks.get(playerId);
-        }
-    }
-
-    /** Remove and return Track for a player (synchronized on tracks map) */
-    private Track removeTrack(UUID playerId) {
-        synchronized (tracks) {
-            return tracks.remove(playerId);
-        }
-    }
-
-    /**
-     * Remove a display and its associated key from tracking (Track overload for when you already have t).
-     * Safe to call with null display. All access synchronized on Track.
-     */
-    private void untrackDisplay(Track t, BlockDisplay display) {
-        if (display == null) return;
-        if (t != null) {
-            synchronized (t) {
-                Long k = t.keyByEntity.remove(display);
-                if (k != null) t.keys.remove(k);
-                t.displays.remove(display);
+            if (player == null) {
+                // Bukkit may already have dropped the viewer during disconnect.
+                detached = new ArrayList<>(tracks.values());
+                tracks.clear();
+            } else {
+                Map<IntVector, BlockDisplay> track = tracks.remove(player.getUniqueId());
+                if (track == null) return;
+                detached = Collections.singleton(track);
             }
         }
-        try {
-            if (display.isValid()) display.remove();
-        } catch (Exception ignored) {}
+        for (Map<IntVector, BlockDisplay> track : detached) {
+            track.forEach(this::removeDisplay);
+        }
     }
 
-    /**
-     * Remove a display and its associated key from tracking (UUID overload for external callers).
-     * Safe to call with null display.
-     */
-    private void untrackDisplay(UUID playerId, BlockDisplay display) {
-        untrackDisplay(getTrack(playerId), display);
+    private void removeDisplay(IntVector pos, @Nullable BlockDisplay display) {
+        if (display == null) return;
+        // A teleport can leave the marker in another Folia region. Never read
+        // its location or validity from the viewer's new region.
+        if (CompatUtil.ownsChunk(world, pos.x() >> 4, pos.z() >> 4)) {
+            if (display.isValid()) display.remove();
+        } else {
+            SchedulerUtil.runLaterEntity(plugin, display, display::remove, 1L);
+        }
     }
-    
-    public GlowingVisualization(@NotNull World world, @NotNull com.griefprevention.util.IntVector visualizeFrom, int height) {
+
+    public GlowingVisualization(@NotNull World world, @NotNull IntVector visualizeFrom, int height) {
         super(world, visualizeFrom, height);
         this.plugin = GriefPrevention.instance;
     }
 
     @Override
     public void handleBlockBreak(@NotNull Player player, @NotNull Block block) {
-        UUID playerId = player.getUniqueId();
-        Track t = getTrack(playerId);
-        
-        if (t != null) {
-            int bx = block.getX();
-            int by = block.getY();
-            int bz = block.getZ();
-            
-            // Collect targets under lock, then untrack outside
-            Set<BlockDisplay> toRemove = new HashSet<>();
-            synchronized (t) {
-                for (BlockDisplay d : t.displays) {
-                    if (d == null || !d.isValid()) {
-                        toRemove.add(d);
-                        continue;
-                    }
-                    Location dl = d.getLocation();
-                    if (dl.getWorld().equals(block.getWorld())
-                            && dl.getBlockX() == bx
-                            && dl.getBlockY() == by
-                            && dl.getBlockZ() == bz) {
-                        toRemove.add(d);
-                    }
-                }
-            }
-            // Untrack outside the iteration (use Track overload since we already have t)
-            for (BlockDisplay d : toRemove) {
-                untrackDisplay(t, d);
-            }
+        if (!world.equals(block.getWorld())) return;
+        IntVector pos = new IntVector(block);
+        BlockDisplay display;
+        synchronized (tracks) {
+            Map<IntVector, BlockDisplay> track = tracks.get(player.getUniqueId());
+            display = track == null ? null : track.remove(pos);
         }
+        removeDisplay(pos, display);
 
-        // Remove from our recorded display locations (two-pass: collect removed, then clean overrides)
         int bx = block.getX();
         int by = block.getY();
         int bz = block.getZ();
@@ -193,35 +144,12 @@ public class GlowingVisualization extends FakeBlockVisualization {
             glowColorOverrides.keySet().removeIf(removed::contains);
         }
 
-        // so the clientside block (gold/iron/wool/etc.) disappears as well.
-        removeElementAt(player, new IntVector(bx, by, bz));
+        removeElementAt(player, pos);
     }
 
     @Override
     protected void apply(@NotNull Player player, @NotNull PlayerData playerData) {
-        // Nuke and rebuild: remove existing entities, clear track, then rebuild
-        UUID playerId = player.getUniqueId();
-        Track t = getTrack(playerId);
-        
-        if (t != null) {
-            // Copy under lock, bump generation, then remove entities outside lock
-            Set<BlockDisplay> toRemove;
-            synchronized (t) {
-                t.gen++; // invalidate any pending tasks
-                toRemove = new HashSet<>(t.displays);
-                t.displays.clear();
-                t.keys.clear();
-                t.keyByEntity.clear();
-            }
-            for (BlockDisplay d : toRemove) {
-                try {
-                    if (d != null && d.isValid()) d.remove();
-                } catch (Exception ignored) {}
-            }
-        }
-        // Remove the track entry entirely (will be recreated fresh)
-        removeTrack(playerId);
-
+        releaseDisplays(player);
         synchronized (this) {
             displayLocations.clear();
             glowColorOverrides.clear();
@@ -247,14 +175,17 @@ public class GlowingVisualization extends FakeBlockVisualization {
         }
 
         UUID playerId = player.getUniqueId();
-        Track t = getOrCreateTrack(playerId);
+        Map<IntVector, BlockDisplay> track = new HashMap<>();
+        synchronized (tracks) {
+            tracks.put(playerId, track);
+        }
 
         try {
             // Create displays for each location
             for (Map.Entry<IntVector, BlockData> entry : locationsToDisplay.entrySet()) {
                 IntVector pos = entry.getKey();
                 if (pos != null && canReadMarker(pos)) {
-                    createBlockDisplay(player, pos, entry.getValue(), t);
+                    createBlockDisplay(player, pos, entry.getValue(), track);
                 }
             }
         } catch (Exception e) {
@@ -271,74 +202,18 @@ public class GlowingVisualization extends FakeBlockVisualization {
     }
 
     @Override
-    public void revert(@NotNull Player player) {
-        super.revert(player);
-
-        UUID playerId = player.getUniqueId();
-        Track t = removeTrack(playerId);
-        boolean hadTrackedDisplays = false;
-        
-        if (t != null) {
-            // Copy under lock, bump generation, then remove entities outside
-            Set<BlockDisplay> toRemove;
-            synchronized (t) {
-                t.gen++; // invalidate any pending tasks
-                hadTrackedDisplays = !t.displays.isEmpty();
-                toRemove = new HashSet<>(t.displays);
-                t.displays.clear();
-                t.keys.clear();
-                t.keyByEntity.clear();
+    public void revert(@Nullable Player player) {
+        try {
+            super.revert(player);
+        } finally {
+            releaseDisplays(player);
+            synchronized (this) {
+                displayLocations.clear();
+                glowColorOverrides.clear();
             }
-            for (BlockDisplay d : toRemove) {
-                if (d == null) continue;
-                try {
-                    SchedulerUtil.runLaterEntity(plugin, d, () -> {
-                        try {
-                            if (d.isValid()) d.remove();
-                        } catch (Exception ignored) {}
-                    }, 0L);
-                } catch (Exception ignored) {}
-            }
-        }
-
-        // Safety net: only scan if we suspect orphans (no tracked displays but player had visualization)
-        if (!hadTrackedDisplays) {
-            String playerTag = tagFor(player);
-            try {
-                SchedulerUtil.runAtLocation(plugin, player.getLocation(), () -> {
-                    try {
-                        for (Entity entity : player.getWorld().getNearbyEntities(player.getLocation(), 32, 32, 32)) {
-                            if (entity instanceof BlockDisplay && entity.getScoreboardTags().contains(playerTag)) {
-                                try {
-                                    SchedulerUtil.runLaterEntity(plugin, entity, () -> {
-                                        try {
-                                            if (entity.isValid()) entity.remove();
-                                        } catch (Exception ignored) {}
-                                    }, 0L);
-                                } catch (Exception ignored) {}
-                            }
-                        }
-                    } catch (Exception ignored) {}
-                });
-            } catch (Exception ignored) {}
-        }
-
-        // Clear display locations to ensure no stale data remains
-        synchronized (this) {
-            displayLocations.clear();
-            glowColorOverrides.clear();
         }
     }
 
-    @Override
-    protected void draw(@NotNull Player player, @NotNull Boundary boundary) {
-        // Call super.draw() for all types to show underlying visualization (white/yellow outline blocks)
-        super.draw(player, boundary);
-    }
-    
-    /**
-     * Helper method to create fake block elements and track them for glow display creation
-     */
     @Override
     protected void onElementAdded(@NotNull IntVector location, @NotNull BlockData fakeData, @NotNull VisualizationType type) {
         synchronized (this) {
@@ -357,8 +232,15 @@ public class GlowingVisualization extends FakeBlockVisualization {
         }
     }
     
-    private void createBlockDisplay(Player player, IntVector pos, BlockData blockData, Track t) {
-        if (pos == null || blockData == null || t == null || !player.isOnline()) return;
+    private static void prepareDisplay(BlockDisplay display) {
+        // A viewer can unload the chunk before expiry. Never save a preview in the world.
+        display.setPersistent(false);
+        display.setVisibleByDefault(false);
+    }
+
+    private void createBlockDisplay(Player player, IntVector pos, BlockData blockData,
+                                    Map<IntVector, BlockDisplay> track) {
+        if (blockData == null || !player.isOnline()) return;
         
         // For 3D and admin claims, use exact coordinates without terrain snapping
         Material mat = blockData.getMaterial();
@@ -378,68 +260,35 @@ public class GlowingVisualization extends FakeBlockVisualization {
         // Ensure Y is within world bounds
         y = Math.max(GriefPrevention.getWorldMinY(world), Math.min(GriefPrevention.getWorldMaxY(world), y));
         
-        // O(1) duplicate check - reserve key immediately under Track lock, capture generation
-        long posKey = key(pos.x(), y, pos.z());
-        final int myGen;
-        synchronized (t) {
-            myGen = t.gen;
-            if (!t.keys.add(posKey)) {
-                return; // already reserved/exists
-            }
+        IntVector markerPos = new IntVector(pos.x(), y, pos.z());
+        UUID playerId = player.getUniqueId();
+        synchronized (tracks) {
+            if (tracks.get(playerId) != track || track.containsKey(markerPos)) return;
+            track.put(markerPos, null);
         }
 
-        // Spawn at exact block corner - alignment is handled by Transformation
-        Location loc = new Location(world, pos.x(), y, pos.z());
-        
-        // Skip if location is in an unloaded chunk - release reserved key
-        if (!world.isChunkLoaded(pos.x() >> 4, pos.z() >> 4)) {
-            synchronized (t) {
-                t.keys.remove(posKey);
-            }
-            return;
-        }
-        
-        // Tags for this display
-        String playerTag = tagFor(player);
-        String typeTag = isExactPlacement ? TAG_SUBDIV : TAG_OUTLINE;
-        UUID playerId = player.getUniqueId();
-        
-        // Schedule the display creation using the proper entity scheduler
+        Location loc = markerPos.toLocation(world);
         SchedulerUtil.runLaterEntity(plugin, player, () -> {
-            // Check if track was invalidated (apply/revert called) before we got here
-            synchronized (t) {
-                if (t.gen != myGen) {
-                    t.keys.remove(posKey);
-                    return;
-                }
+            synchronized (tracks) {
+                if (tracks.get(playerId) != track || !track.containsKey(markerPos)) return;
             }
-            
-            if (!player.isOnline() || player.getWorld() != world
-                    || !CompatUtil.ownsChunk(world, pos.x() >> 4, pos.z() >> 4)
-                    || !world.isChunkLoaded(pos.x() >> 4, pos.z() >> 4)) {
-                // Release reserved key on early exit
-                synchronized (t) {
-                    if (t.gen == myGen) t.keys.remove(posKey);
-                }
-                return;
-            }
-            
+            if (!player.isOnline() || player.getWorld() != world || !canReadMarker(markerPos)) return;
+
             BlockDisplay display = null;
             try {
                 // Hide before the entity tracker sees it. A spawn followed by hiding sends a
                 // transient display to nearby players and two spawns to the intended viewer.
                 try {
-                    display = world.spawn(loc, BlockDisplay.class, marker -> marker.setVisibleByDefault(false));
+                    display = world.spawn(loc, BlockDisplay.class, GlowingVisualization::prepareDisplay);
                 } catch (NoSuchMethodError legacyConsumer) {
                     // Early 1.19.4 servers have Bukkit's Consumer instead of java.util.function.Consumer.
                     display = world.spawn(loc, BlockDisplay.class);
-                    display.setVisibleByDefault(false);
+                    prepareDisplay(display);
                 }
 
-                // Tag this display for identification
-                display.addScoreboardTag(TAG_BASE);      // base tag for all GP displays
-                display.addScoreboardTag(playerTag);     // per-player tag
-                display.addScoreboardTag(typeTag);       // type tag (subdiv vs outline)
+                display.addScoreboardTag(GlowingDisplayCleanup.BASE);
+                display.addScoreboardTag(GlowingDisplayCleanup.BASE + "_" + playerId);
+                display.addScoreboardTag(isExactPlacement ? GlowingDisplayCleanup.SUBDIV : GlowingDisplayCleanup.OUTLINE);
 
                 display.setBlock(blockData);
                 display.setGlowing(true);
@@ -468,42 +317,18 @@ public class GlowingVisualization extends FakeBlockVisualization {
                 }
                 display.setGlowColorOverride(override != null ? override : defaultGlowColor(blockData.getMaterial()));
 
-                // Sanity check: if spawn succeeded but entity is instantly invalid, release key
-                if (!display.isValid()) {
-                    synchronized (t) {
-                        if (t.gen == myGen) t.keys.remove(posKey);
-                    }
-                    return;
-                }
-
+                if (!display.isValid()) return;
                 player.showEntity(plugin, display);
-                // Track display and its key for this player (if track still valid)
-                synchronized (t) {
-                    if (t.gen != myGen) {
-                        // Track was invalidated after spawn - remove the orphan entity
-                        display.remove();
+                synchronized (tracks) {
+                    if (tracks.get(playerId) == track && track.containsKey(markerPos)) {
+                        track.put(markerPos, display);
                         return;
                     }
-                    t.displays.add(display);
-                    t.keyByEntity.put(display, posKey);
                 }
-
-                BlockDisplay trackedDisplay = display;
-                // Schedule a check to ensure the display is still valid
-                SchedulerUtil.runLaterEntity(plugin, player, () -> {
-                    if (trackedDisplay.isValid() && !player.getWorld().equals(trackedDisplay.getWorld())) {
-                        untrackDisplay(playerId, trackedDisplay);
-                    }
-                }, 20L);
-
+                // The view was cleared, or the block was broken, during the spawn event.
+                display.remove();
             } catch (Exception e) {
-                if (display != null && display.isValid()) {
-                    display.remove();
-                }
-                // Release reserved key on failure (if track still valid)
-                synchronized (t) {
-                    if (t.gen == myGen) t.keys.remove(posKey);
-                }
+                if (display != null) display.remove();
                 plugin.getLogger().warning("Error creating block display at " + loc + ": " + e.getMessage());
                 if (e.getCause() != null) {
                     e.getCause().printStackTrace();

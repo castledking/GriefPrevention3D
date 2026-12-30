@@ -1070,10 +1070,11 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
         instance.checkPvpProtectionNeeded(player);
     }
 
-    // when a player dies...
     @EventHandler
     public void onShapedVolumeWorldChange(org.bukkit.event.player.PlayerChangedWorldEvent event) {
-        clearShapedVolume(this.dataStore.getPlayerData(event.getPlayer().getUniqueId()));
+        PlayerData data = this.dataStore.getPlayerData(event.getPlayer().getUniqueId());
+        data.setVisibleBoundaries(null);
+        clearShapedVolume(data);
     }
 
     private static void clearShapedVolume(PlayerData data) {
@@ -1129,6 +1130,8 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
         UUID playerID = player.getUniqueId();
         GriefPrevention.clearErrorMessageCooldowns(playerID);
         PlayerData playerData = this.dataStore.getPlayerData(playerID);
+        // The player's scheduled visualization expiry retires with the connection.
+        playerData.setVisibleBoundaries(null);
         clearShapedVolume(playerData);
         boolean isBanned;
 

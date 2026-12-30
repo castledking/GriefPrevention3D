@@ -64,6 +64,11 @@ public abstract class BoundaryVisualization
         return player != null && player.isOnline() && !elements.isEmpty() && Objects.equals(world, player.getWorld());
     }
 
+    /** Whether an identical inspection can keep the previous rendering. */
+    protected boolean canReuse(@NotNull Player player) {
+        return canVisualize(player);
+    }
+
     /**
      * Apply the {@code BoundaryVisualization} to a {@link Player}.
      *
@@ -491,7 +496,6 @@ public abstract class BoundaryVisualization
             combined.addAll(nearbyBoundaries);
 
             // Clear old visualization and apply combined set
-            currentVisualization.revert(player);
             playerData.setVisibleBoundaries(null);
 
             BoundaryVisualizationEvent event = new BoundaryVisualizationEvent(
@@ -533,7 +537,8 @@ public abstract class BoundaryVisualization
                 && currentVisualization.elements.equals(boundaries)
                 && !containsShapedClaim(boundaries)
                 && currentWaterTransparent == cachedWaterTransparent
-                && currentVisualization.visualizeFrom.distanceSquared(event.getCenter()) < 165))
+                && currentVisualization.visualizeFrom.distanceSquared(event.getCenter()) < 165
+                && currentVisualization.canReuse(player)))
         {
             return;
         }
@@ -541,7 +546,6 @@ public abstract class BoundaryVisualization
         // Always clear the current visualization first to prevent duplicates
         // This ensures old visualizations are properly cleaned up
         if (currentVisualization != null) {
-            currentVisualization.revert(player);
             playerData.setVisibleBoundaries(null);
         }
 

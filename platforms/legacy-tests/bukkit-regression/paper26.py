@@ -1,4 +1,4 @@
-"""Run an opt-in, two-client Paper 26.4.1 regression in a disposable server."""
+"""Run opt-in, two-client regressions on disposable Paper or Canvas servers."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -87,6 +87,67 @@ def exercise(port, console, restart, root):
             owner.command("abandonclaim", b"600 available claim blocks")
             guest.chest(True)
             kit_checks(guest, console, root / "plugins/GriefPreventionData/config.yml")
+
+
+def glow_cleanup(wire, port, console, restart):
+    markers = "@e[type=block_display,tag=gp_vis,tag=!control]"
+    if restart:
+        with connect(wire, port) as owner:
+            owner.enter_test_area(console, 100.5)
+            console("execute if entity @e[type=block_display,tag=control]", "Test passed")
+            console(f"execute unless entity {markers}", "Test passed")
+            print("PASS saved GP3D displays removed and unrelated display retained", flush=True)
+
+            def inspect():
+                # Drain chunk and inventory changes before sending the stick click.
+                time.sleep(.75)
+                owner.command("claimslist", b" = 879 blocks")
+                owner.markers = view = Markers()
+                click(owner, 102, -61, 100)
+                owner.wait("chat", b"claimed by legacyqa")
+                time.sleep(1)
+                owner.command("claimslist", b"1000 total")
+                if len(view.glowing) != 12:
+                    raise RuntimeError(f"Expected 12 glowing markers, received {len(view.glowing)}")
+                console(f"execute if entity {markers}", "Test passed. Count: 12")
+
+            console("give LegacyQA stick", "Gave ")
+            inspect()
+            console("tp LegacyQA 5000.5 -60 5000.5")
+            owner.wait("position", (5000.5, -60, 5000.5))
+            # Let the default ten-second chunk unload delay elapse, well before
+            # the 60-second preview expires. Serve keepalives while waiting.
+            for _ in range(4):
+                time.sleep(4)
+                owner.command("claimslist", b"1000 total")
+            console("execute unless loaded 100 -60 100", "Test passed")
+            owner.enter_test_area(console, 100.5)
+            console("execute if entity @e[type=block_display,tag=control]", "Test passed")
+            console(f"execute unless entity {markers}", "Test passed")
+            inspect()
+            print("PASS stick redraws all 12 markers after unloading and returning", flush=True)
+        return
+
+    with connect(wire, port, "LegacyGuest") as observer:
+        observer.enter_test_area(console, 101.5)
+        with connect(wire, port) as owner:
+            owner.enter_test_area(console, 100.5)
+            owner.command("claim create 5", b"claim created!")
+            time.sleep(1)
+            console(f"execute if entity {markers}", "Test passed. Count: 12")
+            console("tp LegacyQA 1024.5 -60 1024.5")
+            owner.wait("position", (1024.5, -60, 1024.5))
+        # Keep the original region loaded and let the viewer's scheduler retire.
+        time.sleep(1)
+        console("execute unless entity @a[name=LegacyQA]", "Test passed")
+        console(f"execute unless entity {markers}", "Test passed")
+        print("PASS 12 private glow displays removed on disconnect after teleport", flush=True)
+
+        # Simulate a marker saved by a previous GP3D build, plus a partial tag match.
+        console('summon block_display 100 -59 100 {Tags:["gp_vis","gp_vis_outline",'
+                '"gp_vis_12345678-1234-1234-1234-123456789abc"]}', "Summoned new")
+        console('summon block_display 100 -59 100 {Tags:["gp_vis","control"]}', "Summoned new")
+        console(f"execute if entity {markers}", "Test passed")
 
 
 def double_chest_hopper(console, open_chest, left, hopper_x, allowed):
@@ -288,7 +349,8 @@ def shaped_volume(port, console, restart):
             chest(99, -57, 99, False)
 
 
-def boot(root, java, port, restart, *, test_glow=False, test_volume=False, test_vertical=None):
+def boot(root, java, port, restart, *, brand, version, test_glow=False, test_cleanup=False,
+         test_volume=False, test_vertical=None):
     phase = "restart" if restart else "initial"
     log = root / f"{phase}.log"
     command = [java, "-Xmx1536m", "-XX:ActiveProcessorCount=3", "-Dterminal.jline=false",
@@ -322,11 +384,13 @@ def boot(root, java, port, restart, *, test_glow=False, test_volume=False, test_
         try:
             startup = wait_for("Done (", 180)
             enabled = re.search(r"\[GriefPrevention3D\] Enabling GriefPrevention3D v(\S+)", startup)
-            if not enabled or f"running Paper version {VERSION}-" not in startup or "Disabling GriefPrevention3D" in startup:
-                raise RuntimeError(f"Expected enabled GP3D on Paper {VERSION}")
+            if not enabled or f"running {brand} version {version}-" not in startup or "Disabling GriefPrevention3D" in startup:
+                raise RuntimeError(f"Expected enabled GP3D on {brand} {version}")
             console("version GriefPrevention3D", f"GriefPrevention3D version {enabled[1]}")
             console("claimkit", "This command can only be used by players")
-            if test_vertical:
+            if test_cleanup:
+                glow_cleanup(VERSIONS[version], port, console, restart)
+            elif test_vertical:
                 vertical(port, console, restart, test_vertical)
             elif test_volume:
                 shaped_volume(port, console, restart)
@@ -351,23 +415,26 @@ def boot(root, java, port, restart, *, test_glow=False, test_volume=False, test_
         for line in read().splitlines():
             if "JAVA_TOOL_OPTIONS" not in line:
                 print(line)
-    print(f"PASS Paper {VERSION} GP3D {enabled[1]} {phase}", flush=True)
+    print(f"PASS {brand} {version} GP3D {enabled[1]} {phase}", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--server-dir", type=Path, required=True, help="Trusted Paper server with accepted EULA")
+    parser.add_argument("--server-dir", type=Path, required=True, help="Trusted server with accepted EULA")
     parser.add_argument("--java", type=Path, required=True, help="Path to Java 25")
     scenario = parser.add_mutually_exclusive_group()
     scenario.add_argument("--glow", action="store_true", help="Test live boundary glow changes and restart")
+    scenario.add_argument("--glow-cleanup", nargs="?", const="paper", choices=("paper", "canvas"),
+                          help="Test marker cleanup on Paper 26.4.1 or Canvas 26.3")
     scenario.add_argument("--volume", action="store_true", help="Test 3D shaped subdivisions, scrolling and trust")
     scenario.add_argument("--vertical", nargs="?", const="EVERYWHERE_SIMPLE", choices=("EVERYWHERE_SIMPLE", "EVERYWHERE"),
                           help="Test pistons and water crossing 3D ceilings")
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="GP3D Paper ") as folder:
+    brand, version = ("Canvas", "26.3") if args.glow_cleanup == "canvas" else ("Paper", VERSION)
+    with tempfile.TemporaryDirectory(prefix=f"GP3D {brand} ") as folder:
         root = Path(folder)
         # Never copy server settings, worlds, players, other plugins or existing GP3D data.
-        for name in ("eula.txt", "server.jar", f"cache/mojang_{VERSION}.jar", PLUGIN):
+        for name in ("eula.txt", "server.jar", f"cache/mojang_{version}.jar", PLUGIN):
             (root / name).parent.mkdir(exist_ok=True)
             shutil.copyfile(args.server_dir / name, root / name)
         lines = (root / "eula.txt").read_text().splitlines()
@@ -386,14 +453,16 @@ def main():
             config = root / "plugins/GriefPreventionData/config.yml"
             config.parent.mkdir()
             config.write_text(f"GriefPrevention:\n  PistonMovement: {args.vertical}\n")
-        elif args.glow or args.volume:
+        elif args.glow or args.volume or args.glow_cleanup:
             config = root / "plugins/GriefPreventionData/config.yml"
             config.parent.mkdir()
-            config.write_text("GriefPrevention:\n  Claims:\n    InitialBlocks: 1000\n"
+            config.write_text("GriefPrevention:\n"
+                              + ("  VisualizationGlow: true\n  VisualizationAntiCheatCompatMode: true\n" if args.glow_cleanup else "")
+                              + "  Claims:\n    InitialBlocks: 1000\n"
                               + ("    AllowShapedSubClaims: true\n    HoppersRequireBuildTrust: true\n" if args.volume else ""))
         for restart in (False, True):
-            boot(root, args.java.resolve(strict=True), port, restart, test_glow=args.glow,
-                 test_volume=args.volume, test_vertical=args.vertical)
+            boot(root, args.java.resolve(strict=True), port, restart, brand=brand, version=version, test_glow=args.glow,
+                 test_cleanup=args.glow_cleanup, test_volume=args.volume, test_vertical=args.vertical)
 
 
 if __name__ == "__main__":

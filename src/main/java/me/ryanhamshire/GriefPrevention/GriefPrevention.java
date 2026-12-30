@@ -58,6 +58,7 @@ import com.griefprevention.protection.ProtectionHelper;
 import com.griefprevention.visualization.BoundaryVisualization;
 import com.griefprevention.visualization.VisualizationStyleRegistry;
 import com.griefprevention.visualization.VisualizationType;
+import com.griefprevention.visualization.impl.GlowingDisplayCleanup;
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Method;
@@ -687,6 +688,9 @@ public class GriefPrevention extends JavaPlugin {
         // Conditionally register modern event handlers (only if the event classes exist at runtime).
         // Note: use lambdas (not method references) so the target handler class is loaded lazily,
         // inside the registerIfClassPresent try/catch, on servers that lack the modern event API.
+        registerIfClassPresent(pluginManager, "org.bukkit.entity.BlockDisplay", () ->
+            new GlowingDisplayCleanup()
+        );
         registerIfClassPresent(pluginManager, "org.bukkit.event.block.BlockFertilizeEvent", () ->
             new BlockFertilizeEventHandler(blockEventHandler)
         );

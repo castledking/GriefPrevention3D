@@ -107,6 +107,12 @@ Add `--glow` to the Paper 26.4.1 command to test live changes and persistence. O
 
 The owner gets the shovel and stick from `/claimkit`. The default one-day cooldown must also apply to `/claim kit` and survive restart. With one slot free, the guest must receive neither item and incur no cooldown. The test reloads invalid, empty and custom kits in the disposable world, then checks that a zero delay permits both commands back to back.
 
+### Glow marker cleanup
+
+For [#18](https://github.com/castledking/GriefPrevention3D/issues/18), run the same command with `--glow-cleanup` on Paper 26.4.1 or `--glow-cleanup canvas` on Canvas 26.3. For Canvas, supply that server's directory with `cache/mojang_26.3.jar`. Both runs use disposable worlds with glow and anti-cheat compatibility enabled.
+
+The first player keeps the claim loaded while its owner teleports away and disconnects. All twelve GP3D displays must disappear from the server. The test then saves a marker with the old GP3D tags and a control display with only a partial tag match. Only the control should survive loading the chunk after restart. Finally, the owner inspects the claim, teleports to X 5000 and Z 5000, verifies the chunk unloaded, and returns before the one-minute timeout. The first stick click back must draw twelve fresh glowing markers.
+
 ### Shaped 3D subdivisions
 
 Add `--volume` to the Paper 26.4.1 command for a separate two-player run. The disposable server enables shaped subdivisions and starts each player with 1,000 claim blocks. The guest first opens chests at the future denial positions to prove they are within reach.
