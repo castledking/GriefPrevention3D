@@ -12,7 +12,8 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "modern"))
-from client26 import Markers, VERSIONS, block_position, click, connect, glow, player_3d, varint
+from client26 import (Markers, VERSIONS, allow_container_vehicle_damage, block_position, click, connect,
+                      glow, player_3d, varint, vehicles)
 
 VERSION = "26.4.1"
 PLUGIN = "plugins/GriefPrevention3D.jar"
@@ -87,6 +88,48 @@ def exercise(port, console, restart, root):
             owner.command("abandonclaim", b"600 available claim blocks")
             guest.chest(True)
             kit_checks(guest, console, root / "plugins/GriefPreventionData/config.yml")
+
+
+def first_chest(wire, port, console, restart):
+    """Place the owner's first chest in survival and stack an independent claim directly on top."""
+    with connect(wire, port) as owner, connect(wire, port, "LegacyGuest") as guest:
+        owner.enter_test_area(console, 100.5)
+        guest.enter_test_area(console, 101.5)
+        if not restart:
+            console("execute if entity @a[name=LegacyQA,gamemode=survival]", "Test passed")
+            console("give LegacyQA chest", "Gave 1")
+            click(owner, 102, -61, 100)
+            owner.wait("chat", b"this chest and nearby blocks are protected")
+        console("execute if block 102 -60 100 chest", "Test passed")
+        owner.command("claimslist", b" = 919 blocks")
+        owner.chest(True)
+        guest.chest(False)
+        if not restart:
+            console("tp LegacyGuest 102.5 -58 100.5 0 -90")
+            guest.wait("position", (102.5, -58, 100.5))
+            guest.command("claim create 9 9 5", b"overlap")
+        console("tp LegacyGuest 102.5 -57 100.5 0 -90")
+        guest.wait("position", (102.5, -57, 100.5))
+        if not restart:
+            guest.command("claim create 9 9 5", b"claim created!")
+        guest.command("claimslist", b" = 919 blocks")
+        if restart:
+            guest.command("abandonclaim", b"1000 available claim blocks")
+            owner.command("abandonclaim", b"1000 available claim blocks")
+        print(f"PASS 3D first chest and adjacent claim with separate owners, restart={restart}", flush=True)
+
+
+def verify_chest_claims(folder):
+    # Inspect the files only after a clean shutdown has flushed the async writer.
+    claims = [path.read_text().splitlines() for path in folder.glob("*.yml")]
+    if len(claims) != 2:
+        raise RuntimeError(f"Expected two saved claims, got {len(claims)}")
+    for bottom in (-62, -57):
+        expected = {f"Lesser Boundary Corner: world;98;{bottom};96",
+                    f"Greater Boundary Corner: world;106;{bottom + 4};104",
+                    "Parent Claim ID: -1", "Is3D: true"}
+        if not any(expected.issubset(lines) for lines in claims):
+            raise RuntimeError(f"Missing saved 9x9x5 main claim starting at Y={bottom}: {claims}")
 
 
 def waterlogging(wire, port, console, restart):
@@ -417,7 +460,8 @@ def shaped_volume(port, console, restart):
 
 
 def boot(root, java, port, restart, *, brand, version, test_glow=False, test_cleanup=False,
-         test_volume=False, test_vertical=None, test_player_3d=False, test_waterlogging=False):
+         test_volume=False, test_vertical=None, test_player_3d=False, test_waterlogging=False, test_vehicles=False,
+         test_first_chest=False):
     phase = "restart" if restart else "initial"
     log = root / f"{phase}.log"
     command = [java, "-Xmx1536m", "-XX:ActiveProcessorCount=3", "-Dterminal.jline=false",
@@ -458,6 +502,10 @@ def boot(root, java, port, restart, *, brand, version, test_glow=False, test_cle
                 console("claimkit", "This command can only be used by players")
             if test_waterlogging:
                 waterlogging(VERSIONS[version], port, console, restart)
+            elif test_vehicles:
+                vehicles(VERSIONS[version], port, console, restart)
+            elif test_first_chest:
+                first_chest(VERSIONS[version], port, console, restart)
             elif test_cleanup:
                 glow_cleanup(VERSIONS[version], port, console, restart)
             elif test_player_3d:
@@ -503,11 +551,15 @@ def main():
                           help="Test stacked 3D main claims on Paper 26.4.1 or Purpur 26.3")
     scenario.add_argument("--waterlogging", nargs="?", const="paper", choices=("paper", "purpur"),
                           help="Test buckets at a claim edge on Paper 26.4.1 or Purpur 26.3")
+    scenario.add_argument("--vehicles", nargs="?", const="paper", choices=("paper", "purpur"),
+                          help="Test vehicle damage and container access on Paper 26.4.1 or Purpur 26.3")
+    scenario.add_argument("--first-chest", nargs="?", const="paper", choices=("paper", "purpur"),
+                          help="Test automatic 3D survival chest claims on Paper 26.4.1 or Purpur 26.3")
     scenario.add_argument("--vertical", nargs="?", const="EVERYWHERE_SIMPLE", choices=("EVERYWHERE_SIMPLE", "EVERYWHERE"),
                           help="Test pistons and water crossing 3D ceilings")
     args = parser.parse_args()
     brand, version = ("Canvas", "26.3") if args.glow_cleanup == "canvas" else ("Paper", VERSION)
-    if args.player_3d == "purpur" or args.waterlogging == "purpur":
+    if "purpur" in (args.player_3d, args.waterlogging, args.vehicles, args.first_chest):
         brand, version = "Purpur", "26.3"
     with tempfile.TemporaryDirectory(prefix=f"GP3D {brand} ") as folder:
         root = Path(folder)
@@ -531,18 +583,26 @@ def main():
             config = root / "plugins/GriefPreventionData/config.yml"
             config.parent.mkdir()
             config.write_text(f"GriefPrevention:\n  PistonMovement: {args.vertical}\n")
-        elif args.glow or args.volume or args.glow_cleanup or args.player_3d or args.waterlogging:
+        elif args.glow or args.volume or args.glow_cleanup or args.player_3d or args.waterlogging or args.vehicles or args.first_chest:
             config = root / "plugins/GriefPreventionData/config.yml"
             config.parent.mkdir()
             config.write_text("GriefPrevention:\n"
                               + ("  VisualizationGlow: true\n" if args.glow_cleanup or args.player_3d else "")
                               + ("  VisualizationAntiCheatCompatMode: true\n" if args.glow_cleanup else "")
                               + "  Claims:\n    InitialBlocks: 1000\n"
+                              + ("    AllowBasicClaims: false\n    Allow3DClaims: false\n    Minimum3DClaimSize: 5\n"
+                                 "    Maximum3DClaimHeight: 6\n    AutomaticNewPlayerClaimsRadius: 4\n"
+                                 if args.first_chest else "")
                               + ("    AllowShapedSubClaims: true\n    HoppersRequireBuildTrust: true\n" if args.volume else ""))
         for restart in (False, True):
+            if args.first_chest and restart:
+                verify_chest_claims(config.parent / "ClaimData")
+            if args.vehicles and restart:
+                allow_container_vehicle_damage(config)
             boot(root, args.java.resolve(strict=True), port, restart, brand=brand, version=version, test_glow=args.glow,
                  test_cleanup=args.glow_cleanup, test_volume=args.volume, test_vertical=args.vertical,
-                 test_player_3d=args.player_3d, test_waterlogging=args.waterlogging)
+                 test_player_3d=args.player_3d, test_waterlogging=args.waterlogging, test_vehicles=args.vehicles,
+                 test_first_chest=args.first_chest)
 
 
 if __name__ == "__main__":

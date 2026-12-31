@@ -50,18 +50,26 @@ In `plugins/GriefPreventionData/config.yml`, add or edit these keys under the ex
 ```yaml
 GriefPrevention:
   Claims:
-    Allow3DClaims: true       # Defaults to false
+    AllowBasicClaims: true   # Set to false to require 3D player claims
+    Allow3DClaims: true      # Defaults to false when basic claims are allowed
+    Maximum3DClaimHeight: 0  # Set to 64 to allow up to 64 layers
     Minimum3DClaimSize: 5    # Minimum on each of the three axes
     Use2DClaimBlockCostFor3DClaims: true
 ```
+
+To require 3D player claims, set `AllowBasicClaims: false`. This enables 3D mode even if `Allow3DClaims` is off. Players still need the usual permissions. The shovel starts in 3D mode and `/basicclaims` returns to it. Players cannot create new full-height claims, including shaped ones. Admin claims and subdivisions keep their own rules.
+
+With 3D required, `/claim`, a radius and a width × length use `Minimum3DClaimSize` for the height. The claim starts at the player's feet and shifts down near the build limit. Bukkit's automatic first-chest claim centers that height on the chest and fits it within the world's limits. The configured radius must fit the minimum width and length. With the defaults, the first chest can protect a 9 × 9 × 5 area.
+
+`Maximum3DClaimHeight` limits player-owned 3D main claims on creation and resize. Both the floor and ceiling count. A limit of 64 allows Y 0–63. Leave it at `0` for unlimited height, or set it at least as high as `Minimum3DClaimSize`. Existing columns and taller claims stay protected. Players can shrink them within the old boundaries. Growth must meet the current limits.
 
 By default, a player pays for width × length. Set `Use2DClaimBlockCostFor3DClaims` to `false` to charge for width × length × height. A 5 × 5 × 5 claim costs 25 blocks by default or 125 with volume pricing. Each extra layer costs 25 blocks with volume pricing. Ordinary 2D claims keep their usual cost. Subdivisions and admin claims stay free.
 
 Changing this setting recalculates the cost of existing 3D main claims on reload or restart. It leaves their boundaries, trust and earned blocks intact. Players who go over budget can still shrink or abandon claims. Use `/claimslist` to check the balance.
 
-Use `/claim mode basic3d` or `/3dc` and right-click opposite corners with a golden shovel. Both clicked blocks count. The other shortcuts are `/3dbasicclaims`, `/3dclaims` and `/basicclaims3d`. Use `/basicclaims` to go back to normal claims. The existing `/claim mode 3d` command still creates subdivisions.
+Use `/claim mode basic3d` or `/3dc` and right-click opposite corners with a golden shovel. Both clicked blocks count. The other shortcuts are `/3dbasicclaims`, `/3dclaims` and `/basicclaims3d`. When basic claims are enabled, use `/basicclaims` to return to full-height claims. The existing `/claim mode 3d` command still creates subdivisions.
 
-| Command | Result |
+| Command | Result with basic claims allowed |
 | --- | --- |
 | `/claim create 12 10` | A centered 12 × 10 full-height claim costing 120 claim blocks |
 | `/claim create 5 5 5` | A 5 × 5 claim from your feet through four blocks above you, costing 25 claim blocks by default |
@@ -69,9 +77,13 @@ Use `/claim mode basic3d` or `/3dc` and right-click opposite corners with a gold
 
 For example, a tunnel at Y 55–59 and a shop at Y 60–64 can have different owners and trust lists. Ordinary main claims still reserve the whole column. To resize a 3D claim, select a corner in `/3dc` mode and click its new position. Scroll resizing also works on modern Bukkit, Fabric, Quilt and NeoForge. Height-limited player claims cannot be merged.
 
-The `griefprevention.3dclaims` permission defaults to true under `griefprevention.claims` on servers with permission trees. Native Forge 1.7.10, Babric and historical servers without a permissions provider use the player default. On those servers, `Allow3DClaims` is the server-wide switch. The usual creation limits and shovel requirements still apply.
+The `griefprevention.3dclaims` permission defaults to true under `griefprevention.claims` on servers with permission trees. Native Forge 1.7.10, Babric and historical servers without a permissions provider use the player default. On those servers, the claim settings apply server-wide. The usual creation limits and shovel requirements still apply.
 
-Turning off `Allow3DClaims` prevents new personal 3D claims and resizing while keeping existing protections. On historical servers and Endstone, the older `/claim 3d <radius> <height>` player command now follows this switch and the three-axis minimum too.
+With basic claims allowed, turning off `Allow3DClaims` prevents new personal 3D claims and resizing while keeping existing protections. On historical servers and Endstone, the older `/claim 3d <radius> <height>` player command now follows this switch and the three-axis minimum too.
+
+### Vehicle damage
+
+On Bukkit and modern Fabric, Quilt and NeoForge servers, set `GriefPrevention.Claims.VehiclesRequireBuildTrust` to `true` to require build trust for damaging boats, minecarts and protected mounts. Container trust still opens chest minecarts. New configs default to `true`. If you are upgrading, check for an existing `false` value, which keeps the old behavior.
 
 ### Other claim types
 
@@ -169,7 +181,7 @@ Turning off `Allow3DClaims` prevents new personal 3D claims and resizing while k
 - **Server downloads**
   When upgrading from the 19.x Universal JAR, back up your claims and replace that JAR with [one 20.x build](#server-downloads) matching your server. Players do not need GP3D on their clients.
 - **Bedrock testing**
-  The [experimental Endstone plugin](platforms/endstone/README.md) is a GitHub-only wheel labeled `20.0.4+bedrock`. Install the `.whl` in `plugins/` and keep online authentication enabled. Natural fire can still spread into claims by default.
+  The [experimental Endstone plugin](platforms/endstone/README.md) is a GitHub-only wheel labeled `20.0.5+bedrock`. Install the `.whl` in `plugins/` and keep online authentication enabled. Natural fire can still spread into claims by default.
 ####
 ### Subtle Changes
   - **Per-Player Locale**: Enabled by default. Players receive messages in their client language when a translation is available, falling back to English. See [Supported Languages](#supported-languages) for the full list. Disable with `PerPlayerLocale: false` in config.yml.

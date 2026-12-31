@@ -46,12 +46,19 @@ class EquipShovelProcessingTask implements Runnable
         // A mode selected before equipping the shovel remains active until it is put away.
         if (playerData.shovelMode != ShovelMode.Basic
                 && playerData.shovelMode != ShovelMode.Basic3D
+                && playerData.shovelMode != ShovelMode.Admin
+                && playerData.shovelMode != ShovelMode.Admin3D
                 && playerData.shovelMode != ShovelMode.Shaped
                 && playerData.shovelMode != ShovelMode.ShapedSubdivide
                 && playerData.shovelMode != ShovelMode.ShapedSubdivide3D
                 && playerData.shovelMode != ShovelMode.Merge)
         {
             playerData.shovelMode = ShovelMode.Basic;
+            playerData.shapedModeResetBySwitch = true;
+        }
+        if (GriefPrevention.instance.config_claims_require3DClaims && playerData.shovelMode == ShovelMode.Basic)
+        {
+            playerData.shovelMode = ShovelMode.Basic3D;
             playerData.shapedModeResetBySwitch = true;
         }
     }
@@ -71,6 +78,9 @@ class EquipShovelProcessingTask implements Runnable
             playerData.shapedModeResetBySwitch = false;
             if (playerData.shovelMode == ShovelMode.Basic)
                 GriefPrevention.sendMessage(player, TextMode.Info, Messages.ShovelBasicClaimMode);
+            else if (playerData.shovelMode == ShovelMode.Basic3D && GriefPrevention.instance.config_claims_require3DClaims
+                    && playerData.lastShovelLocation == null && GriefPrevention.check3DClaims(player))
+                GriefPrevention.sendMessage(player, TextMode.Info, Messages.Basic3DClaimsRequired);
         }
 
         //tell him how many claim blocks he has available

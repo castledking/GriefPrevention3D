@@ -494,7 +494,7 @@ public final class FabricWorldProtection
     /**
      * Paper's entity protection: monsters are never protected; players follow the PvP safe-zone
      * rules; frames, stands, crystals, paintings and villagers in a claim need build trust;
-     * vehicles and other creatures in a claim need container trust.
+     * vehicles and mounts can require build trust independently of other creatures.
      */
     public static boolean mayDamage(@NotNull Entity target, @NotNull Level targetLevel, @NotNull DamageSource source)
     {
@@ -586,6 +586,8 @@ public final class FabricWorldProtection
         {
             if (attacker != null)
             {
+                if (protection.requiresMountBuildTrust(target))
+                    return protection.requireTrust(level, target, attacker, ClaimTrustLevel.BUILD, true);
                 if (target instanceof TamableAnimal && ((TamableAnimal) target).isOwnedBy(attacker))
                 {
                     return true;
@@ -606,6 +608,22 @@ public final class FabricWorldProtection
             }
         }
         return true;
+    }
+
+    private boolean requiresMountBuildTrust(Entity target)
+    {
+        if (!this.settings.vehiclesRequireBuildTrust() || !(target instanceof Animal)) return false;
+        // Registry names are stable across the horse and mount class moves in 26.x.
+        switch (FabricRegistries.typeId(target).getPath())
+        {
+            case "horse": case "skeleton_horse": case "zombie_horse":
+            case "donkey": case "mule": case "llama": case "trader_llama":
+            case "camel": case "camel_husk": case "pig": case "strider":
+            case "happy_ghast": case "nautilus": case "zombie_nautilus":
+                return true;
+            default:
+                return false;
+        }
     }
 
     /**
@@ -1085,6 +1103,9 @@ public final class FabricWorldProtection
         }
         if (!(target instanceof Animal || target instanceof Villager)) return true;
         if (!harmful && !jumpBoost) return true;
+        if (harmful && actor instanceof Player && protection.settings.world().protectCreatures()
+                && protection.requiresMountBuildTrust(target))
+            return protection.requireTrust(level, target, (Player) actor, ClaimTrustLevel.BUILD, true);
 
         Entity responsible = actor;
         boolean allowed = protection.weaving.mayApplyToCreature(

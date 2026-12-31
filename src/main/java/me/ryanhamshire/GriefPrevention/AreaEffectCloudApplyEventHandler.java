@@ -49,7 +49,9 @@ public final class AreaEffectCloudApplyEventHandler implements Listener {
         Player thrower = (Player) source;
 
         Collection<PotionEffect> effects = cloud.getCustomEffects();
-        boolean checkCombat = entityDamageHandler.instance.config_claims_allowPvETrust && hasDamagingEffect(cloud);
+        boolean pveTrust = entityDamageHandler.instance.config_claims_allowPvETrust;
+        boolean checkCombat = (pveTrust || entityDamageHandler.instance.config_claims_vehiclesRequireBuildTrust)
+                && hasDamagingEffect(cloud);
         boolean isHarmful = effects.stream().anyMatch(effect -> {
             PotionEffectType type = effect.getType();
             return type.equals(PotionEffectType.POISON) ||
@@ -74,7 +76,8 @@ public final class AreaEffectCloudApplyEventHandler implements Listener {
             }
             else if (affected instanceof LivingEntity) {
                 // A damaging cloud needs combat trust even if the thrower already has access trust.
-                if (checkCombat && (affected instanceof Animals || affected.getType() == EntityType.VILLAGER)) {
+                if (checkCombat && (pveTrust || entityDamageHandler.requiresMountPotionProtection(affected))
+                        && (affected instanceof Animals || affected.getType() == EntityType.VILLAGER)) {
                     return entityDamageHandler.checkGriefPotionPermission(thrower, affected, event, true) != null;
                 }
                 Location loc = affected.getLocation();

@@ -77,7 +77,7 @@ final class ForgeTools
             return;
         }
         if (!shovel || heldTicks >= 15 || ++heldTicks != 15 || selection.pending()) return;
-        String mode = messages.equipMode(store.shovelMode(id));
+        String mode = messages.equipMode(store.shovelMode(id), store.tools.allowBasicClaims);
         if (mode == null) return;
         send(player, "§b" + mode);
         store.command(id, false, key(world), x(), y(), z(), new String[]{"blocks"},

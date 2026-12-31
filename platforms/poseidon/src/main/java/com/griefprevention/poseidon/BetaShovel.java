@@ -84,7 +84,7 @@ final class BetaShovel
         }
         Held state = equipped(player);
         if (state.ticks >= 15 || ++state.ticks != 15 || !player.hasPermission("griefprevention.claims")) return;
-        String mode = settings.messages.equipMode(claims.shovelMode(id));
+        String mode = settings.messages.equipMode(claims.shovelMode(id), claims.tools.allowBasicClaims);
         if (mode == null) return;
         send(player, "§b" + mode);
         Location at = player.getLocation();

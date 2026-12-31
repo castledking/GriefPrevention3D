@@ -124,7 +124,7 @@ final class FabricClaimCommands
         return true;
     }
 
-    /** A radius retains its historical behavior. Exact dimensions always create a player-owned claim. */
+    /** Exact dimensions always create a player-owned claim. Admin mode applies only to radius claims. */
     boolean create(@NotNull FabricCommandSender sender, @NotNull String @NotNull [] args)
     {
         ServerPlayer player = sender.requirePlayer();
@@ -146,7 +146,8 @@ final class FabricClaimCommands
         }
 
         boolean sized = args.length >= 2;
-        boolean volume = args.length == 3;
+        boolean adminClaim = !sized && this.modes.createsAdminClaims(player, this.claims);
+        boolean volume = args.length == 3 || (!adminClaim && !this.settings.tools().allowBasicClaims());
         if (volume && !FabricClaimModes.checkPlayerVolume(player, this.claims, this.settings.tools(), this.feedback))
             return true;
         if (sized && !sender.hasPermission(FabricPermissionDefaults.CREATE_CLAIMS_TOOLBYPASS)
@@ -156,7 +157,6 @@ final class FabricClaimCommands
             sender.sendError(MessageKey.MUST_HOLD_MODIFICATION_TOOL_FOR_THAT);
             return true;
         }
-        boolean adminClaim = !sized && this.modes.createsAdminClaims(player, this.claims);
         if (!adminClaim && this.claims.hasReachedClaimCountLimit(player))
         {
             sender.sendError(MessageKey.CLAIM_CREATION_FAILED_OVER_CLAIM_COUNT_LIMIT);
@@ -167,6 +167,7 @@ final class FabricClaimCommands
         int radius = minimumRadius;
         if (args.length == 1)
         {
+            if (volume) minimumRadius = this.settings.tools().minimum3DClaimSize() / 2;
             try
             {
                 radius = Integer.parseInt(args[0]);
@@ -189,9 +190,9 @@ final class FabricClaimCommands
         try
         {
             FabricClaimRepository.CreateClaimResult result;
-            if (sized)
+            if (sized || volume)
             {
-                ClaimBounds bounds = dimensions(sender, player, level, args);
+                ClaimBounds bounds = dimensions(sender, player, level, args, radius, volume);
                 if (bounds == null) return true;
                 String world = this.claims.worldKey(level);
                 result = volume ? this.claims.createPlayerVolume(world, bounds, player.getUUID(), player)
@@ -230,24 +231,33 @@ final class FabricClaimCommands
     }
 
     private @Nullable ClaimBounds dimensions(FabricCommandSender sender, ServerPlayer player, ServerLevel level,
-                                               String[] args)
+                                               String[] args, int radius, boolean volume)
     {
         try
         {
-            int width = Integer.parseInt(args[0]);
-            int length = Integer.parseInt(args[1]);
+            int span = 2 * radius + 1;
+            if (args.length == 0) span = Math.max(span, this.settings.tools().minimum3DClaimSize());
+            int width = args.length >= 2 ? Integer.parseInt(args[0]) : span;
+            int length = args.length >= 2 ? Integer.parseInt(args[1]) : span;
             int bottom = level.getMinY();
             int top = level.getMaxY();
-            if (args.length == 3)
+            if (volume)
             {
-                int height = Integer.parseInt(args[2]);
                 int minimum = this.settings.tools().minimum3DClaimSize();
+                int height = args.length == 3 ? Integer.parseInt(args[2]) : minimum;
                 if (!ClaimDimensions.meetsMinimum(width, length, height, minimum))
                 {
                     sender.sendError(MessageKey.MINIMUM_3D_CLAIM_SIZE, String.valueOf(minimum));
                     return null;
                 }
-                bottom = player.blockPosition().getY();
+                MessageKey denied = FabricClaimResizer.creationDenial(true, height, this.settings.tools());
+                if (denied != null)
+                {
+                    sender.sendError(denied, String.valueOf(this.settings.tools().maximum3DClaimHeight()));
+                    return null;
+                }
+                int feet = player.blockPosition().getY();
+                bottom = args.length == 3 ? feet : ClaimDimensions.implicitBottom(feet, height, bottom, top, false);
                 top = Math.addExact(bottom, height - 1);
             }
             else
@@ -277,7 +287,7 @@ final class FabricClaimCommands
             sender.sendError(MessageKey.CLAIM_DIMENSIONS_USAGE);
             return null;
         }
-        catch (ArithmeticException overflow)
+        catch (ArithmeticException | IllegalArgumentException outOfBounds)
         {
             // Coordinates must fit in an integer as well as the world's build limits.
         }
@@ -690,7 +700,8 @@ final class FabricClaimCommands
         {
             return false;
         }
-        if (args.length == 0 || "basic".equalsIgnoreCase(args[0]))
+        boolean basic = args.length == 0 || "basic".equalsIgnoreCase(args[0]);
+        if (basic && this.settings.tools().allowBasicClaims())
         {
             if (sender.checkPermission(FabricPermissionDefaults.BASIC_CLAIMS))
             {
@@ -700,13 +711,14 @@ final class FabricClaimCommands
             }
             return true;
         }
-        if ("basic3d".equalsIgnoreCase(args[0]))
+        if (basic || "basic3d".equalsIgnoreCase(args[0]))
         {
             if (FabricClaimModes.checkPlayerVolume(player, this.claims, this.settings.tools(), this.feedback))
             {
                 this.tools.clearSelection(player);
                 this.modes.set(player.getUUID(), FabricClaimModes.Mode.BASIC_3D);
-                sender.send(TextMode.SUCCESS, MessageKey.BASIC_3D_CLAIMS_MODE);
+                sender.send(TextMode.SUCCESS, this.settings.tools().allowBasicClaims()
+                        ? MessageKey.BASIC_3D_CLAIMS_MODE : MessageKey.BASIC_3D_CLAIMS_REQUIRED);
             }
             return true;
         }

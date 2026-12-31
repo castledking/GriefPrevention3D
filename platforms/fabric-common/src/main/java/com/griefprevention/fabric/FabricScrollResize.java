@@ -332,7 +332,7 @@ public final class FabricScrollResize
         // A known conflict keeps the session open, so the player can scroll back instead of starting over.
         ClaimBounds preview = session.bounds;
         session.budget = resizeBudget(player, claim);
-        session.conflict = conflict(session, preview);
+        session.conflict = conflict(session, claim, preview);
         if (session.conflict != null)
         {
             this.feedback.sendText(player, TextMode.ERROR, session.conflict);
@@ -488,7 +488,7 @@ public final class FabricScrollResize
         {
             session.budget = resizeBudget(player, claim);
         }
-        session.conflict = conflict(session, preview);
+        session.conflict = conflict(session, claim, preview);
         this.visualization.visualizeResizePreview(
                 player, session.level, claim, preview, session.conflict != null, around(claim, preview));
         sendSize(player, session, preview);
@@ -515,8 +515,13 @@ public final class FabricScrollResize
     }
 
     /** @return why the outline cannot be applied, or null when it can */
-    private @Nullable String conflict(@NotNull Session session, @NotNull ClaimBounds preview)
+    private @Nullable String conflict(@NotNull Session session, @NotNull ClaimSnapshot claim, @NotNull ClaimBounds preview)
     {
+        MessageKey denied = FabricClaimResizer.resizeDenial(claim, preview, this.settings.tools());
+        if (denied != null)
+        {
+            return this.feedback.format(denied, String.valueOf(this.settings.tools().maximum3DClaimHeight()));
+        }
         FabricClaimRepository.UpdateClaimResult refused = this.claims.checkPlacement(session.claimId, preview);
         if (refused != null)
         {

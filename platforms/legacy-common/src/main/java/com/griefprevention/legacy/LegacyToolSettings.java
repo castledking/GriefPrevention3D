@@ -19,9 +19,9 @@ import java.util.Map;
 /** Historical clients use numeric item IDs as well as Bukkit material names. */
 public final class LegacyToolSettings
 {
-    public final int minimumWidth, minimumArea, minimum3DClaimSize, distance, radius, visualizationTicks;
+    public final int minimumWidth, minimumArea, minimum3DClaimSize, maximum3DClaimHeight, distance, radius, visualizationTicks;
     public final String investigationTool, modificationTool;
-    public final boolean allow3DClaims, allow3DSubdivisions, allowNestedSubClaims;
+    public final boolean allowBasicClaims, allow3DClaims, allow3DSubdivisions, allowNestedSubClaims;
     public final ShapedClaimSettings shaped;
 
     public static void seed(Path data) throws IOException
@@ -50,8 +50,10 @@ public final class LegacyToolSettings
         shaped = new ShapedClaimSettings(flag(claims, "AllowShapedClaims"), flag(claims, "AllowShapedSubClaims"),
                 number(claims, "ShapedMinimumWidth", ShapedClaimSettings.DEFAULT_MINIMUM_WIDTH, 1024),
                 number(claims, "ShapedMinimumArea", ShapedClaimSettings.DEFAULT_MINIMUM_AREA, 1024 * 1024));
-        allow3DClaims = flag(claims, "Allow3DClaims", false);
+        allowBasicClaims = flag(claims, "AllowBasicClaims");
+        allow3DClaims = flag(claims, "Allow3DClaims", false) || !allowBasicClaims;
         minimum3DClaimSize = number(claims, "Minimum3DClaimSize", ClaimDimensions.DEFAULT_MINIMUM_3D, 1024);
+        maximum3DClaimHeight = Math.max(0, integer(claims, "Maximum3DClaimHeight", 0));
         allow3DSubdivisions = flag(claims, "Allow3DSubdivisions");
         allowNestedSubClaims = flag(claims, "AllowNestedSubClaims");
         distance = number(claims, "InvestigationDistance", 100, 512);
@@ -70,10 +72,17 @@ public final class LegacyToolSettings
 
     private static int number(Map<?, ?> map, String key, int fallback, int max) throws IOException
     {
+        int value = integer(map, key, fallback);
+        if (value > 0 && value <= max) return value;
+        throw new IOException(key + " must be an integer from 1 to " + max);
+    }
+
+    private static int integer(Map<?, ?> map, String key, int fallback) throws IOException
+    {
         Object value = map.get(key);
         if (value == null) return fallback;
-        if (value instanceof Integer && (int) value > 0 && (int) value <= max) return (int) value;
-        throw new IOException(key + " must be an integer from 1 to " + max);
+        if (value instanceof Integer) return (int) value;
+        throw new IOException(key + " must be an integer");
     }
 
     private static boolean flag(Map<?, ?> claims, String key) throws IOException
@@ -114,6 +123,7 @@ public final class LegacyToolSettings
     {
         // Retain the legacy nine-block default unless the configured minimum needs more.
         int side = Math.max(9, Math.max(minimumWidth, (int) Math.ceil(Math.sqrt(minimumArea))));
+        if (!allowBasicClaims) side = Math.max(side, minimum3DClaimSize);
         return ClaimDimensions.centered(x + .5, z + .5, side, side, low, high);
     }
 }

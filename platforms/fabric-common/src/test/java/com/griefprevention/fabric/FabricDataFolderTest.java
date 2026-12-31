@@ -37,6 +37,8 @@ class FabricDataFolderTest
         assertTrue(config.contains("MaximumNumberOfClaimsPerPlayer: 0"));
         assertTrue(config.contains("AbandonReturnRatio: 1.0"));
         assertTrue(config.contains("Use2DClaimBlockCostFor3DClaims: true"));
+        assertTrue(config.contains("AllowBasicClaims: true"));
+        assertTrue(config.contains("Maximum3DClaimHeight: 0"));
         assertTrue(config.contains("AutoIgnoreClaims: false"));
         assertTrue(config.contains("RequireIgnoreClaimsInAdminClaims: false"));
         assertTrue(config.contains("ProtectBrittleIce: true"));
@@ -92,6 +94,8 @@ class FabricDataFolderTest
         assertTrue(updated.contains("MaximumNumberOfClaimsPerPlayer: 0"));
         assertTrue(updated.contains("AbandonReturnRatio: 1.0"));
         assertTrue(updated.contains("Use2DClaimBlockCostFor3DClaims: true"));
+        assertTrue(updated.contains("AllowBasicClaims: true"));
+        assertTrue(updated.contains("Maximum3DClaimHeight: 0"));
         assertTrue(updated.contains("AutoIgnoreClaims: false"));
         assertTrue(updated.contains("RequireIgnoreClaimsInAdminClaims: false"));
         assertTrue(updated.contains("ProtectBrittleIce: true"));

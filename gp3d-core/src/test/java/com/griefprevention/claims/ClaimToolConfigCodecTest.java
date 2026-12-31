@@ -12,6 +12,34 @@ class ClaimToolConfigCodecTest
     private final ClaimToolConfigCodec codec = new ClaimToolConfigCodec();
 
     @Test
+    void disablingBasicClaimsAloneEnablesBoundedClaims() throws Exception
+    {
+        ClaimToolSettings defaults = this.codec.decode("");
+        assertTrue(defaults.allowBasicClaims());
+        assertFalse(defaults.allow3DClaims());
+        assertEquals(0, defaults.maximum3DClaimHeight());
+        String claims = "GriefPrevention:\n  Claims:\n    ";
+        ClaimToolSettings required = this.codec.decode(claims + "AllowBasicClaims: false\n    Maximum3DClaimHeight: 64");
+        assertFalse(required.allowBasicClaims());
+        assertTrue(required.allow3DClaims());
+        assertEquals(64, required.maximum3DClaimHeight());
+        assertEquals(0, this.codec.decode(claims + "Maximum3DClaimHeight: -1").maximum3DClaimHeight());
+        assertThrows(ClaimToolConfigException.class, () -> this.codec.decode(claims + "AllowBasicClaims: sometimes"));
+        assertThrows(ClaimToolConfigException.class, () -> this.codec.decode(claims + "Maximum3DClaimHeight: sky"));
+    }
+
+    @Test
+    void implicitHeightFitsAroundAChestOrAboveThePlayersFeet()
+    {
+        assertEquals(62, ClaimDimensions.implicitBottom(64, 5, -64, 319, true));
+        assertEquals(64, ClaimDimensions.implicitBottom(64, 5, -64, 319, false));
+        assertEquals(315, ClaimDimensions.implicitBottom(319, 5, -64, 319, false));
+        assertEquals(-64, ClaimDimensions.implicitBottom(-64, 5, -64, 319, true));
+        assertThrows(IllegalArgumentException.class, () -> ClaimDimensions.implicitBottom(-65, 5, -64, 319, false));
+        assertThrows(IllegalArgumentException.class, () -> ClaimDimensions.implicitBottom(0, 5, -1, 2, true));
+    }
+
+    @Test
     void readsToolsSizesGlowAndWorldModes() throws Exception
     {
         ClaimToolSettings settings = this.codec.decode(

@@ -322,6 +322,42 @@ class UnifiedClaimCommandCreateTest
     }
 
     @Test
+    void requiredRectangleFitsBelowTheCeilingAndStillNeeds3DPermission()
+    {
+        Dimensions f = new Dimensions();
+        f.plugin.config_claims_allow3DClaims = false;
+        f.plugin.config_claims_require3DClaims = true;
+        f.plugin.config_claims_maximum3DClaimHeight = 5;
+        when(f.player.getLocation()).thenReturn(new Location(f.world, -0.5, 319, 10.5));
+        when(f.player.hasPermission("griefprevention.3dclaims")).thenReturn(false);
+        f.reject("5 8", Messages.NoPermissionForCommand);
+        when(f.player.hasPermission("griefprevention.3dclaims")).thenReturn(true);
+        f.reject("5 8 6", Messages.Maximum3DClaimHeight);
+        f.reject("5 8 5", Messages.ClaimDimensionsOutOfBounds);
+        when(f.store.createClaim(f.world, -3, 1, 315, 319, 7, 14, f.owner, null, null, f.player, true))
+                .thenReturn(new CreateClaimResult());
+        f.create("5 8");
+        verify(f.store).createClaim(f.world, -3, 1, 315, 319, 7, 14, f.owner, null, null, f.player, true);
+    }
+
+    @Test
+    void requiredRadiusAndDefaultClaimsUseTheThreeAxisMinimumAndBudget()
+    {
+        Dimensions f = new Dimensions();
+        when(f.data.getClaims()).thenReturn(new Vector<>());
+        f.data.shovelMode = ShovelMode.Basic;
+        f.plugin.config_claims_allow3DClaims = false;
+        f.plugin.config_claims_require3DClaims = true;
+        f.plugin.config_claims_use2DClaimBlockCostFor3DClaims = false;
+        f.reject("1", Messages.MinimumRadius);
+        f.reject("2", Messages.CreateClaimInsufficientBlocks);
+        f.reject("", Messages.CreateClaimInsufficientBlocks);
+        f.plugin.config_claims_maximum3DClaimHeight = 4;
+        f.reject("2", Messages.Maximum3DClaimHeight);
+        f.reject("", Messages.Maximum3DClaimHeight);
+    }
+
+    @Test
     void volumePricingRejectsAffordableFootprintWhenTheHeightExceedsBudget()
     {
         Dimensions f = new Dimensions();

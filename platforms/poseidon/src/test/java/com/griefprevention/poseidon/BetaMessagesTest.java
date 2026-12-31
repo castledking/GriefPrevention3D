@@ -29,8 +29,10 @@ class BetaMessagesTest
         LegacyClaims claims = new LegacyClaims(data, 0, 127, BetaSettings.load(data).messages);
         UUID owner = LegacyClaims.nameId("Owner");
         claims.join(owner, "Owner");
+        assertTrue(claims.tools.allowBasicClaims);
         assertFalse(claims.tools.allow3DClaims);
         assertEquals(5, claims.tools.minimum3DClaimSize);
+        assertEquals(0, claims.tools.maximum3DClaimHeight);
         assertTrue(new String(Files.readAllBytes(data.resolve("config.yml")), StandardCharsets.UTF_8)
                 .contains("Use2DClaimBlockCostFor3DClaims: true"));
         String disabled = "§c3D player claims are disabled on this server.";

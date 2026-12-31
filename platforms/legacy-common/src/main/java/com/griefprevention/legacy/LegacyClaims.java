@@ -245,12 +245,13 @@ public final class LegacyClaims
 
     public synchronized LegacyShovelMode shovelMode(UUID id)
     {
-        LegacyShovelMode mode = modes.getOrDefault(id, LegacyShovelMode.BASIC);
+        LegacyShovelMode standard = tools.allowBasicClaims ? LegacyShovelMode.BASIC : LegacyShovelMode.BASIC_3D;
+        LegacyShovelMode mode = modes.getOrDefault(id, standard);
         if (staff.adminMode(id)) return mode == LegacyShovelMode.ADMIN_3D ? mode : LegacyShovelMode.ADMIN;
         if (mode == LegacyShovelMode.ADMIN_3D)
         {
             modes.remove(id);
-            return LegacyShovelMode.BASIC;
+            return standard;
         }
         return mode;
     }
@@ -259,11 +260,12 @@ public final class LegacyClaims
     {
         LegacyShovelMode mode = LegacyShovelMode.fromCommand(name);
         require(mode != null, "usage");
+        require(mode != LegacyShovelMode.SHAPED || tools.allowBasicClaims, "disabledbasic");
         if (mode == LegacyShovelMode.BASIC_3D) requirePlayer3D(id);
         checkMode(mode.subdivision, mode.volume, mode.shaped);
         staff.setAdminMode(id, mode == LegacyShovelMode.ADMIN_3D);
         modes.put(id, mode);
-        reply.accept(message(name));
+        reply.accept(message(mode == LegacyShovelMode.BASIC_3D && !tools.allowBasicClaims ? "required3d" : name));
         if (mode == LegacyShovelMode.SUBDIVIDE || mode == LegacyShovelMode.SUBDIVIDE_3D)
             reply.accept(message("subvideo"));
     }
@@ -602,6 +604,7 @@ public final class LegacyClaims
     {
         if (ex instanceof BoundaryConflict) return ex.getMessage();
         if ("minimum3d".equals(ex.getMessage())) return format("minimum3d", "", tools.minimum3DClaimSize);
+        if ("maximum3d".equals(ex.getMessage())) return format("maximum3d", "", tools.maximum3DClaimHeight);
         if (ex instanceof SizeLimit) return format(ex.getMessage(), "", ((SizeLimit) ex).minimum);
         return message(ex.getMessage() == null ? "usage" : ex.getMessage());
     }
@@ -618,7 +621,8 @@ public final class LegacyClaims
         if (messages.containsKey(key))
         {
             if ("show".equals(key) || "trustlist".equals(key) || "trustdenied".equals(key)
-                    || "minimum3d".equals(key) || "narrow".equals(key) || "resizenarrow".equals(key) || "minarea".equals(key))
+                    || "minimum3d".equals(key) || "maximum3d".equals(key)
+                    || "narrow".equals(key) || "resizenarrow".equals(key) || "minarea".equals(key))
                 fallback = fallback.replace("{0}", String.valueOf(args[0]));
             return LegacyMessages.color(fallback);
         }
@@ -666,6 +670,14 @@ public final class LegacyClaims
     public synchronized boolean commandWithMarkers(UUID id, boolean admin, String world, int x, int y, int z,
             String[] args, Consumer<String> reply, BiConsumer<BlockPoint, LegacyMarker> show, LegacySurface surface)
     {
+        return commandWithMarkers(id, admin, world, x, y, z, args, reply, show, surface, minY, maxY);
+    }
+
+    /** Shorter dimensions may need to shift an implicit player claim down to fit their build limit. */
+    public synchronized boolean commandWithMarkers(UUID id, boolean admin, String world, int x, int y, int z,
+            String[] args, Consumer<String> reply, BiConsumer<BlockPoint, LegacyMarker> show, LegacySurface surface,
+            int worldMinY, int worldMaxY)
+    {
         try
         {
             require(id != null && world != null && !world.trim().isEmpty() && world.indexOf(';') == -1, "identity");
@@ -693,7 +705,12 @@ public final class LegacyClaims
             {
                 staff.setAdminMode(id, "adminmode".equals(op));
                 modes.remove(id);
-                reply.accept(message(op));
+                if ("basicmode".equals(op) && !tools.allowBasicClaims)
+                {
+                    requirePlayer3D(id);
+                    reply.accept(message("required3d"));
+                }
+                else reply.accept(message(op));
                 return true;
             }
             if ("help".equals(op))
@@ -739,9 +756,10 @@ public final class LegacyClaims
             if ("claim".equals(op) || "3d".equals(op) || "admin".equals(op) || "sub".equals(op)
                     || "shape".equals(op) || "subshape".equals(op))
             {
-                ClaimSnapshot created = create(id, admin, world, x, y, z, args, op, current);
+                ClaimSnapshot created = create(id, admin, world, x, y, z, args, op, current, worldMinY, worldMaxY);
                 reply.accept(format("created", "", created.id(), available(id), op));
-                if ("claim".equals(op) && args.length >= 3) LegacyOutline.show(created, y, show, surface);
+                if ("claim".equals(op) && (args.length >= 3 || created.threeDimensional()))
+                    LegacyOutline.show(created, y, show, surface);
                 return true;
             }
             require(current != null, "trustlist".equals(op) ? "trustmissing" : "none");
@@ -846,19 +864,43 @@ public final class LegacyClaims
     }
 
     private ClaimSnapshot create(UUID id, boolean admin, String world, int x, int y, int z,
-            String[] args, String op, ClaimSnapshot current) throws IOException
+            String[] args, String op, ClaimSnapshot current, int worldMinY, int worldMaxY) throws IOException
     {
         // Exact dimensions always create a personal claim, regardless of the current staff tool mode.
-        if ("claim".equals(op) && args.length >= 3)
+        if ("claim".equals(op) && (args.length >= 3 || !staff.adminMode(id)))
         {
             require(args.length <= 4, "usage");
-            boolean volume = args.length == 4;
+            boolean volume = args.length == 4 || !tools.allowBasicClaims;
             if (volume) requirePlayer3D(id);
-            int width = Integer.parseInt(args[1]), length = Integer.parseInt(args[2]);
-            int height = volume ? Integer.parseInt(args[3]) : 1;
-            require(width > 0 && length > 0 && height > 0, "size");
-            int top = volume ? Math.addExact(y, height - 1) : maxY;
-            ClaimBounds bounds = ClaimDimensions.centered(x + .5, z + .5, width, length, volume ? y : minY, top);
+            int bottom = minY, top = maxY;
+            if (args.length == 4)
+            {
+                int height = Integer.parseInt(args[3]);
+                require(height > 0, "size");
+                bottom = y;
+                top = Math.addExact(y, height - 1);
+            }
+            else if (volume)
+            {
+                try
+                {
+                    bottom = ClaimDimensions.implicitBottom(y, tools.minimum3DClaimSize, worldMinY, worldMaxY, false);
+                }
+                catch (IllegalArgumentException outside)
+                {
+                    throw new IllegalArgumentException("height", outside);
+                }
+                top = Math.addExact(bottom, tools.minimum3DClaimSize - 1);
+            }
+            ClaimBounds bounds;
+            if (args.length == 1) bounds = tools.defaultBounds(x, z, bottom, top);
+            else if (args.length == 2) bounds = LegacyGeometry.rectangle(x, bottom, z, Integer.parseInt(args[1]), top);
+            else
+            {
+                int width = Integer.parseInt(args[1]), length = Integer.parseInt(args[2]);
+                require(width > 0 && length > 0, "size");
+                bounds = ClaimDimensions.centered(x + .5, z + .5, width, length, bottom, top);
+            }
             return createBounds(id, world, null, false, volume, bounds);
         }
 
@@ -875,6 +917,7 @@ public final class LegacyClaims
         ClaimBounds bounds;
         if (shaped)
         {
+            require(sub || administrative || tools.allowBasicClaims, "disabledbasic");
             bounds = LegacyGeometry.shape(args, minY, maxY);
             require(bounds.containsColumn(x, z), "shape");
         }
@@ -883,8 +926,7 @@ public final class LegacyClaims
             require(volume ? args.length == 3 : args.length <= 2, "usage");
             int radius = args.length == 1 ? 4 : Integer.parseInt(args[1]);
             int top = volume ? Math.addExact(y, Math.subtractExact(Integer.parseInt(args[2]), 1)) : maxY;
-            bounds = args.length == 1 && !sub && !administrative ? tools.defaultBounds(x, z, minY, top)
-                    : LegacyGeometry.rectangle(x, volume ? y : minY, z, radius, top);
+            bounds = LegacyGeometry.rectangle(x, volume ? y : minY, z, radius, top);
         }
         return createBounds(id, world, sub ? current : null, administrative, volume, bounds);
     }
@@ -1158,6 +1200,13 @@ public final class LegacyClaims
         }
     }
 
+    // A stricter policy still permits giving space back without acquiring any new blocks.
+    private static boolean containedEdit(ClaimSnapshot previous, ClaimBounds bounds, Long removed)
+    {
+        if (previous == null || previous.adminClaim() || removed != null) return false;
+        return ClaimPlacement.fitsInParent(previous, bounds, previous.threeDimensional());
+    }
+
     private void replace(ClaimDocument replacement, Long removed) throws IOException
     {
         ClaimSnapshot claim = replacement.snapshot();
@@ -1168,13 +1217,18 @@ public final class LegacyClaims
         {
             ClaimSnapshot previous = creating ? null : index.get(claim.id());
             ClaimBounds old = creating ? null : previous.bounds();
+            require(tools.allowBasicClaims || claim.threeDimensional()
+                    || containedEdit(previous, bounds, removed), "disabledbasic");
             // Recheck after both tool clicks, every resize and conversion from admin to personal.
             // Existing small volumes can still be loaded, trusted, transferred or abandoned.
             if (claim.threeDimensional() && (creating || previous.adminClaim() || !bounds.equals(old)))
             {
                 requirePlayer3D(claim.ownerId());
-                require(ClaimDimensions.meetsMinimum(bounds.xLength(), bounds.zLength(),
-                        (long) bounds.maxY() - bounds.minY() + 1, tools.minimum3DClaimSize), "minimum3d");
+                long height = (long) bounds.maxY() - bounds.minY() + 1;
+                require(ClaimDimensions.meetsMinimum(bounds.xLength(), bounds.zLength(), height,
+                        tools.minimum3DClaimSize), "minimum3d");
+                require(tools.maximum3DClaimHeight == 0 || height <= tools.maximum3DClaimHeight
+                        || containedEdit(previous, bounds, removed), "maximum3d");
             }
             else if (!bounds.equals(old))
             {

@@ -17,6 +17,21 @@ final class ClaimToolSelection {
 
     // The server may disable the mode or revoke permission between the two clicks.
     static boolean checkMode(Player player, PlayerData data) {
+        if (GriefPrevention.instance.config_claims_require3DClaims) {
+            // Also cover a shovel already in hand at login or when /gpreload changes the policy.
+            if (data.shovelMode == ShovelMode.Shaped) {
+                data.shovelMode = ShovelMode.Basic3D;
+                data.setClaimEditorSession(null);
+                data.lastShovelLocation = null;
+                data.claimResizing = null;
+                GriefPrevention.sendMessage(player, TextMode.Err, Messages.BasicClaimsDisabled);
+                return false;
+            }
+            if (data.shovelMode == ShovelMode.Basic) {
+                data.shovelMode = ShovelMode.Basic3D;
+                if (data.claimResizing == null) data.lastShovelLocation = null;
+            }
+        }
         if (data.shovelMode != ShovelMode.Basic3D || GriefPrevention.check3DClaims(player)) return true;
         data.shovelMode = ShovelMode.Basic;
         data.lastShovelLocation = null;

@@ -84,15 +84,6 @@ final class ClaimCreateLayout
         }
     }
 
-    static @NotNull Bounds resolveDefaultBounds(
-            @NotNull GriefPrevention plugin,
-            @NotNull PlayerData playerData,
-            @NotNull Location playerLocation)
-    {
-        int sideLength = resolveDefaultSideLength(plugin, playerData);
-        return fromExactSideLength(playerLocation, sideLength);
-    }
-
     static @NotNull Bounds fromExactSideLength(@NotNull Location playerLocation, int sideLength)
     {
         int span = Math.max(1, sideLength);
@@ -113,7 +104,7 @@ final class ClaimCreateLayout
         return ClaimDimensions.centeredAxisStart(center, span);
     }
 
-    private static int resolveDefaultSideLength(
+    static int resolveDefaultSideLength(
             @NotNull GriefPrevention plugin,
             @NotNull PlayerData playerData)
     {

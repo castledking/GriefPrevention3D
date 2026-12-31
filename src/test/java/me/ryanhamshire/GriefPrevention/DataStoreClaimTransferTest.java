@@ -30,6 +30,28 @@ import org.junit.jupiter.api.Test;
 class DataStoreClaimTransferTest
 {
     private static Server server;
+    private final GriefPrevention previous = GriefPrevention.instance;
+
+    @org.junit.jupiter.api.BeforeEach
+    void installSettings() {
+        GriefPrevention.instance = mock(GriefPrevention.class);
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void restoreSettings() {
+        GriefPrevention.instance = previous;
+    }
+
+    @Test
+    void convertingAnAdministrativeColumnCannotCreateANewPersonalColumn() {
+        GriefPrevention.instance.config_claims_require3DClaims = true;
+        UUID newOwner = UUID.randomUUID();
+        Claim claim = adminClaim();
+        DataStore dataStore = dataStore(newOwner);
+        listenToTransfer(false);
+        assertFalse(dataStore.tryChangeClaimOwner(claim, newOwner));
+        assertNull(claim.getOwnerID());
+    }
 
     @BeforeAll
     static void beforeAll()

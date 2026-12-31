@@ -1,6 +1,7 @@
 package com.griefprevention.fabric;
 
 import com.griefprevention.claims.ClaimDimensions;
+import com.griefprevention.claims.ClaimPlacement;
 import com.griefprevention.claims.ClaimToolSettings;
 import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.claims.ClaimSnapshot;
@@ -38,6 +39,24 @@ final class FabricClaimResizer
         this.settings = settings;
     }
 
+    /** Player main claims only. Admin claims and subdivisions have their own rules. */
+    static @Nullable MessageKey creationDenial(boolean volume, long height, ClaimToolSettings settings)
+    {
+        if (!volume) return settings.allowBasicClaims() ? null : MessageKey.BASIC_CLAIMS_DISABLED;
+        int maximum = settings.maximum3DClaimHeight();
+        return maximum > 0 && height > maximum ? MessageKey.MAXIMUM_3D_CLAIM_HEIGHT : null;
+    }
+
+    /** Old claims can give space back even if the new size still exceeds a stricter limit. */
+    static @Nullable MessageKey resizeDenial(ClaimSnapshot current, ClaimBounds bounds, ClaimToolSettings settings)
+    {
+        if (current.adminClaim() || current.parentId() != null || current.subdivision()) return null;
+        MessageKey denied = creationDenial(current.threeDimensional(),
+                (long) bounds.maxY() - bounds.minY() + 1, settings);
+        if (denied == null) return null;
+        return ClaimPlacement.fitsInParent(current, bounds, current.threeDimensional()) ? null : denied;
+    }
+
     static boolean checkVolumeSize(ServerPlayer player, ServerLevel level, ClaimBounds bounds,
                                    ClaimToolSettings settings, FabricDenialFeedback feedback)
     {
@@ -69,6 +88,12 @@ final class FabricClaimResizer
     {
         // The minimum size is for claims; subdivisions may be any size, as on Paper.
         ClaimSnapshot resizing = this.claims.claimById(claimId);
+        MessageKey denied = resizing == null ? null : resizeDenial(resizing, bounds, this.settings.tools());
+        if (denied != null)
+        {
+            this.feedback.sendError(player, denied, String.valueOf(this.settings.tools().maximum3DClaimHeight()));
+            return false;
+        }
         boolean subdivision = resizing != null && resizing.parentId() != null;
         boolean minimumsBypassed = resizing != null && resizing.adminClaim()
                 || this.claims.hasPermission(player, FabricPermissionDefaults.ADMIN_CLAIMS);

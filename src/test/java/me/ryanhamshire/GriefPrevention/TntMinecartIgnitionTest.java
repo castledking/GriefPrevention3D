@@ -44,7 +44,7 @@ class TntMinecartIgnitionTest {
     }
 
     @Test
-    void containerTrustLetsAPlayerSetOffTheMinecartByDefault() {
+    void containerTrustLetsAPlayerSetOffTheMinecartWhenBuildIsNotRequired() {
         Fixture fixture = new Fixture(false);
         fixture.trust(ClaimPermission.Container);
 

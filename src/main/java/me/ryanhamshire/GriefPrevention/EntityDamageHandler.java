@@ -25,6 +25,7 @@ import org.bukkit.entity.Rabbit;
 import org.bukkit.entity.Slime;
 import org.bukkit.entity.Tameable;
 import org.bukkit.entity.ThrownPotion;
+import org.bukkit.entity.Vehicle;
 import org.bukkit.entity.Zombie;
 import org.bukkit.entity.minecart.ExplosiveMinecart;
 import org.bukkit.event.Cancellable;
@@ -55,6 +56,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 public class EntityDamageHandler implements Listener {
@@ -370,9 +372,23 @@ public class EntityDamageHandler implements Listener {
         return CompatUtil.canCheckEntityType("Llama") && entity instanceof Llama && !instance.config_claims_protectLlamas;
     }
 
-    /** Damage, knockback and indirect attacks must all use the same creature combat permission. */
+    /** The baseline permission for ordinary creatures. */
     public static @NotNull ClaimPermission creatureCombatPermission(@NotNull GriefPrevention plugin) {
         return plugin.config_claims_allowPvETrust ? ClaimPermission.PVE : ClaimPermission.Container;
+    }
+
+    /**
+     * Living mounts receive creature damage events instead of VehicleDamageEvent.
+     * Require build trust for them without granting the independent PvE trust.
+     */
+    public static @Nullable Supplier<String> checkCreatureCombatPermission(
+            @NotNull GriefPrevention plugin, @NotNull Entity victim,
+            @NotNull Function<ClaimPermission, Supplier<String>> check) {
+        if (plugin.config_claims_vehiclesRequireBuildTrust && victim instanceof Vehicle) {
+            Supplier<String> denial = check.apply(ClaimPermission.Build);
+            if (denial != null || !plugin.config_claims_allowPvETrust) return denial;
+        }
+        return check.apply(creatureCombatPermission(plugin));
     }
 
     /**
@@ -403,11 +419,10 @@ public class EntityDamageHandler implements Listener {
         if (claim == null)
             return false;
 
-        ClaimPermission permission = creatureCombatPermission(instance);
         Player onlineOwner = Bukkit.getPlayer(owner.getUniqueId());
-        return onlineOwner != null
-                ? claim.checkPermission(onlineOwner, permission, null) != null
-                : claim.checkPermission(owner.getUniqueId(), permission, null) != null;
+        return checkCreatureCombatPermission(instance, victim, permission -> onlineOwner != null
+                ? claim.checkPermission(onlineOwner, permission, null)
+                : claim.checkPermission(owner.getUniqueId(), permission, null)) != null;
     }
 
     /**
@@ -956,19 +971,15 @@ public class EntityDamageHandler implements Listener {
         // Do not message players about fireworks to prevent spam due to multi-hits.
         sendMessages &= !isNamedEntityType(damageSourceType, "FIREWORK_ROCKET");
 
-        ClaimPermission permission = creatureCombatPermission(instance);
-        Supplier<String> override = null;
-        if (sendMessages && permission == ClaimPermission.Container) {
-            final Player finalAttacker = attacker;
-            override = () -> {
-                String message = dataStore.getMessage(Messages.NoDamageClaimedEntity, claim.getOwnerName());
-                if (finalAttacker.hasPermission("griefprevention.ignoreclaims"))
-                    message += "  " + dataStore.getMessage(Messages.IgnoreClaimsAdvertisement);
-                return message;
-            };
-        }
-
-        Supplier<String> denial = claim.checkPermission(attacker, permission, event.original(), override);
+        Supplier<String> override = () -> {
+            String message = dataStore.getMessage(Messages.NoDamageClaimedEntity, claim.getOwnerName());
+            if (attacker.hasPermission("griefprevention.ignoreclaims"))
+                message += "  " + dataStore.getMessage(Messages.IgnoreClaimsAdvertisement);
+            return message;
+        };
+        Supplier<String> denial = checkCreatureCombatPermission(instance, event.damaged(), permission ->
+                claim.checkPermission(attacker, permission, event.original(),
+                        permission != ClaimPermission.PVE ? override : null));
         if (denial == null)
             return true;
 
@@ -1204,8 +1215,6 @@ public class EntityDamageHandler implements Listener {
                 message += "  " + dataStore.getMessage(Messages.IgnoreClaimsAdvertisement);
             return message;
         };
-        // Vehicles (minecarts, boats) in claims require container trust (default) or build trust
-        // depending on GriefPrevention.Claims.VehiclesRequireBuildTrust.
         Supplier<String> noPermissionReason = claim.checkPermission(attacker, vehiclePermission(), event, override);
         if (noPermissionReason != null) {
             event.setCancelled(true);
@@ -1217,6 +1226,11 @@ public class EntityDamageHandler implements Listener {
         if (playerData != null) {
             playerData.lastClaim = claim;
         }
+    }
+
+    boolean requiresMountPotionProtection(@NotNull LivingEntity affected) {
+        return instance.config_claims_vehiclesRequireBuildTrust && affected instanceof Vehicle
+                && instance.config_claims_protectCreatures && !isCreatureProtectionDisabled(affected);
     }
 
     @Nullable Supplier<String> checkGriefPotionPermission(
@@ -1234,6 +1248,10 @@ public class EntityDamageHandler implements Listener {
         Supplier<String> denial = () -> dataStore.getMessage(Messages.NoDamageClaimedEntity, claim.getOwnerName());
         if (source instanceof Player) {
             Player thrower = (Player) source;
+            if (damaging && requiresMountPotionProtection(affected)) {
+                return checkCreatureCombatPermission(instance, affected, permission ->
+                        claim.checkPermission(thrower, permission, event, permission == ClaimPermission.PVE ? null : denial));
+            }
             if (damaging && instance.config_claims_allowPvETrust) {
                 Supplier<String> combatDenial = claim.checkPermission(thrower, ClaimPermission.PVE, event);
                 if (combatDenial != null) return combatDenial;

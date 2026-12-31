@@ -40,8 +40,10 @@ The plugin reads `plugins/GriefPreventionData/` on startup. A new installation g
 | `Locale` | `en` | Server-wide language. For example, `es` selects `Lang/messages_es.yml` |
 | `Claims.MinimumWidth` | `5` | Minimum length of each side of a 2D player rectangle |
 | `Claims.MinimumArea` | `100` | Minimum area of a new 2D player rectangle |
+| `Claims.AllowBasicClaims` | `true` | Set to `false` to require 3D player main claims, including when `Allow3DClaims` is off |
 | `Claims.Allow3DClaims` | `false` | Allow players to create and resize height-limited main claims |
 | `Claims.Minimum3DClaimSize` | `5` | Minimum width, length and height of a player-owned 3D claim |
+| `Claims.Maximum3DClaimHeight` | `0` | Maximum height of a 3D player main claim, counting both endpoints. `0` means unlimited |
 | `Claims.Use2DClaimBlockCostFor3DClaims` | `true` | Charge width × length. Set to `false` to include height in the price. |
 | `Claims.Allow3DSubdivisions` | `true` | Allow height-limited subdivisions, including shaped ones |
 | `Claims.AllowShapedClaims` | `true` | Allow personal shaped claims |
@@ -93,6 +95,8 @@ The [Bukkit permissions](src/main/resources/plugin.yml) require `griefprevention
 Use `--player-3d` with [classic.py](classic.py) on CraftBukkit 1.7.2, 1.7.5 or 1.7.9 to check independent floors, trust, restart, refunds and shovel selection.
 
 Set `GriefPrevention.Claims.Allow3DClaims` to `true` and restart to enable player-owned 3D claims. The `griefprevention.3dclaims` permission defaults to true and is a child of `griefprevention.claims`. Two players can own different floors in one column. By default, `/claim create 5 5 5` costs 25 blocks and starts at the player's feet. With `Use2DClaimBlockCostFor3DClaims: false`, it costs 125. Restarting with a new price also recalculates existing claims. `/claim create 5 20` makes a full-height 2D rectangle and costs 100 blocks either way.
+
+To require 3D player claims, set `AllowBasicClaims: false`. The shovel starts in 3D mode. `/claim`, `/claim <radius>` and `/claim create <width> <length>` use `Minimum3DClaimSize` for the height, starting at the player's feet and shifting down near the build limit. Set `Maximum3DClaimHeight: 64` to cap a claim at 64 layers. Existing full-height and oversized claims remain protected and can shrink. Admin claims and subdivisions keep their existing rules.
 
 | Command | Long form | What to click |
 | --- | --- | --- |

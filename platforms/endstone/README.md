@@ -56,12 +56,16 @@ Player-owned main claims with a floor and ceiling are disabled by default. To en
 ```yaml
 GriefPrevention:
   Claims:
+    AllowBasicClaims: true
     Allow3DClaims: true
     Minimum3DClaimSize: 5
+    Maximum3DClaimHeight: 0
     Use2DClaimBlockCostFor3DClaims: true
 ```
 
 The minimum applies to each axis. A shop can sit directly above a tunnel owned by another player. Leave each owner's floors and ceilings on separate blocks. A regular 2D claim still reserves its whole column. Disabling creation also stops resizing these 3D claims and leaves their existing protections and trust in place.
+
+Set `AllowBasicClaims: false` to require 3D player main claims even with `Allow3DClaims: false`. The shovel starts in 3D mode. `/claim`, `/claim <radius>` and `/claim create <width> <length>` use `Minimum3DClaimSize` layers from the player's feet upward, shifting down near each dimension's ceiling. Set `Maximum3DClaimHeight: 64` to cap claims at 64 layers including floor and ceiling. The default `0` is unlimited. Existing claims stay protected. Admin claims and subdivisions keep their existing rules.
 
 By default players pay for width × length. Set `Use2DClaimBlockCostFor3DClaims` to `false` to include height for new and existing player-owned 3D main claims on restart. Subdivisions remain free.
 

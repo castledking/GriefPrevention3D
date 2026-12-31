@@ -165,9 +165,9 @@ class Client:
                 if string(expected) in frame.read():
                     print(f"Verified /{expected} in the refreshed client command tree", flush=True)
                     return
-            elif packet_id == wire.chunk_batch_finished and (wire.protocol >= 778 or self.markers is not None):
+            elif packet_id == wire.chunk_batch_finished and wire.protocol >= 777:
                 self.send(11, struct.pack(">f", 8.0))
-            elif packet_id == 1 and wire.protocol >= 778:  # add entity
+            elif packet_id == 1 and wire.protocol >= 777:  # add entity
                 entity = number(frame)
                 frame.read(16)  # UUID
                 number(frame)  # entity type
@@ -517,6 +517,61 @@ def verify_3d_glow(owner, observer, console, floors):
     print(f"PASS private 3D glow matches {len(corners)} glowstone corners and {len(nibs)} gold nibs", flush=True)
 
 
+def allow_container_vehicle_damage(config):
+    contents = config.read_text()
+    if contents.count("VehiclesRequireBuildTrust: true") != 1:
+        raise RuntimeError("Missing default build trust requirement")
+    config.write_text(contents.replace("VehiclesRequireBuildTrust: true", "VehiclesRequireBuildTrust: false"))
+
+
+def vehicles(wire, port, console, restart):
+    """Attack each vehicle twice, first with container trust and then with build trust."""
+    with connect(wire, port) as owner, connect(wire, port, "LegacyGuest") as guest:
+        owner.enter_test_area(console, 99.5)
+        guest.enter_test_area(console, 100.5)
+        if not restart:
+            owner.command("claim create 5", b"claim created!")
+            owner.command("containertrust LegacyGuest", b"permission to access containers")
+        # A single fully charged hit must destroy each target. Check the same target
+        # again with build trust to rule out missed hits, range or immunity.
+        console("attribute LegacyGuest minecraft:attack_damage base set 60")
+
+        def attack(target):
+            console("tick sprint 25", "Sprint completed")
+            guest.send(1, target)  # ServerboundAttackPacket
+            guest.command("claimslist", b"1000 total")
+            console("tick sprint 25", "Sprint completed")
+
+        for kind, x in (("chest_minecart", 100.5), ("oak_boat", 99.5), ("horse", 101.5)):
+            position = (x, -60, 102.5)
+            # Keep the horse at full health so random regeneration cannot change the assertion.
+            extra = ',NoAI:1b,attributes:[{id:"minecraft:max_health",base:5d}],Health:5f' if kind == "horse" else ""
+            console(f'summon {kind} {x} -60 102.5 {{Tags:["probe"]{extra}}}', "Summoned")
+            console("data get entity @e[tag=probe,limit=1] Pos")
+            target = guest.entity_at(position)
+            if kind == "horse":
+                console("execute if entity @e[tag=probe,nbt={Health:5f}]", "Test passed")
+            if kind == "chest_minecart":
+                guest.interact(position)
+                guest.send(19, varint(guest.wait("cart")))
+                print("PASS container trust opens the chest minecart", flush=True)
+            attack(target)
+            if not restart:
+                console("execute if entity @e[tag=probe]", "Test passed")
+                if kind == "horse":
+                    console("execute if entity @e[tag=probe,nbt={Health:5f}]", "Test passed")
+                owner.command("trust LegacyGuest", b"permission to build in this claim")
+                attack(target)
+            console("execute unless entity @e[tag=probe]", "Test passed")
+            # A saved drop at the same coordinates can be mistaken for a new cart on restart.
+            console("kill @e[type=item]")
+            console("clear LegacyGuest")
+            if not restart:
+                owner.command("untrust LegacyGuest", b"revoked")
+                owner.command("containertrust LegacyGuest", b"permission to access containers")
+            print(f"PASS {kind} damage with VehiclesRequireBuildTrust={not restart}", flush=True)
+
+
 def player_3d(port, console, restart, config, wire, *, paper=False):
     """Stack independently owned main claims with two non-operator players."""
     reloaded = "Configuration updated" if paper else "messages, settings and command aliases reloaded"
@@ -565,10 +620,18 @@ def player_3d(port, console, restart, config, wire, *, paper=False):
             upper.command("claim create 5 5 5", b"overlap")
             move(upper, 100, -55, 100)
             upper.command("claim create 11 10", b"overlap")
-            upper.command("claim create 5 5 5", b"claim created!")
+            # Turning off basic claims alone makes the implicit rectangle a volume.
+            # Keep the new policy and this claim on disk for the restart checks.
+            if original.count("AllowBasicClaims: true") != 1 or original.count("Maximum3DClaimHeight: 0") != 1:
+                raise RuntimeError("Expected ordinary claims and unlimited 3D height by default")
+            config.write_text(original.replace("AllowBasicClaims: true", "AllowBasicClaims: false")
+                              .replace("Maximum3DClaimHeight: 0", "Maximum3DClaimHeight: 6"))
+            console("gpreload", reloaded)
+            upper.command("claim create 5 5 7", b"3d claims can be at most 6")
+            upper.command("claim create 5 5", b"claim created!")
             for player in (lower, upper):
                 console(f"clear {player.name} golden_shovel", "Removed 1 item")
-            print("PASS default-off setting, 3D minima, overlap and adjacent player claims", flush=True)
+            print("PASS default-off setting, 3D minima, overlap and required 3D rectangle above a neighbor", flush=True)
 
         elif paper:
             # Pillars end exactly at a corner on each side of the shared boundary.
@@ -617,6 +680,14 @@ def player_3d(port, console, restart, config, wire, *, paper=False):
         upper.command("abandonclaim", b"1000 available claim blocks")
         print("PASS persisted layers, trust, revocation and independent refunds", flush=True)
 
+        required = config.read_text()
+        for option in ("AllowBasicClaims: false", "Allow3DClaims: false", "Maximum3DClaimHeight: 6"):
+            if required.count(option) != 1:
+                raise RuntimeError(f"Required 3D policy lost across restart: {option}")
+        config.write_text(required.replace("AllowBasicClaims: false", "AllowBasicClaims: true")
+                          .replace("Allow3DClaims: false", "Allow3DClaims: true")
+                          .replace("Maximum3DClaimHeight: 6", "Maximum3DClaimHeight: 0"))
+        console("gpreload", reloaded)
         move(lower, 130, -60, 100)
         move(upper, 130, -50, 100)
         for player in (lower, upper):
@@ -683,6 +754,47 @@ def player_3d(port, console, restart, config, wire, *, paper=False):
         upper.wait("ack", upper.sequence)
         upper.command("claimslist", b" = 975 blocks")
         print("PASS custom minimum and existing claim protection after disabling creation", flush=True)
+
+        # Keep a basic claim and a player volume taller than the new limit through a policy change.
+        console("tp LegacyQA 166.5 -60 100.5 0 0")
+        lower.wait("position", (166.5, -60, 100.5))
+        lower.command("claim create 11 10", b"claim created!")
+        config.write_text(required)
+        console("gpreload", reloaded)
+        lower.command("extendclaim 1", b"only 3d main claims are enabled")
+        move(upper, 166, -40, 100)
+        console("give LegacyGuest golden_shovel", "Gave 1")
+        time.sleep(2.1)  # Equip the shovel and let the non-op command counter drain.
+        upper.command("claim create 5 5", b"overlap")
+        lower.command("abandonclaim", b"975 available claim blocks")
+        console("tp LegacyQA 130.5 -60 100.5 0 -90")
+        lower.wait("position", (130.5, -60, 100.5))
+        lower.command("extendclaim -1", b"975 available")
+        lower.command("extendclaim 1", b"3d claims can be at most 6")
+        print("PASS old columns retain protection and oversized claims can shrink without growing back", flush=True)
+
+        # LegacyGuest has never explicitly selected 3D mode. A default shovel must use both Y values.
+        move(upper, 166, -60, 100)
+        console("setblock 168 -57 102 stone", "Changed the block")
+        click(upper, 164, -61, 98)
+        upper.wait("chat", b"3d claim corner set")
+        click(upper, 168, -57, 102)
+        upper.wait("chat", b"claim created!")
+        upper.command("abandonclaim", b"975 available claim blocks")
+        upper.command("basicclaims", b"3d basic claims mode active")
+        print("PASS required 3D default shovel and /basicclaims redirection", flush=True)
+
+        move(lower, 185, -60, 100)
+        lower.command("claim", b"claim created!")
+        move(upper, 185, -56, 100)
+        time.sleep(3.1)
+        upper.command("claim create 2", b"overlap")
+        console("tp LegacyGuest 185.5 -55 100.5 0 -90")
+        upper.wait("position", (185.5, -55, 100.5))
+        upper.command("claim create 5 5 6", b"claim created!")
+        upper.command("extendclaim 1", b"3d claims can be at most 6")
+        upper.command("claimslist", b" = 950 blocks")
+        print("PASS required /claim, radius, adjacent six-block claim and inclusive resize cap", flush=True)
 
 
 def boundary_effects(console, claimed):

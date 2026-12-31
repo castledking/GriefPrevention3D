@@ -684,6 +684,12 @@ public class ScrollResizeHandler implements Listener
 
         if (claim.parent == null)
         {
+            if (!claim.isAdminClaim())
+            {
+                java.util.function.Supplier<String> denial = this.plugin.dataStore.playerClaimRestriction(
+                        player, claim, preview.getClaimBounds(), claim.is3D());
+                if (denial != null) return denial.get();
+            }
             if (claim.is3D() && !claim.isAdminClaim())
             {
                 int minimum = this.plugin.config_claims_minimum3DClaimSize;

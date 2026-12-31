@@ -23,6 +23,8 @@ public final class ClaimToolSettings
     private final boolean visualizationGlow;
     private final @NotNull Map<String, ClaimWorldMode> worldModes;
     private final boolean allow3DClaims;
+    private final boolean allowBasicClaims;
+    private final int maximum3DClaimHeight;
     private final int minimum3DClaimSize;
     private final boolean allow3DSubdivisions;
     private final @NotNull ShapedClaimSettings shaped;
@@ -70,7 +72,28 @@ public final class ClaimToolSettings
             boolean allow3DClaims,
             int minimum3DClaimSize)
     {
-        this.allow3DClaims = allow3DClaims;
+        this(investigationTool, modificationTool, minimumWidth, minimumArea, visualizationGlow, worldModes,
+                allow3DSubdivisions, shaped, allowNestedSubdivisions, allow3DClaims, minimum3DClaimSize, true, 0);
+    }
+
+    public ClaimToolSettings(
+            @NotNull String investigationTool,
+            @NotNull String modificationTool,
+            int minimumWidth,
+            int minimumArea,
+            boolean visualizationGlow,
+            @NotNull Map<String, ClaimWorldMode> worldModes,
+            boolean allow3DSubdivisions,
+            @NotNull ShapedClaimSettings shaped,
+            boolean allowNestedSubdivisions,
+            boolean allow3DClaims,
+            int minimum3DClaimSize,
+            boolean allowBasicClaims,
+            int maximum3DClaimHeight)
+    {
+        this.allowBasicClaims = allowBasicClaims;
+        this.maximum3DClaimHeight = Math.max(0, maximum3DClaimHeight);
+        this.allow3DClaims = allow3DClaims || !allowBasicClaims;
         this.minimum3DClaimSize = Math.max(1, minimum3DClaimSize);
         this.investigationTool = investigationTool;
         this.modificationTool = modificationTool;
@@ -95,6 +118,17 @@ public final class ClaimToolSettings
                 true,
                 ShapedClaimSettings.upstreamDefaults()
         );
+    }
+
+    public boolean allowBasicClaims()
+    {
+        return this.allowBasicClaims;
+    }
+
+    /** Inclusive limit for player main claims. Zero means no configured cap. */
+    public int maximum3DClaimHeight()
+    {
+        return this.maximum3DClaimHeight;
     }
 
     public boolean allow3DClaims()

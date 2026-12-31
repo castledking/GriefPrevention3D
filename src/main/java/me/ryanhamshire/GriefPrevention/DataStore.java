@@ -385,6 +385,22 @@ public abstract class DataStore {
         }
     }
 
+    /** Existing claims can give up space under stricter rules, but cannot acquire new space. */
+    @Nullable Supplier<String> playerClaimRestriction(@Nullable Player player, @Nullable Claim existing,
+            @NotNull ClaimBounds proposed, boolean volume) {
+        GriefPrevention plugin = GriefPrevention.instance;
+        int maximum = plugin.config_claims_maximum3DClaimHeight;
+        if (volume) {
+            if (maximum <= 0 || (long) proposed.maxY() - proposed.minY() + 1 <= maximum) return null;
+        } else if (!plugin.config_claims_require3DClaims) {
+            return null;
+        }
+        if (existing != null && existing.is3D() == volume
+                && ClaimPlacement.fitsInParent(existing.getSnapshot(), proposed, volume)) return null;
+        return volume ? () -> getMessage(player, Messages.Maximum3DClaimHeight, String.valueOf(maximum))
+                      : () -> getMessage(player, Messages.BasicClaimsDisabled);
+    }
+
     synchronized public void changeClaimOwner(Claim claim, UUID newOwnerID) {
         tryChangeClaimOwner(claim, newOwnerID);
     }
@@ -411,6 +427,9 @@ public abstract class DataStore {
         // return if event is cancelled
         if (event.isCancelled())
             return false;
+
+        if (claim.isAdminClaim() && event.getNewOwner() != null
+                && playerClaimRestriction(null, null, claim.getClaimBounds(), claim.is3D()) != null) return false;
 
         // determine new owner
         PlayerData newOwnerData = null;
@@ -1349,6 +1368,8 @@ public abstract class DataStore {
 
         if (ownerID != null)
         {
+            result.denialMessage = playerClaimRestriction(creatingPlayer, null, ClaimBounds.shaped(polygon, y, y), false);
+            if (result.denialMessage != null) return result;
             Supplier<String> minimumFailure = validateShapedCreationMinimums(world, polygon);
             if (minimumFailure != null)
             {
@@ -1615,11 +1636,16 @@ public abstract class DataStore {
             bigz = z1;
         }
 
+        if (parent == null && ownerID != null) {
+            Claim existing = dryRun && id != null ? claimIDMap.get(id) : null;
+            result.denialMessage = playerClaimRestriction(creatingPlayer, existing,
+                    ClaimBounds.rectangle(smallx, smally, smallz, bigx, bigy, bigz), is3D);
+            if (result.denialMessage != null) return result;
+        }
+
         // Player volumes have explicit, inclusive endpoints. Never move a corner silently.
         if (is3D && parent == null && ownerID != null && creatingPlayer != null) {
-            GriefPrevention plugin = GriefPrevention.instance;
-            int floor = Math.max(worldMinY, Math.max(plugin.getMinY(world), plugin.getMaxDepthForWorld(world)));
-            if (smally < floor || bigy >= GriefPrevention.getWorldMaxY(world)) {
+            if (smally < GriefPrevention.playerClaimFloor(world) || bigy >= GriefPrevention.getWorldMaxY(world)) {
                 result.denialMessage = () -> this.getMessage(creatingPlayer, Messages.ClaimDimensionsOutOfBounds);
                 return result;
             }
@@ -2058,6 +2084,14 @@ public abstract class DataStore {
         }
         while (secondClaim.parent != null) {
             secondClaim = secondClaim.parent;
+        }
+
+        if ((!firstClaim.isAdminClaim() || !secondClaim.isAdminClaim())
+                && GriefPrevention.instance.config_claims_require3DClaims) {
+            GriefPrevention.sendMessage(player, TextMode.Err, Messages.BasicClaimsDisabled);
+            ClaimToolInteractionState.clearMergeSelection(playerData);
+            playerData.shovelMode = ShovelMode.Basic3D;
+            return;
         }
 
         // The polygon merge operates on entire columns. Never flatten an owned volume
@@ -2719,6 +2753,10 @@ public abstract class DataStore {
         }
 
         final boolean isSubdivision = claim.parent != null;
+        if (!isSubdivision && !claim.isAdminClaim()) {
+            result.denialMessage = playerClaimRestriction(player, claim, ClaimBounds.shaped(polygon, firstY, secondY), false);
+            if (result.denialMessage != null) return result;
+        }
 
         World world = Objects.requireNonNull(claim.getLesserBoundaryCorner().getWorld());
         // Subdivisions carve up land the owner already paid for, so claim size minimums don't apply.
@@ -2867,12 +2905,21 @@ public abstract class DataStore {
                 return;
             }
 
+            if (!playerData.claimResizing.isAdminClaim()) {
+                Supplier<String> denial = playerClaimRestriction(player, playerData.claimResizing,
+                        ClaimBounds.rectangle(newx1, newy1, newz1, newx2, newy2, newz2), playerData.claimResizing.is3D());
+                if (denial != null) {
+                    GriefPrevention.sendMessage(player, TextMode.Err, denial.get());
+                    return;
+                }
+            }
+
             boolean smaller = newWidth < playerData.claimResizing.getWidth()
                     || newHeight < playerData.claimResizing.getHeight();
 
             if (playerData.claimResizing.is3D() && !playerData.claimResizing.isAdminClaim()) {
                 if (!GriefPrevention.check3DClaims(player) ||
-                        !GriefPrevention.check3DClaimSize(player, newWidth, newHeight, Math.abs((long) newy1 - newy2) + 1)) {
+                        !GriefPrevention.checkMinimum3DClaimSize(player, newWidth, newHeight, Math.abs((long) newy1 - newy2) + 1)) {
                     return;
                 }
             } else if (!player.hasPermission("griefprevention.adminclaims") && !playerData.claimResizing.isAdminClaim()

@@ -381,6 +381,16 @@ final class FabricAdminClaimCommands
             sender.send(TextMode.INSTRUCTION, MessageKey.TRANSFER_TOP_LEVEL);
             return true;
         }
+        if (newOwnerId != null && claim.adminClaim())
+        {
+            MessageKey denied = FabricClaimResizer.creationDenial(claim.threeDimensional(),
+                    claim.bounds().yHeight(), this.settings.tools());
+            if (denied != null)
+            {
+                sender.sendError(denied, String.valueOf(this.settings.tools().maximum3DClaimHeight()));
+                return true;
+            }
+        }
 
         try
         {

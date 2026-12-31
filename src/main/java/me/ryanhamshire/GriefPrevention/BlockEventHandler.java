@@ -18,6 +18,9 @@
 
 package me.ryanhamshire.GriefPrevention;
 
+import com.griefprevention.claims.ClaimBlockCost;
+import com.griefprevention.claims.ClaimBounds;
+import com.griefprevention.claims.ClaimDimensions;
 import com.griefprevention.compat.BlockDataCompat;
 import com.griefprevention.compat.MaterialCompat;
 import com.griefprevention.compat.MaterialTagCompat;
@@ -229,6 +232,51 @@ public class BlockEventHandler implements Listener {
         com.griefprevention.visualization.BoundaryVisualization active = playerData.getVisibleBoundaries();
         if (active != null) {
             active.handleBlockBreak(player, block);
+        }
+    }
+
+    /** Keep the chest inside a bounded claim, even at the roof or floor of the world. */
+    void createAutomatic3DClaim(Player player, PlayerData data, Block chest, int radius) {
+        GriefPrevention plugin = GriefPrevention.instance;
+        if (!GriefPrevention.check3DClaims(player)) return;
+        int height = plugin.config_claims_minimum3DClaimSize;
+        long side = 2L * radius + 1;
+        if (!GriefPrevention.check3DClaimSize(player, side, side, height)) return;
+        World world = chest.getWorld();
+        int floor = GriefPrevention.playerClaimFloor(world);
+        int bottom;
+        try {
+            bottom = ClaimDimensions.implicitBottom(chest.getY(), height, floor, GriefPrevention.getWorldMaxY(world) - 1, true);
+        } catch (IllegalArgumentException e) {
+            GriefPrevention.sendMessage(player, TextMode.Err, Messages.ClaimDimensionsOutOfBounds);
+            return;
+        }
+
+        int minRadius = Math.max(height / 2, plugin.config_claims_automaticClaimsForNewPlayersRadiusMin);
+        int available = data.getRemainingClaimBlocks();
+        int perColumn = plugin.config_claims_use2DClaimBlockCostFor3DClaims ? 1 : height;
+        int affordableSide = (int) Math.sqrt(Math.max(0, available) / perColumn);
+        radius = Math.min(radius, (affordableSide - 1) / 2);
+        CreateClaimResult result = null;
+        for (; radius >= minRadius; radius--) {
+            ClaimBounds bounds = ClaimBounds.rectangle(chest.getX() - radius, bottom, chest.getZ() - radius,
+                    chest.getX() + radius, bottom + height - 1, chest.getZ() + radius);
+            if (ClaimBlockCost.of(bounds, true, plugin.config_claims_use2DClaimBlockCostFor3DClaims) > available) break;
+            result = dataStore.createClaim(world, bounds.minX(), bounds.maxX(), bounds.minY(), bounds.maxY(),
+                    bounds.minZ(), bounds.maxZ(), player.getUniqueId(), null, null, player, true);
+            if (result.succeeded || result.denialMessage != null) break;
+        }
+        if (result == null) {
+            GriefPrevention.sendRateLimitedMessage(player, TextMode.Warn, Messages.NoEnoughBlocksForChestClaim);
+        } else if (result.succeeded && result.claim != null) {
+            GriefPrevention.sendMessage(player, TextMode.Success, Messages.AutomaticClaimNotification);
+            BoundaryVisualization.visualizeClaim(player, result.claim, VisualizationType.forClaim(result.claim), chest);
+        } else if (result.denialMessage != null) {
+            GriefPrevention.sendMessage(player, TextMode.Err, result.denialMessage.get());
+        } else {
+            GriefPrevention.sendRateLimitedErrorMessage(player, Messages.AutomaticClaimOtherClaimTooClose);
+            if (result.claim != null)
+                BoundaryVisualization.visualizeClaim(player, result.claim, VisualizationType.CONFLICT_ZONE_3D, chest);
         }
     }
 
@@ -550,8 +598,11 @@ public class BlockEventHandler implements Listener {
 
             //if the player doesn't have any claims yet, automatically create a claim centered at the chest
             if (playerData.getClaims().isEmpty() && player.getGameMode() == GameMode.SURVIVAL) {
+                if (GriefPrevention.instance.config_claims_require3DClaims) {
+                    createAutomatic3DClaim(player, playerData, block, radius);
+                }
                 //radius == 0 means protect ONLY the chest
-                if (GriefPrevention.instance.config_claims_automaticClaimsForNewPlayersRadius == 0) {
+                else if (GriefPrevention.instance.config_claims_automaticClaimsForNewPlayersRadius == 0) {
                     this.dataStore.createClaim(
                         block.getWorld(),
                         block.getX(),

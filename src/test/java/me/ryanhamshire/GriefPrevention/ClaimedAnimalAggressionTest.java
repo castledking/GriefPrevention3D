@@ -13,6 +13,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.griefprevention.platform.knockback.SpigotKnockbackProtectionHandler;
 import com.griefprevention.test.ServerMocks;
 import java.util.UUID;
 import org.bukkit.Bukkit;
@@ -23,11 +24,14 @@ import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Cow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Horse;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.PolarBear;
 import org.bukkit.entity.Wolf;
+import org.bukkit.event.entity.EntityCombustByEntityEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityKnockbackByEntityEvent;
 import org.bukkit.event.entity.EntityTargetEvent;
 import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
 import org.bukkit.plugin.PluginManager;
@@ -72,6 +76,7 @@ class ClaimedAnimalAggressionTest {
     void creatureCombatUsesTheConfiguredTrust(boolean pveEnabled, ClaimPermission grant, boolean allowed) {
         Fixture f = new Fixture(false);
         f.handler.instance.config_claims_allowPvETrust = pveEnabled;
+        f.handler.instance.config_claims_vehiclesRequireBuildTrust = true;
         f.grant(grant);
 
         EntityDamageByEntityEvent melee = damage(f.owner, f.cow);
@@ -93,6 +98,81 @@ class ClaimedAnimalAggressionTest {
                 f.bear, f.owner, EntityTargetEvent.TargetReason.CLOSEST_PLAYER);
         f.handler.onEntityTargetLivingEntity(bear);
         assertEquals(!allowed, bear.isCancelled());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            // Require build, require PvE, grant build, grant PvE, allow damage
+            "false, false, false, false, true",
+            "true,  false, false, false, false",
+            "true,  false, true,  false, true",
+            "true,  true,  false, true,  false",
+            "true,  true,  true,  false, false",
+            "true,  true,  true,  true,  true"
+    })
+    void claimedMountsCheckDirectAndIndirectAttacks(boolean requireBuild, boolean requirePve,
+            boolean grantBuild, boolean grantPve, boolean allowed) {
+        Fixture f = new Fixture(true);
+        f.handler.instance.config_claims_preventTheft = true;
+        f.handler.instance.config_claims_vehiclesRequireBuildTrust = requireBuild;
+        f.handler.instance.config_claims_allowPvETrust = requirePve;
+        if (grantBuild) f.grant(ClaimPermission.Build);
+        if (grantPve) f.grant(ClaimPermission.PVE);
+        Arrow arrow = mock(Arrow.class);
+        when(arrow.getShooter()).thenReturn(f.owner);
+        when(arrow.getType()).thenReturn(EntityType.ARROW);
+
+        for (Entity attacker : new Entity[]{f.owner, arrow, f.wolf}) {
+            EntityDamageByEntityEvent event = damage(attacker, f.horse);
+            f.handler.onEntityDamage(event);
+            verify(event, allowed ? never() : times(1)).setCancelled(true);
+        }
+        EntityTargetLivingEntityEvent target = new EntityTargetLivingEntityEvent(
+                f.wolf, f.horse, EntityTargetEvent.TargetReason.OWNER_ATTACKED_TARGET);
+        f.handler.onEntityTargetLivingEntity(target);
+        assertEquals(!allowed, target.isCancelled());
+
+        EntityCombustByEntityEvent fire = mock(EntityCombustByEntityEvent.class);
+        when(fire.getCombuster()).thenReturn(arrow);
+        when(fire.getEntity()).thenReturn(f.horse);
+        f.handler.onEntityCombustByEntity(fire);
+        verify(fire, allowed ? never() : times(1)).setCancelled(true);
+
+        EntityKnockbackByEntityEvent knockback = mock(EntityKnockbackByEntityEvent.class);
+        when(knockback.getEntity()).thenReturn(f.horse);
+        when(knockback.getSourceEntity()).thenReturn(arrow);
+        new SpigotKnockbackProtectionHandler(f.handler.instance.dataStore, f.handler.instance)
+                .onEntityKnockbackByEntity(knockback);
+        verify(knockback, allowed ? never() : times(1)).setCancelled(true);
+    }
+
+    @Test
+    void offlinePetOwnerStillNeedsBuildTrustForMounts() {
+        Fixture f = new Fixture(true);
+        f.handler.instance.config_claims_vehiclesRequireBuildTrust = true;
+        when(server.getPlayer(OWNER_ID)).thenReturn(null);
+        when(f.claim.checkPermission(eq(OWNER_ID), eq(ClaimPermission.Build), isNull()))
+                .thenReturn(() -> "no build trust");
+        EntityDamageByEntityEvent event = damage(f.wolf, f.horse);
+        f.handler.onEntityDamage(event);
+        verify(event).setCancelled(true);
+    }
+
+    @Test
+    void mountProtectionRespectsHorseOptOutAndWilderness() {
+        Fixture f = new Fixture(true);
+        f.handler.instance.config_claims_vehiclesRequireBuildTrust = true;
+        f.handler.instance.config_claims_protectHorses = false;
+        EntityDamageByEntityEvent disabled = damage(f.owner, f.horse);
+        f.handler.onEntityDamage(disabled);
+        verify(disabled, never()).setCancelled(true);
+
+        f.handler.instance.config_claims_protectHorses = true;
+        Location wilderness = new Location(f.horse.getWorld(), 100, 64, 100);
+        when(f.horse.getLocation()).thenReturn(wilderness);
+        EntityDamageByEntityEvent outside = damage(f.owner, f.horse);
+        f.handler.onEntityDamage(outside);
+        verify(outside, never()).setCancelled(true);
     }
 
     @Test
@@ -208,6 +288,7 @@ class ClaimedAnimalAggressionTest {
         private final Player owner = mock(Player.class);
         private final Wolf wolf = mock(Wolf.class);
         private final Cow cow = mock(Cow.class);
+        private final Horse horse = mock(Horse.class);
         private final PolarBear bear = mock(PolarBear.class);
         private final Claim claim = mock(Claim.class);
         private final EntityDamageHandler handler;
@@ -240,6 +321,10 @@ class ClaimedAnimalAggressionTest {
             when(this.cow.getWorld()).thenReturn(world);
             when(this.cow.getLocation()).thenReturn(claimed);
 
+            when(this.horse.getType()).thenReturn(EntityType.HORSE);
+            when(this.horse.getWorld()).thenReturn(world);
+            when(this.horse.getLocation()).thenReturn(claimed);
+
             when(this.bear.getType()).thenReturn(EntityType.POLAR_BEAR);
             when(this.bear.getWorld()).thenReturn(world);
             when(this.bear.getLocation()).thenReturn(claimed);
@@ -262,7 +347,7 @@ class ClaimedAnimalAggressionTest {
         }
 
         private void grant(ClaimPermission permission) {
-            when(claim.checkPermission(eq(owner), eq(permission), isNull())).thenReturn(null);
+            when(claim.checkPermission(eq(owner), eq(permission), any())).thenReturn(null);
             when(claim.checkPermission(eq(owner), eq(permission), any(), any())).thenReturn(null);
         }
     }

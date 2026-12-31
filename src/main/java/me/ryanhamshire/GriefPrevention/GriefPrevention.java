@@ -270,6 +270,8 @@ public class GriefPrevention extends JavaPlugin {
     public boolean config_claims_allowShapedSubClaims; // whether shaped subdivisions may be created inside claims
     public boolean config_claims_allow3DSubdivisions; // whether 3D height-limited subdivisions are enabled
     public boolean config_claims_allow3DClaims;
+    public boolean config_claims_require3DClaims;
+    public int config_claims_maximum3DClaimHeight;
     public boolean config_claims_use2DClaimBlockCostFor3DClaims = ClaimBlockSettings.DEFAULT_USE_2D_CLAIM_BLOCK_COST_FOR_3D_CLAIMS;
     public int config_claims_minimum3DClaimSize;
     public boolean config_claims_allow3DAdminClaims; // whether 3D height-limited admin claims are enabled
@@ -1291,6 +1293,8 @@ public class GriefPrevention extends JavaPlugin {
         );
         this.config_claims_allow3DSubdivisions = config.getBoolean("GriefPrevention.Claims.Allow3DSubdivisions", true);
         this.config_claims_allow3DClaims = config.getBoolean("GriefPrevention.Claims.Allow3DClaims", false);
+        this.config_claims_require3DClaims = !config.getBoolean("GriefPrevention.Claims.AllowBasicClaims", true);
+        this.config_claims_maximum3DClaimHeight = Math.max(0, config.getInt("GriefPrevention.Claims.Maximum3DClaimHeight", 0));
         this.config_claims_use2DClaimBlockCostFor3DClaims = config.getBoolean(
             "GriefPrevention.Claims.Use2DClaimBlockCostFor3DClaims", ClaimBlockSettings.DEFAULT_USE_2D_CLAIM_BLOCK_COST_FOR_3D_CLAIMS);
         this.config_claims_minimum3DClaimSize = Math.max(1, config.getInt("GriefPrevention.Claims.Minimum3DClaimSize", ClaimDimensions.DEFAULT_MINIMUM_3D));
@@ -1359,7 +1363,7 @@ public class GriefPrevention extends JavaPlugin {
         this.config_claims_signsRequireBuildTrust = config.getBoolean("GriefPrevention.Claims.SignsRequireBuildTrust", false);
         this.config_claims_vehiclesRequireBuildTrust = config.getBoolean(
             "GriefPrevention.Claims.VehiclesRequireBuildTrust",
-            false
+            true
         );
 
         this.config_claims_unprotectedChestWarningCooldownSeconds = config.getInt(
@@ -1758,6 +1762,8 @@ public class GriefPrevention extends JavaPlugin {
         outConfig.set("GriefPrevention.Claims.AllowShapedSubClaims", this.config_claims_allowShapedSubClaims);
         outConfig.set("GriefPrevention.Claims.Allow3DSubdivisions", this.config_claims_allow3DSubdivisions);
         outConfig.set("GriefPrevention.Claims.Allow3DClaims", this.config_claims_allow3DClaims);
+        outConfig.set("GriefPrevention.Claims.AllowBasicClaims", !this.config_claims_require3DClaims);
+        outConfig.set("GriefPrevention.Claims.Maximum3DClaimHeight", this.config_claims_maximum3DClaimHeight);
         outConfig.set("GriefPrevention.Claims.Use2DClaimBlockCostFor3DClaims", this.config_claims_use2DClaimBlockCostFor3DClaims);
         outConfig.set("GriefPrevention.Claims.Minimum3DClaimSize", this.config_claims_minimum3DClaimSize);
         outConfig.set("GriefPrevention.Claims.Allow3DAdminClaims", this.config_claims_allow3DAdminClaims);
@@ -2773,23 +2779,17 @@ public class GriefPrevention extends JavaPlugin {
         }
         // basicclaims
         else if (cmd.getName().equalsIgnoreCase("basicclaims") && player != null) {
-            if (!player.hasPermission("griefprevention.basicclaims")) {
-                GriefPrevention.sendMessage(player, TextMode.Err, Messages.NoPermissionForCommand);
-                return true;
-            }
-            PlayerData playerData = this.dataStore.getPlayerData(player.getUniqueId());
-            playerData.shovelMode = ShovelMode.Basic;
-            playerData.claimSubdividing = null;
-            playerData.setClaimEditorSession(null);
-            GriefPrevention.sendMessage(player, TextMode.Success, Messages.BasicClaimsMode);
-
-            return true;
+            return handleModeCommand(player, new String[0]);
         }
         // shapedclaims / shapedclaim
         else if (
             (cmd.getName().equalsIgnoreCase("shapedclaims") || cmd.getName().equalsIgnoreCase("shapedclaim")) &&
             player != null
         ) {
+            if (this.config_claims_require3DClaims) {
+                GriefPrevention.sendMessage(player, TextMode.Err, Messages.BasicClaimsDisabled);
+                return true;
+            }
             if (!this.config_claims_allowShapedClaims) {
                 GriefPrevention.sendMessage(player, TextMode.Err, Messages.ShapedClaimsDisabled);
                 return true;
@@ -5520,9 +5520,23 @@ public class GriefPrevention extends JavaPlugin {
         return true;
     }
 
+    /** Lowest legal corner of a new player volume, including per-world limits. */
+    public static int playerClaimFloor(@NotNull World world) {
+        return Math.max(getWorldMinY(world), Math.max(instance.getMinY(world), instance.getMaxDepthForWorld(world)));
+    }
+
+    public boolean checkPlayerClaimConversion(Player player, Claim claim) {
+        if (!claim.isAdminClaim()) return true;
+        java.util.function.Supplier<String> denial = this.dataStore.playerClaimRestriction(
+                player, null, claim.getClaimBounds(), claim.is3D());
+        if (denial == null) return true;
+        sendMessage(player, TextMode.Err, denial.get());
+        return false;
+    }
+
     /** Check again on placement and resize in case access changed during a selection. */
     public static boolean check3DClaims(@NotNull Player player) {
-        if (!instance.config_claims_allow3DClaims) {
+        if (!instance.config_claims_allow3DClaims && !instance.config_claims_require3DClaims) {
             sendMessage(player, TextMode.Err, Messages.Claims3DDisabled);
             return false;
         }
@@ -5531,6 +5545,15 @@ public class GriefPrevention extends JavaPlugin {
     }
 
     public static boolean check3DClaimSize(@NotNull Player player, long width, long length, long height) {
+        int maximum = instance.config_claims_maximum3DClaimHeight;
+        if (maximum > 0 && height > maximum) {
+            sendMessage(player, TextMode.Err, Messages.Maximum3DClaimHeight, String.valueOf(maximum));
+            return false;
+        }
+        return checkMinimum3DClaimSize(player, width, length, height);
+    }
+
+    static boolean checkMinimum3DClaimSize(@NotNull Player player, long width, long length, long height) {
         int minimum = instance.config_claims_minimum3DClaimSize;
         if (ClaimDimensions.meetsMinimum(width, length, height, minimum)) return true;
         sendMessage(player, TextMode.Err, Messages.Minimum3DClaimSize, String.valueOf(minimum));
@@ -5543,19 +5566,9 @@ public class GriefPrevention extends JavaPlugin {
 
         PlayerData playerData = this.dataStore.getPlayerData(player.getUniqueId());
 
-        // No args = standalone /basicclaims command - set basic mode directly
-        if (args.length == 0) {
-            if (!checkCommandPermission(player, "griefprevention.basicclaims")) return true;
-            playerData.shovelMode = ShovelMode.Basic;
-            playerData.claimSubdividing = null;
-            playerData.claimResizing = null;
-            playerData.lastShovelLocation = null;
-            playerData.setClaimEditorSession(null);
-            GriefPrevention.sendMessage(player, TextMode.Success, Messages.BasicClaimsMode);
-            return true;
-        }
-
-        switch (args[0].toLowerCase()) {
+        String mode = args.length == 0 ? "basic" : args[0].toLowerCase(Locale.ROOT);
+        if (mode.equals("basic") && this.config_claims_require3DClaims) mode = "basic3d";
+        switch (mode) {
             case "basic3d":
                 if (!check3DClaims(player)) return true;
                 ClaimToolInteractionState.clearMergeSelection(playerData);
@@ -5564,7 +5577,8 @@ public class GriefPrevention extends JavaPlugin {
                 playerData.claimResizing = null;
                 playerData.lastShovelLocation = null;
                 playerData.setClaimEditorSession(null);
-                GriefPrevention.sendMessage(player, TextMode.Success, Messages.Basic3DClaimsMode);
+                GriefPrevention.sendMessage(player, TextMode.Success, this.config_claims_require3DClaims
+                        ? Messages.Basic3DClaimsRequired : Messages.Basic3DClaimsMode);
                 break;
             case "basic":
                 if (!checkCommandPermission(player, "griefprevention.basicclaims")) return true;
@@ -5576,6 +5590,10 @@ public class GriefPrevention extends JavaPlugin {
                 GriefPrevention.sendMessage(player, TextMode.Success, Messages.BasicClaimsMode);
                 break;
             case "shaped":
+                if (this.config_claims_require3DClaims) {
+                    GriefPrevention.sendMessage(player, TextMode.Err, Messages.BasicClaimsDisabled);
+                    return true;
+                }
                 if (!this.config_claims_allowShapedClaims) {
                     GriefPrevention.sendMessage(player, TextMode.Err, Messages.ShapedClaimsDisabled);
                     return true;
@@ -6524,6 +6542,7 @@ public class GriefPrevention extends JavaPlugin {
         }
 
         try {
+            if (newOwnerID != null && !checkPlayerClaimConversion(player, claim)) return true;
             if (!this.dataStore.tryChangeClaimOwner(claim, newOwnerID)) return true;
         } catch (NoTransferException e) {
             GriefPrevention.sendMessage(player, TextMode.Instr, Messages.TransferTopLevel);

@@ -53,7 +53,7 @@ final class HistoricalTools
     void tick(LegacyClaims claims, LegacyMessages messages, UUID id)
     {
         if (!shovel || heldTicks >= 15 || ++heldTicks != 15) return;
-        String mode = messages.equipMode(claims.shovelMode(id));
+        String mode = messages.equipMode(claims.shovelMode(id), claims.tools.allowBasicClaims);
         if (mode == null) return;
         Game.message(player, "§b" + mode);
         int x = (int) Math.floor(player.x), y = (int) Math.floor(player.y), z = (int) Math.floor(player.z);

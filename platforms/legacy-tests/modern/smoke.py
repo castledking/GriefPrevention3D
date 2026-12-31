@@ -17,7 +17,7 @@ import time
 import urllib.request
 from zipfile import ZipFile
 
-from client26 import VERSIONS, connect, glow, player_3d, protection, string, varint
+from client26 import VERSIONS, allow_container_vehicle_damage, connect, glow, player_3d, protection, string, varint, vehicles
 from shaped import shaped_subdivisions, verify_saved_shape, verify_saved_nested
 
 INSTALLER = "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-installer/0.15.1/quilt-installer-0.15.1.jar"
@@ -343,6 +343,8 @@ def run(args, directory, port, phase, launch):
             if args.churn_pairs:
                 wait_for("resident disconnect", "LegacyQA left the game", "LegacyGuest left the game")
                 console("list", "There are 0 of a max of")
+        elif args.vehicles:
+            vehicles(VERSIONS[args.minecraft], port, console, phase == "restart")
         elif args.player_3d and args.minecraft in VERSIONS:
             player_3d(port, console, phase == "restart", directory / "plugins/GriefPreventionData/config.yml",
                       VERSIONS[args.minecraft])
@@ -461,6 +463,8 @@ def main():
     mode.add_argument("--menu", action="store_true", help="Test pre-1.17 open chest transfers after revocation")
     mode.add_argument("--claim-kit", action="store_true",
                       help="Test kit delivery, inventory limits, reload and cooldown persistence")
+    mode.add_argument("--vehicles", action="store_true",
+                      help="Test container access and damage to chest minecarts, boats and mounts")
     mode.add_argument("--player-3d", action="store_true",
                       help="Test two stacked player-owned main claims, trust, resize, cost and restart")
     mode.add_argument("--shaped-subdivisions", action="store_true",
@@ -512,6 +516,8 @@ def main():
         parser.error("The two-player volume test requires 26.3, 26.4 or 26.4.1")
     if (args.shaped_subdivisions or args.nested_subdivisions) and args.minecraft not in ("26.3", "26.4", "26.4.1"):
         parser.error("Subdivision tests require 26.3, 26.4 or 26.4.1")
+    if args.vehicles and args.minecraft not in ("26.3", "26.4", "26.4.1"):
+        parser.error("--vehicles requires 26.3, 26.4 or 26.4.1")
     if args.glow and args.minecraft not in ("26.3", "26.4", "26.4.1"):
         parser.error("--glow requires 26.3, 26.4 or 26.4.1")
     cache = args.gradle_home / "caches/griefprevention3d"
@@ -537,7 +543,7 @@ def main():
     build.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=build) as temp:
         server = Path(temp) / "server"
-        installed_quilt = args.quilt_standalone or args.player_3d or args.shaped_subdivisions or args.nested_subdivisions
+        installed_quilt = args.quilt_standalone or args.vehicles or args.player_3d or args.shaped_subdivisions or args.nested_subdivisions
         if args.platform == "quilt" and installed_quilt and (base / "quilt-server-launch.jar").is_file():
             # An installed Quilt server can run this regression without the network installer.
             server.mkdir()
@@ -605,7 +611,7 @@ def main():
             "generate-structures=false\nspawn-protection=0\nonline-mode=false\nallow-flight=true\n"
             # The extended flat-world run otherwise lets slimes kill the
             # stationary residents. Keep survival mode and the fixture entities.
-            + ("difficulty=peaceful\n" if args.churn_pairs or args.player_3d or args.shaped_subdivisions or args.nested_subdivisions else "")
+            + ("difficulty=peaceful\n" if args.churn_pairs or args.vehicles or args.player_3d or args.shaped_subdivisions or args.nested_subdivisions else "")
             + ("use-native-transport=false\n" if args.nio else "")
             + ("network-compression-threshold=-1\n" if args.no_compression else "")
             + ('white-list=false\n'
@@ -618,10 +624,13 @@ def main():
         if args.login_pairs:
             print(f"PASS {args.login_pairs} paired logins, {args.platform}, Minecraft {args.minecraft}, cache {base.name}")
             return
+        if args.vehicles:
+            allow_container_vehicle_damage(config)
         if not args.boot_only:
             run(args, server, port, "restart", launch)
         check = ("boot" if args.boot_only else "protection and restart" if args.protection
                  else "nested subdivisions and restart" if args.nested_subdivisions
+                 else "vehicle trust and restart" if args.vehicles
                  else "player volumes and restart" if args.player_3d
                  else "shaped subdivisions and restart" if args.shaped_subdivisions
                  else "glow and restart" if args.glow

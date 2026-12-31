@@ -69,8 +69,10 @@ class LegacyPlayerVolumeTest
     @Test void defaultOffCoversLegacyRadiusButLeavesRectanglesAvailable() throws IOException
     {
         start();
+        assertTrue(claims.tools.allowBasicClaims);
         assertFalse(claims.tools.allow3DClaims);
         assertEquals(5, claims.tools.minimum3DClaimSize);
+        assertEquals(0, claims.tools.maximum3DClaimHeight);
         assertTrue(new String(Files.readAllBytes(data.resolve("config.yml")), StandardCharsets.UTF_8)
                 .contains("Use2DClaimBlockCostFor3DClaims: true"));
         for (String request : Arrays.asList("3dc", "claim mode basic3d", "claim 3d 2 5", "claim create 5 5 5"))
@@ -89,6 +91,131 @@ class LegacyPlayerVolumeTest
         balance(bob, 0);
         start("Allow3DClaims: true");
         assertFalse(run(alice, 76, "claim create 5 5 5"));
+    }
+
+    @Test void requiredVolumesApplyToBareRadiusAndExactCommandsWithoutAnOptIn() throws IOException
+    {
+        start("AllowBasicClaims: false", "Maximum3DClaimHeight: 6");
+        assertTrue(claims.tools.allow3DClaims);
+        assertEquals(LegacyShovelMode.BASIC_3D, claims.shovelMode(bob));
+        assertTrue(run(bob, 64, "claim"));
+        ClaimSnapshot lower = claims.at("world", 0, 64, 0);
+        assertTrue(lower.threeDimensional());
+        assertEquals(ClaimBounds.rectangle(-4, 64, -4, 5, 68, 5), lower.bounds());
+        balance(bob, 0);
+        assertTrue(run(alice, 69, "claim 2"));
+        assertEquals(ClaimBounds.rectangle(-2, 69, -2, 2, 73, 2), claims.at("world", 0, 69, 0).bounds());
+        assertTrue(run(alice, 126, "claim create 5 6"));
+        assertEquals(ClaimBounds.rectangle(-2, 123, -2, 2, 127, 3), claims.at("world", 0, 127, 0).bounds());
+        assertNull(claims.at("world", 0, 122, 0));
+        assertFalse(run(alice, 128, "claim 2"));
+        assertFalse(run(alice, -1, "claim create 5 5"));
+        assertFalse(run(alice, 80, "claim create 4 5"));
+        assertTrue(replies.get(0).contains("at least 5"), replies::toString);
+        balance(alice, 45);
+    }
+
+    @Test void requiredShovelRechecksPermissionAndEnforcesInclusiveCapInBothDirections() throws IOException
+    {
+        start("AllowBasicClaims: false", "Maximum3DClaimHeight: 6");
+        assertEquals(LegacyShovelMode.BASIC_3D, claims.shovelMode(alice));
+        for (String alias : Arrays.asList("basicclaims", "claim mode basic", "3dc"))
+        {
+            assertTrue(run(alice, 64, "adminclaims"));
+            assertTrue(run(alice, 64, alias), replies::toString);
+            assertEquals(LegacyShovelMode.BASIC_3D, claims.shovelMode(alice));
+            assertEquals("§a" + messages.equipMode(claims.shovelMode(alice), false), replies.get(0));
+            assertFalse(replies.get(0).contains("/basicclaims"));
+        }
+        for (String request : Arrays.asList("shapedclaims", "claim shape 0,0 9,0 9,9 0,9"))
+        {
+            assertFalse(run(alice, 64, request));
+            assertTrue(replies.get(0).contains("Only 3D main claims"), replies::toString);
+        }
+        assertNull(claims.drawRectangle(alice, false, "world", 0, 0, 9, 9, null, replies::add));
+        LegacySelection tool = new LegacySelection();
+        assertFalse(click(tool, 2, 69, 2));
+        permitted.set(false);
+        assertFalse(run(alice, 64, "claim 2"));
+        assertFalse(run(alice, 64, "claim create 5 5"));
+        assertFalse(click(tool, -2, 64, -2));
+        permitted.set(true);
+        assertFalse(click(tool, -2, 63, -2));
+        assertTrue(replies.toString().contains("at most 6 blocks tall"), replies::toString);
+        assertTrue(click(tool, -2, 64, -2));
+        assertFalse(click(tool, 2, 69, 2));
+        assertFalse(click(tool, 2, 70, 2));
+        assertTrue(click(tool, 2, 68, 2));
+        assertTrue(run(alice, 64, "claim extend down 1"));
+        for (String request : Arrays.asList("claim extend up 1", "claim extend down 1", "claim resize 2 7"))
+        {
+            assertFalse(run(alice, 64, request));
+            assertTrue(replies.get(0).contains("at most 6 blocks tall"), replies::toString);
+        }
+        assertEquals(ClaimBounds.rectangle(-2, 63, -2, 2, 68, 2), claims.at("world", 0, 64, 0).bounds());
+        balance(alice, 75);
+    }
+
+    @Test void implicitHeightUsesConfiguredMinimumAndVolumePricing() throws IOException
+    {
+        start("AllowBasicClaims: false", "Minimum3DClaimSize: 6", "Maximum3DClaimHeight: -1",
+                "Use2DClaimBlockCostFor3DClaims: false", "InitialBlocks: 216");
+        assertEquals(0, claims.tools.maximum3DClaimHeight);
+        assertTrue(run(bob, 64, "claim create 6 6"));
+        assertFalse(claims.canBuild(alice, "world", 0, 69, 0));
+        assertTrue(claims.canBuild(alice, "world", 0, 70, 0));
+        balance(bob, 0);
+    }
+
+    @Test void oldColumnsStayProtectedAndCanShrinkOrSubdivideButCannotGrowOrMerge() throws IOException
+    {
+        start("InitialBlocks: 500");
+        assertTrue(run(bob, 64, "claim 6"));
+        assertNotNull(claims.drawRectangle(bob, false, "world", 7, -6, 19, 6, null, replies::add));
+        start("InitialBlocks: 500", "AllowBasicClaims: false", "Maximum3DClaimHeight: 6");
+        assertFalse(claims.canBuild(alice, "world", 0, 0, 0));
+        assertFalse(claims.canBuild(alice, "world", 0, 127, 0));
+        for (String request : Arrays.asList("claim merge 7 -6", "claim extend west 1"))
+        {
+            assertFalse(run(bob, 64, request));
+            assertTrue(replies.get(0).contains("Only 3D main claims"), replies::toString);
+        }
+        assertTrue(run(bob, 64, "claim resize 5"));
+        assertTrue(run(bob, 64, "ct Alice"));
+        assertTrue(claims.canUse(alice, "world", 0, 0, 0));
+        assertTrue(run(bob, 64, "claim sub 1 10"));
+        assertTrue(claims.at("world", 0, 73, 0).subdivision());
+        assertTrue(run(bob, 64, "abandonclaim"));
+        assertTrue(run(bob, 64, "abandonclaim"));
+        assertTrue(claims.canBuild(alice, "world", 0, 0, 0));
+    }
+
+    @Test void maximumAloneLeavesBasicAndAdministrativeClaimsAndAllowsOversizeReductions() throws IOException
+    {
+        start("Allow3DClaims: true");
+        assertTrue(run(bob, 64, "claim create 5 5 10"));
+        start("Allow3DClaims: true", "Maximum3DClaimHeight: 6");
+        assertFalse(claims.canBuild(alice, "world", 0, 73, 0));
+        assertFalse(run(bob, 64, "claim extend west 1"));
+        assertTrue(run(bob, 64, "claim resize 2 9"));
+        assertTrue(run(bob, 64, "abandonclaim"));
+        for (String command : Arrays.asList("claim 3d 2 7", "claim create 5 5 7"))
+        {
+            assertFalse(run(bob, 64, command));
+            assertTrue(replies.get(0).contains("at most 6 blocks tall"), replies::toString);
+        }
+        assertTrue(run(bob, 64, "claim create 5 20"));
+        assertTrue(run(bob, 64, "abandonclaim"));
+        start("AllowBasicClaims: false", "Maximum3DClaimHeight: 6");
+        assertTrue(run(alice, 64, "adminclaims"));
+        assertTrue(run(alice, 64, "claim"));
+        assertTrue(claims.at("world", 0, 0, 0).adminClaim());
+        assertFalse(run(alice, 64, "aclaim makebasic"));
+        assertTrue(run(alice, 64, "deleteclaim"));
+        assertTrue(run(alice, 64, "claim 3d 2 9"));
+        assertTrue(claims.at("world", 0, 72, 0).adminClaim());
+        assertFalse(run(alice, 64, "aclaim makebasic"));
+        balance(alice, 100);
     }
 
     @Test void personalDimensionsAreExactAndChargedEvenInAdminMode() throws IOException

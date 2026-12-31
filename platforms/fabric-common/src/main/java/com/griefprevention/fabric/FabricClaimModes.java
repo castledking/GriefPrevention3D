@@ -64,6 +64,18 @@ final class FabricClaimModes
         return this.modes.getOrDefault(playerId, Mode.BASIC);
     }
 
+    /** Resolve defaults on each use so a config reload also updates players already holding the shovel. */
+    Mode toolMode(ServerPlayer player, FabricClaimRepository claims, ClaimToolSettings settings)
+    {
+        return effectiveMode(mode(player.getUUID()), createsAdminClaims(player, claims), settings);
+    }
+
+    static Mode effectiveMode(Mode selected, boolean adminAllowed, ClaimToolSettings settings)
+    {
+        if (selected == Mode.ADMIN && !adminAllowed) selected = Mode.BASIC;
+        return selected == Mode.BASIC && !settings.allowBasicClaims() ? Mode.BASIC_3D : selected;
+    }
+
     /**
      * @return whether claims the player creates are administrative: admin mode, still backed by the
      *         permission, so a demoted staff member falls back to basic claims

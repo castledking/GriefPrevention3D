@@ -7,6 +7,15 @@ public final class ClaimDimensions
 
     private ClaimDimensions() {}
 
+    /** Fit the requested height inside inclusive world limits, keeping the anchor inside the claim. */
+    public static int implicitBottom(int anchorY, int height, int minY, int maxY, boolean centered)
+    {
+        if (height <= 0 || anchorY < minY || anchorY > maxY || height > (long) maxY - minY + 1)
+            throw new IllegalArgumentException("Claim does not fit the allowed height range");
+        long preferred = centered ? (long) anchorY - height / 2 : anchorY;
+        return (int) Math.max(minY, Math.min(preferred, (long) maxY - height + 1));
+    }
+
     /** Even spans use the player's fractional position to choose which side gets the extra block. */
     public static int centeredAxisStart(double center, int span)
     {

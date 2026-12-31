@@ -77,8 +77,10 @@ GriefPrevention:
   Claims:
     MinimumWidth: 5
     MinimumArea: 100
+    AllowBasicClaims: true
     Allow3DClaims: false
     Minimum3DClaimSize: 5
+    Maximum3DClaimHeight: 0
     Use2DClaimBlockCostFor3DClaims: true
     ShapedMinimumWidth: 1
     ShapedMinimumArea: 25
@@ -95,6 +97,8 @@ GriefPrevention:
 The 2D size checks apply to player-owned top-level rectangles. Existing small claims load unchanged. Subdivisions use the parent's land and cost no extra blocks. With default settings, `/claim` creates a 10×10 square. `/claim create 5 20` also qualifies. A 4×25 rectangle fails the width check.
 
 Enable `Allow3DClaims` to let players claim separate floors at the same X/Z. The default `Minimum3DClaimSize` is five blocks on each axis. `/claim create 5 5 5` starts at your feet, extends four blocks above them and costs 25 claim blocks by default. Set `Use2DClaimBlockCostFor3DClaims: false` to charge for all five layers (125 blocks). The price applies to existing claims on restart and to the old `/claim 3d <radius> <height>` syntax. All players have access by default. On release servers with a custom Legacy Fabric permissions provider, grant `griefprevention.3dclaims` to eligible players.
+
+Set `AllowBasicClaims: false` to require 3D player main claims even with `Allow3DClaims: false`. The shovel starts in 3D mode. `/claim`, `/claim <radius>` and `/claim create <width> <length>` use `Minimum3DClaimSize` for height, shifting down near the build limit. Set `Maximum3DClaimHeight: 64` to cap these claims at 64 layers including the floor and ceiling. The default `0` is unlimited. Existing full-height and oversized claims remain protected and can shrink. Admin claims and subdivisions keep their existing rules.
 
 Run [the historical server matrix](matrix.py) with `--player-3d` to verify two owners, block breaking on opposite sides of the shared boundary, balances, restart, refunds and exclusion by full-height claims.
 

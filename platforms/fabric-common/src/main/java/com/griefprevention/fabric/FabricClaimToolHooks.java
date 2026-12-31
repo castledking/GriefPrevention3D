@@ -314,7 +314,7 @@ final class FabricClaimToolHooks
             return;
         }
 
-        FabricClaimModes.Mode claimMode = this.modes.mode(player.getUUID());
+        FabricClaimModes.Mode claimMode = this.modes.toolMode(player, this.claims, this.settings.tools());
         if (claimMode.isRestoreNature())
         {
             this.restoreNature.restoreAt(player, level, clicked, claimMode);
@@ -371,7 +371,7 @@ final class FabricClaimToolHooks
             switch (session.mode)
             {
                 case CREATE:
-                    finishCreate(player, level, session, clicked);
+                    finishCreate(player, level, session, clicked, claimMode);
                     break;
                 case SUBDIVIDE:
                     finishSubdivision(player, level, session, clicked);
@@ -391,12 +391,12 @@ final class FabricClaimToolHooks
                 this.feedback.sendError(player, MessageKey.BLOCK_NOT_CLAIMED);
                 return;
             }
-            startCreate(player, level, clicked);
+            startCreate(player, level, clicked, claimMode);
             return;
         }
 
         // As on Paper, managers may subdivide a claim they cannot reshape.
-        boolean subdividing = this.modes.mode(player.getUUID()).subdivides();
+        boolean subdividing = claimMode.subdivides();
         boolean canEdit = canModify(player, claim);
         if (!canEdit && !(subdividing && this.claims.allows(claim, player, ClaimTrustLevel.MANAGE)))
         {
@@ -426,17 +426,18 @@ final class FabricClaimToolHooks
     private void startCreate(
             @NotNull ServerPlayer player,
             @NotNull ServerLevel level,
-            @NotNull BlockPos clicked)
+            @NotNull BlockPos clicked,
+            @NotNull FabricClaimModes.Mode claimMode)
     {
         // Administrative claims are free and count toward nobody's limit.
-        if (!this.modes.createsAdminClaims(player, this.claims) && this.claims.hasReachedClaimCountLimit(player))
+        if (claimMode != FabricClaimModes.Mode.ADMIN && this.claims.hasReachedClaimCountLimit(player))
         {
             this.visualization.clear(player);
             this.feedback.sendError(player, MessageKey.CLAIM_CREATION_FAILED_OVER_CLAIM_COUNT_LIMIT);
             return;
         }
 
-        boolean volume = this.modes.mode(player.getUUID()) == FabricClaimModes.Mode.BASIC_3D;
+        boolean volume = claimMode == FabricClaimModes.Mode.BASIC_3D;
         this.sessions.put(player.getUUID(), ClaimToolSession.create(this.claims.worldKey(level), clicked, volume));
         this.visualization.visualizeInitializeBounds(player, level, selectionBounds(level, clicked, clicked, volume), clicked, volume);
         this.feedback.send(player, TextMode.INSTRUCTION, volume ? MessageKey.CLAIM_START_3D : MessageKey.CLAIM_START);
@@ -446,10 +447,11 @@ final class FabricClaimToolHooks
             @NotNull ServerPlayer player,
             @NotNull ServerLevel level,
             @NotNull ClaimToolSession session,
-            @NotNull BlockPos clicked)
+            @NotNull BlockPos clicked,
+            @NotNull FabricClaimModes.Mode claimMode)
     {
         boolean volume = session.threeDimensional;
-        if (volume != (this.modes.mode(player.getUUID()) == FabricClaimModes.Mode.BASIC_3D))
+        if (volume != (claimMode == FabricClaimModes.Mode.BASIC_3D))
         {
             clearSelection(player);
             return;
@@ -457,6 +459,14 @@ final class FabricClaimToolHooks
         ClaimBounds bounds = selectionBounds(level, session.firstCorner, clicked, volume);
         if (volume && !FabricClaimResizer.checkVolumeSize(player, level, bounds, this.settings.tools(), this.feedback))
             return;
+        boolean adminClaim = claimMode == FabricClaimModes.Mode.ADMIN;
+        MessageKey denied = adminClaim ? null : FabricClaimResizer.creationDenial(
+                volume, bounds.yHeight(), this.settings.tools());
+        if (denied != null)
+        {
+            this.feedback.sendError(player, denied, String.valueOf(this.settings.tools().maximum3DClaimHeight()));
+            return;
+        }
         int minimumWidth = this.settings.tools().minimumWidth();
         if (!volume && (bounds.xLength() < minimumWidth || bounds.zLength() < minimumWidth))
         {
@@ -476,7 +486,6 @@ final class FabricClaimToolHooks
 
         try
         {
-            boolean adminClaim = this.modes.createsAdminClaims(player, this.claims);
             FabricClaimRepository.CreateClaimResult result = volume
                     ? this.claims.createPlayerVolume(session.worldKey, bounds, player.getUUID(), player)
                     : this.claims.createClaim(level, session.firstCorner, clicked, adminClaim ? null : player.getUUID(), player);
@@ -575,6 +584,12 @@ final class FabricClaimToolHooks
         }
         if (claim == null)
         {
+            if (!this.settings.tools().allowBasicClaims())
+            {
+                clearSelection(player);
+                this.feedback.sendError(player, MessageKey.BASIC_CLAIMS_DISABLED);
+                return;
+            }
             if (this.claims.hasReachedClaimCountLimit(player))
             {
                 this.visualization.clear(player);
@@ -749,6 +764,12 @@ final class FabricClaimToolHooks
         ClaimEditTarget editTarget = session.activeTarget();
         if (editTarget == null || editTarget.type() == ClaimEditTargetType.NEW_PARENT_CLAIM)
         {
+            if (!this.settings.tools().allowBasicClaims())
+            {
+                clearSelection(player);
+                this.feedback.sendError(player, MessageKey.BASIC_CLAIMS_DISABLED);
+                return;
+            }
             if (this.claims.hasReachedClaimCountLimit(player))
             {
                 this.feedback.sendError(player, MessageKey.CLAIM_CREATION_FAILED_OVER_CLAIM_COUNT_LIMIT);
@@ -829,6 +850,14 @@ final class FabricClaimToolHooks
             return;
         }
 
+        ClaimBounds proposed = ClaimBounds.shaped(polygon, existing.bounds().minY(), existing.bounds().maxY());
+        MessageKey denied = FabricClaimResizer.resizeDenial(existing, proposed, this.settings.tools());
+        if (denied != null)
+        {
+            this.feedback.sendError(player, denied, String.valueOf(this.settings.tools().maximum3DClaimHeight()));
+            visualizeShapedDraft(player, level, session, existing, clicked.getY());
+            return;
+        }
         if (existing.parentId() == null
                 && !existing.adminClaim()
                 && !this.claims.hasPermission(player, FabricPermissionDefaults.ADMIN_CLAIMS))
@@ -850,9 +879,7 @@ final class FabricClaimToolHooks
         try
         {
             FabricClaimRepository.UpdateClaimResult updated = this.claims.updateClaimBounds(
-                    claimId == null ? existing.id() : claimId,
-                    ClaimBounds.shaped(polygon, existing.bounds().minY(), existing.bounds().maxY()),
-                    player);
+                    claimId == null ? existing.id() : claimId, proposed, player);
             if (updated.isMissing())
             {
                 this.editorSessions.remove(player.getUUID());
@@ -874,8 +901,7 @@ final class FabricClaimToolHooks
                 this.feedback.sendError(player, message);
                 ClaimSnapshot conflicting = updated.overlappingClaim();
                 this.visualization.visualizeConflictBounds(player, level,
-                        conflicting == null ? ClaimBounds.shaped(polygon, existing.bounds().minY(), existing.bounds().maxY())
-                                : conflicting.bounds(), clicked);
+                        conflicting == null ? proposed : conflicting.bounds(), clicked);
                 return;
             }
             ClaimSnapshot resized = updated.updatedClaim();
@@ -884,8 +910,7 @@ final class FabricClaimToolHooks
                 ClaimSnapshot overlapping = updated.overlappingClaim();
                 this.feedback.sendError(player, MessageKey.CREATE_CLAIM_FAIL_OVERLAP_SHORT);
                 this.visualization.visualizeConflictBounds(player, level,
-                        overlapping == null ? ClaimBounds.shaped(polygon, existing.bounds().minY(), existing.bounds().maxY())
-                                : overlapping.bounds(), clicked);
+                        overlapping == null ? proposed : overlapping.bounds(), clicked);
                 return;
             }
 
@@ -1358,6 +1383,13 @@ final class FabricClaimToolHooks
         ClaimEditorSession edit = this.editorSessions.get(player.getUUID());
         if (this.sessions.containsKey(player.getUUID()) || this.subdivisions.containsKey(player.getUUID())
                 || edit != null && edit.openPath() != null) return;
+        if (!this.settings.tools().allowBasicClaims()
+                && this.modes.toolMode(player, this.claims, this.settings.tools()) == FabricClaimModes.Mode.BASIC_3D
+                && this.claims.hasPermission(player, FabricPermissionDefaults.CLAIMS)
+                && this.claims.hasPermission(player, FabricPermissionDefaults.CLAIMS_3D))
+        {
+            this.feedback.send(player, TextMode.INSTRUCTION, MessageKey.BASIC_3D_CLAIMS_REQUIRED);
+        }
         try
         {
             int remaining = this.claims.claimBlockBalance(player.getUUID()).remaining();

@@ -69,6 +69,9 @@ Messages:
   AdminClaimsMode: Administrative claims mode active. Any claims created will be free and editable by other administrators.
   _3DAdminClaimsMode: '3D Administrative claims mode active.  Any claims created will be free, height-limited, and editable by other administrators.'
   Basic3DClaimsMode: '3D basic claims mode active. Use your shovel to mark two opposite corners at different heights. Use /basicclaims to exit.'
+  Basic3DClaimsRequired: '3D basic claims mode active. Use your shovel to mark two opposite corners at different heights.'
+  BasicClaimsDisabled: 'Only 3D main claims are enabled. Use /3dc to create one.'
+  Maximum3DClaimHeight: '3D claims can be at most {0} blocks tall.'
   ClaimStart3D: '3D claim corner set. Use your shovel again at the opposite corner, including the height.'
   CannotMerge3DClaims: 'Height-limited player claims cannot be merged. Resize the claim instead.'
   Claims3DDisabled: '3D player claims are disabled on this server.'

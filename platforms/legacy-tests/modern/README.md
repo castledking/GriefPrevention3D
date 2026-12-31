@@ -26,7 +26,13 @@ Each client run requires a successful `/claim create 5` reply, a complete stop, 
 
 Add `--player-3d` to the `smoke.py` command for a packaged adapter. On 26.3, 26.4 and 26.4.1 two non-op protocol clients run the same scenario as Paper and Purpur. They verify the default-off gate, aliases, independent floors, both creation methods, overlap, footprint and volume pricing on reload, exact-budget and over-budget edits, trust, revocation, resizing, restart, refunds and protection after disabling creation. On each boot, a downward piston and falling water must stop at the lower owner’s ceiling. A second piston pushes inside the upper claim and water falls in wilderness as controls. For Quilt 26.4.x use the ranged Quilt JAR with `--quilt-standalone`.
 
+The two-player test also disables basic claims while leaving `Allow3DClaims` off. It verifies the default shovel, implicit height on commands, persistence of the settings, old columns, reduction of oversized claims and an inclusive six-block height cap on creation and resize.
+
 On versions using the Node client, this option runs a shorter single-player check. It enables the setting, selects the mode through both command paths, checks minimum height and 25-block cost, restarts, rejects an overlapping column, and replaces the refunded volume with a 12×10 rectangle. These runs do not test two-player interaction on those versions.
+
+## Vehicle damage and container trust
+
+On 26.3, 26.4 and 26.4.1, add `--vehicles` for the same two-player [vehicle protection check](../bukkit-regression/README.md#vehicle-damage-and-container-trust) used on Paper and Purpur. The test covers both settings across a restart. For Quilt 26.4.x use `--quilt-standalone`.
 
 ## Shaped subdivisions
 

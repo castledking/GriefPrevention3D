@@ -932,6 +932,7 @@ public class UnifiedAdminClaimCommand extends UnifiedCommandHandler {
         }
 
         try {
+            if (!plugin.checkPlayerClaimConversion(player, claim)) return true;
             if (!plugin.tryChangeClaimOwnerPublic(claim, player.getUniqueId())) return true;
         } catch (NoTransferException e) {
             GriefPrevention.sendMessage(player, TextMode.Instr, Messages.TransferTopLevel);

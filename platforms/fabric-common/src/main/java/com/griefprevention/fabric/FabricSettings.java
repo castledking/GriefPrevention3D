@@ -53,7 +53,7 @@ final class FabricSettings
     private volatile boolean allowTrappedInAdminClaims;
     private volatile boolean raidTriggersRequireBuildTrust = true;
     private volatile boolean preventBlockPlaceClimbing;
-    private volatile boolean vehiclesRequireBuildTrust;
+    private volatile boolean vehiclesRequireBuildTrust = true;
     private volatile boolean signsRequireBuildTrust;
     private volatile boolean preventCushionMount;
     private volatile boolean hoppersRequireBuildTrust;
@@ -241,9 +241,9 @@ final class FabricSettings
         }
         catch (WorldProtectionConfigException exception)
         {
-            this.logger.error("Could not read Claims.VehiclesRequireBuildTrust from {}; vehicle damage stays container trust.",
+            this.logger.error("Could not read Claims.VehiclesRequireBuildTrust from {}; vehicle damage will require build trust.",
                     this.configFile, exception);
-            loadedVehiclesRequireBuildTrust = false;
+            loadedVehiclesRequireBuildTrust = true;
         }
 
         // Deleting claims on a misread setting cannot be undone, so an unreadable file or a bad value

@@ -13,6 +13,7 @@ import org.bukkit.entity.AreaEffectCloud;
 import org.bukkit.entity.Cow;
 import org.bukkit.entity.Enderman;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Horse;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.ThrownPotion;
@@ -268,6 +269,25 @@ class WeavingProtectionTest {
         assertTrue(f.applyPotion(route, f.player, cow, PotionEffectType.WEAVING));
     }
 
+    @ParameterizedTest
+    @EnumSource(PotionRoute.class)
+    void damagingPotionsRequireBuildTrustForMounts(PotionRoute route) {
+        Fixture f = new Fixture();
+        f.plugin.config_claims_vehiclesRequireBuildTrust = true;
+        f.plugin.config_claims_protectCreatures = true;
+        f.plugin.config_claims_protectHorses = true;
+        f.claim.setPermission(PLAYER_ID.toString(), ClaimPermission.Container);
+        LivingEntity horse = f.entity(EntityType.HORSE, f.inside);
+        assertFalse(f.applyPotion(route, f.player, horse, PotionEffectType.POISON));
+        assertTrue(f.applyPotion(route, f.player, horse, PotionEffectType.REGENERATION));
+        assertTrue(f.applyPotion(route, f.player, f.entity(EntityType.COW, f.inside), PotionEffectType.POISON));
+        f.plugin.config_claims_allowPvETrust = true;
+        f.claim.setPermission(PLAYER_ID.toString(), ClaimPermission.PVE);
+        assertFalse(f.applyPotion(route, f.player, horse, PotionEffectType.POISON));
+        f.claim.setPermission(PLAYER_ID.toString(), ClaimPermission.Build);
+        assertTrue(f.applyPotion(route, f.player, horse, PotionEffectType.POISON));
+    }
+
     private enum PotionRoute { SPLASH, LINGERING_CUSTOM, LINGERING_BASE }
 
     private static final class Fixture {
@@ -325,6 +345,7 @@ class WeavingProtectionTest {
             LivingEntity entity;
             switch (type) {
                 case COW: entity = mock(Cow.class); break;
+                case HORSE: entity = mock(Horse.class); break;
                 case ZOMBIE: entity = mock(Zombie.class); break;
                 case ENDERMAN: entity = mock(Enderman.class); break;
                 case VILLAGER: entity = mock(Villager.class); break;

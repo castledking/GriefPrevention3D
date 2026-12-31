@@ -369,7 +369,7 @@ public class UnifiedClaimCommand extends UnifiedCommandHandler {
                     if (ClaimCreateCommandAction.canSuggest3D(plugin, sender)) {
                         modes = java.util.stream.Stream.concat(modes, java.util.stream.Stream.of("basic3d"));
                     }
-                    if (plugin.config_claims_allowShapedClaims) {
+                    if (plugin.config_claims_allowShapedClaims && !plugin.config_claims_require3DClaims) {
                         modes = java.util.stream.Stream.concat(modes, java.util.stream.Stream.of("shaped"));
                     }
                     if (plugin.config_claims_allowShapedSubClaims) {

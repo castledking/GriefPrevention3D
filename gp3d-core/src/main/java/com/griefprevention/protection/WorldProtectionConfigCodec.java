@@ -151,15 +151,11 @@ public final class WorldProtectionConfigCodec
         return bool(claims.get("PreventBlockPlaceClimbing"), false, "Claims.PreventBlockPlaceClimbing");
     }
 
-    /** Whether breaking vehicles (minecarts, boats) in a claim requires build trust instead of container trust. Default false. */
+    /** Player damage to vehicles and mounts requires build trust unless explicitly disabled. */
     public synchronized boolean decodeVehiclesRequireBuildTrust(@NotNull String input)
             throws WorldProtectionConfigException
     {
-        Object loaded = load(input);
-        if (loaded == null) return false;
-        Map<String, Object> root = optionalMap(stringMap(loaded, "config root").get(ROOT), ROOT);
-        Map<String, Object> claims = optionalMap(root.get(CLAIMS), ROOT + "." + CLAIMS);
-        return bool(claims.get("VehiclesRequireBuildTrust"), false, "Claims.VehiclesRequireBuildTrust");
+        return decodeSwitch(input, CLAIMS, "VehiclesRequireBuildTrust", true);
     }
 
     /** Reads an adapter protection switch using the same strict YAML validation as the shared settings. */

@@ -914,7 +914,8 @@ def check(args, loader, platform, game):
             if args.defaults:
                 for key, value in (("MinimumWidth", 5), ("MinimumArea", 100), ("ShapedMinimumWidth", 1),
                                    ("ShapedMinimumArea", 25), ("ClaimKitDelay", 86400),
-                                   ("Allow3DClaims", "false"), ("Minimum3DClaimSize", 5),
+                                   ("AllowBasicClaims", "true"), ("Allow3DClaims", "false"),
+                                   ("Minimum3DClaimSize", 5), ("Maximum3DClaimHeight", 0),
                                    ("Use2DClaimBlockCostFor3DClaims", "true")):
                     if not re.search(rf"^ +{key}: {value}$", config, re.MULTILINE):
                         raise AssertionError(f"Expected default {key} {value}, see {log}")

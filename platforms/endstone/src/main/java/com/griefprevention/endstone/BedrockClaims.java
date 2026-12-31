@@ -315,7 +315,7 @@ public final class BedrockClaims {
     private boolean command(Session s, Request r, Reply out) {
         String[] args = claims.commands.resolve(r.label, r.args, r.yaw, r.pitch);
         if (args == null || !claims.commandWithMarkers(s.id, s.staff, s.world, r.point[0], r.point[1], r.point[2],
-                args, out.messages::add, out::mark, null)) return false;
+                args, out.messages::add, out::mark, null, minY(s.world), maxY(s.world))) return false;
         switch (args[0]) {
             case "help" -> out.messages.add("§e" + messages.message("BedrockToolHelp",
                     "/bc | /3dc | /subdivideclaim | /3dsc | /shapedclaim | /ssc | /3dssc | /sr"));
@@ -386,15 +386,21 @@ public final class BedrockClaims {
         return true;
     }
 
+    private static int minY(String key) {
+        return key.endsWith(":overworld") ? -64 : 0;
+    }
+
+    private static int maxY(String key) {
+        return key.endsWith(":nether") ? 127 : key.endsWith(":end") ? 255 : 319;
+    }
+
     private String checkBoundary(ClaimSnapshot proposed) {
         ClaimBounds bounds = proposed.bounds();
         // The shared index spans the entire Overworld. Reject edits beyond a shorter
         // dimension's build limits before either inspecting the terrain or saving.
         if (proposed.threeDimensional()) {
             String key = proposed.worldKey();
-            int minY = key.endsWith(":overworld") ? -64 : 0;
-            int maxY = key.endsWith(":nether") ? 127 : key.endsWith(":end") ? 255 : 319;
-            if (bounds.minY() < minY || bounds.maxY() > maxY) {
+            if (bounds.minY() < minY(key) || bounds.maxY() > maxY(key)) {
                 return "§c" + messages.message("ClaimDimensionsOutOfBounds",
                         "Those dimensions would put the claim outside the allowed world bounds.");
             }

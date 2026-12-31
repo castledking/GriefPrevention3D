@@ -2,6 +2,7 @@ package me.ryanhamshire.GriefPrevention;
 
 import org.bukkit.World;
 import org.bukkit.Location;
+import org.bukkit.entity.Arrow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
@@ -21,8 +22,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Breaking a vehicle in a claim takes container trust by default (matching upstream GriefPrevention),
- * or build trust when GriefPrevention.Claims.VehiclesRequireBuildTrust is enabled.
+ * Breaking a vehicle in a claim takes build trust unless the server opts into container trust.
  */
 class VehicleDamageTrustTest {
     private static final UUID PLAYER_UUID = UUID.fromString("fa8d60a7-9645-4a9f-b74d-173966174739");
@@ -53,7 +53,7 @@ class VehicleDamageTrustTest {
     }
 
     @Test
-    void breakingAVehicleIsDeniedWithoutContainerTrustByDefault() {
+    void disablingBuildRequirementStillRequiresContainerTrust() {
         Fixture fixture = new Fixture(false);
         when(fixture.claim.checkPermission(eq(fixture.player), eq(ClaimPermission.Container), eq(fixture.event), any()))
                 .thenReturn(() -> "no container trust here");
@@ -64,7 +64,7 @@ class VehicleDamageTrustTest {
     }
 
     @Test
-    void containerTrustAllowsBreakingAVehicleByDefault() {
+    void disablingBuildRequirementLetsContainerTrustBreakVehicles() {
         Fixture fixture = new Fixture(false);
         when(fixture.claim.checkPermission(eq(fixture.player), eq(ClaimPermission.Container), eq(fixture.event), any()))
                 .thenReturn(null);
@@ -85,6 +85,22 @@ class VehicleDamageTrustTest {
         fixture.handler.onVehicleDamage(fixture.event);
 
         verify(fixture.event).setCancelled(true);
+    }
+
+    @Test
+    void arrowsCheckTheShootersBuildTrust() {
+        Fixture fixture = new Fixture(true);
+        Arrow arrow = mock(Arrow.class);
+        when(arrow.getType()).thenReturn(EntityType.ARROW);
+        when(arrow.getShooter()).thenReturn(fixture.player);
+        when(fixture.event.getAttacker()).thenReturn(arrow);
+        when(fixture.claim.checkPermission(eq(fixture.player), eq(ClaimPermission.Container), eq(fixture.event), any()))
+                .thenReturn(null);
+
+        fixture.handler.onVehicleDamage(fixture.event);
+
+        verify(fixture.event).setCancelled(true);
+        verify(arrow).remove();
     }
 
     @Test

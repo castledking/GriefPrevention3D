@@ -2,6 +2,7 @@ package com.griefprevention.commands;
 
 import com.griefprevention.claims.ClaimBlockCost;
 import com.griefprevention.claims.ClaimBounds;
+import com.griefprevention.claims.ClaimDimensions;
 import com.griefprevention.visualization.BoundaryVisualization;
 import com.griefprevention.visualization.VisualizationType;
 import me.ryanhamshire.GriefPrevention.AutoExtendClaimTask;
@@ -78,9 +79,11 @@ final class ClaimCreateCommandAction implements TabExecutor
         }
 
         boolean sized = args.length >= 2;
-        boolean threeDimensional = args.length == 3;
+        boolean administrative = !sized && (playerData.shovelMode == ShovelMode.Admin || playerData.shovelMode == ShovelMode.Admin3D);
+        boolean implicitVolume = args.length != 3 && plugin.config_claims_require3DClaims && !administrative;
+        boolean threeDimensional = args.length == 3 || implicitVolume;
         if (threeDimensional && !GriefPrevention.check3DClaims(player)) return true;
-        if (sized && playerData.inPvpCombat())
+        if ((sized || threeDimensional) && playerData.inPvpCombat())
         {
             GriefPrevention.sendMessage(player, TextMode.Err, Messages.NoClaimDuringPvP);
             return true;
@@ -97,64 +100,77 @@ final class ClaimCreateCommandAction implements TabExecutor
 
         Location playerLoc = player.getLocation();
         ClaimCreateLayout.Bounds bounds;
+        double bottomY = playerLoc.getY();
         int topY = GriefPrevention.getWorldMaxY(world);
         try
         {
+            int width;
+            int length;
             if (sized)
             {
-                int width = Integer.parseInt(args[0]);
-                int length = Integer.parseInt(args[1]);
-                if (threeDimensional)
-                {
-                    int height = Integer.parseInt(args[2]);
-                    if (!GriefPrevention.check3DClaimSize(player, width, length, height)) return true;
-                    // Bukkit's maximum height is exclusive. A successful request must fit the entire volume.
-                    long lastY = (long) playerLoc.getBlockY() + height - 1;
-                    if (playerLoc.getBlockY() < GriefPrevention.getWorldMinY(world) || lastY >= topY)
-                    {
-                        GriefPrevention.sendMessage(player, TextMode.Err, Messages.ClaimDimensionsOutOfBounds);
-                        return true;
-                    }
-                    topY = (int) lastY;
-                }
-                else
-                {
-                    int minimum = Math.max(1, plugin.config_claims_minWidth);
-                    if (width < minimum || length < minimum)
-                    {
-                        GriefPrevention.sendMessage(player, TextMode.Err, Messages.NewClaimTooNarrow, String.valueOf(minimum));
-                        return true;
-                    }
-                    if ((long) width * length < plugin.config_claims_minArea)
-                    {
-                        GriefPrevention.sendMessage(player, TextMode.Err, Messages.ResizeClaimInsufficientArea,
-                                String.valueOf(plugin.config_claims_minArea));
-                        return true;
-                    }
-                }
-                bounds = ClaimCreateLayout.fromDimensions(playerLoc, width, length);
+                width = Integer.parseInt(args[0]);
+                length = Integer.parseInt(args[1]);
             }
             else if (args.length == 1)
             {
                 int radius = Integer.parseInt(args[0]);
-                int minRadius = getClaimMinRadius();
+                int minRadius = threeDimensional ? plugin.config_claims_minimum3DClaimSize / 2 : getClaimMinRadius();
                 if (radius < minRadius)
                 {
                     GriefPrevention.sendMessage(player, TextMode.Err, Messages.MinimumRadius, String.valueOf(minRadius));
                     return true;
                 }
-                int diameter = Math.addExact(Math.multiplyExact(radius, 2), 1);
-                bounds = ClaimCreateLayout.fromExactSideLength(playerLoc, diameter);
+                width = length = Math.addExact(Math.multiplyExact(radius, 2), 1);
             }
             else
             {
-                bounds = ClaimCreateLayout.resolveDefaultBounds(plugin, playerData, playerLoc);
+                int side = ClaimCreateLayout.resolveDefaultSideLength(plugin, playerData);
+                width = length = threeDimensional ? Math.max(side, plugin.config_claims_minimum3DClaimSize) : side;
             }
+
+            if (threeDimensional)
+            {
+                int height = implicitVolume ? plugin.config_claims_minimum3DClaimSize : Integer.parseInt(args[2]);
+                if (!GriefPrevention.check3DClaimSize(player, width, length, height)) return true;
+                // Only an inferred height may shift down to fit under the build ceiling.
+                int bottom = implicitVolume ? ClaimDimensions.implicitBottom(playerLoc.getBlockY(), height,
+                        GriefPrevention.playerClaimFloor(world), topY - 1, false) : playerLoc.getBlockY();
+                long lastY = (long) bottom + height - 1;
+                if (bottom < GriefPrevention.getWorldMinY(world) || lastY >= topY)
+                {
+                    GriefPrevention.sendMessage(player, TextMode.Err, Messages.ClaimDimensionsOutOfBounds);
+                    return true;
+                }
+                bottomY = bottom;
+                topY = (int) lastY;
+            }
+            else if (sized)
+            {
+                int minimum = Math.max(1, plugin.config_claims_minWidth);
+                if (width < minimum || length < minimum)
+                {
+                    GriefPrevention.sendMessage(player, TextMode.Err, Messages.NewClaimTooNarrow, String.valueOf(minimum));
+                    return true;
+                }
+                if ((long) width * length < plugin.config_claims_minArea)
+                {
+                    GriefPrevention.sendMessage(player, TextMode.Err, Messages.ResizeClaimInsufficientArea,
+                            String.valueOf(plugin.config_claims_minArea));
+                    return true;
+                }
+            }
+            bounds = sized ? ClaimCreateLayout.fromDimensions(playerLoc, width, length)
+                    : ClaimCreateLayout.fromExactSideLength(playerLoc, width);
         }
         catch (NumberFormatException e)
         {
             if (!sized) return false;
             GriefPrevention.sendMessage(player, TextMode.Err, Messages.ClaimDimensionsUsage);
+            return true;
+        }
+        catch (IllegalArgumentException e)
+        {
+            GriefPrevention.sendMessage(player, TextMode.Err, Messages.ClaimDimensionsOutOfBounds);
             return true;
         }
         catch (ArithmeticException e)
@@ -163,12 +179,12 @@ final class ClaimCreateCommandAction implements TabExecutor
             return true;
         }
 
-        Location lesser = new Location(world, bounds.lesserX(), playerLoc.getY(), bounds.lesserZ());
+        Location lesser = new Location(world, bounds.lesserX(), bottomY, bounds.lesserZ());
         Location greater = new Location(world, bounds.greaterX(), topY, bounds.greaterZ());
 
         UUID ownerId;
         // Only the legacy radius/default syntax follows an active administrative shovel mode.
-        if (!sized && (playerData.shovelMode == ShovelMode.Admin || playerData.shovelMode == ShovelMode.Admin3D))
+        if (administrative)
         {
             ownerId = null;
         }
@@ -312,7 +328,7 @@ final class ClaimCreateCommandAction implements TabExecutor
 
     static boolean canSuggest3D(GriefPrevention plugin, CommandSender sender)
     {
-        return plugin.config_claims_allow3DClaims && sender.hasPermission("griefprevention.claims")
+        return (plugin.config_claims_allow3DClaims || plugin.config_claims_require3DClaims) && sender.hasPermission("griefprevention.claims")
                 && sender.hasPermission("griefprevention.3dclaims");
     }
 

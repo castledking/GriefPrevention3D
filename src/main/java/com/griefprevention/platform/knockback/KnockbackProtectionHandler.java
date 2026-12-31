@@ -217,22 +217,9 @@ public abstract class KnockbackProtectionHandler implements Listener
         if (!instance.claimsEnabledForWorld(entity.getWorld())) return;
 
         // Determine protection type and required permission.
-        ClaimPermission requiredPermission;
-        if (entity instanceof ArmorStand || entity instanceof Hanging)
-        {
-            // These require build trust, matching handleClaimedBuildTrustDamageByEntity.
-            requiredPermission = ClaimPermission.Build;
-        }
-        else if (entity instanceof Creature && instance.config_claims_preventTheft)
-        {
-            if (EntityDamageHandler.isHostile(entity)) return;
-            requiredPermission = EntityDamageHandler.creatureCombatPermission(instance);
-        }
-        else
-        {
-            // Entity type not protected.
-            return;
-        }
+        boolean requiresBuild = entity instanceof ArmorStand || entity instanceof Hanging;
+        if (!requiresBuild && (!(entity instanceof Creature) || !instance.config_claims_preventTheft
+                || EntityDamageHandler.isHostile(entity))) return;
 
         PlayerData attackerData = this.dataStore.getPlayerData(attacker.getUniqueId());
 
@@ -244,7 +231,10 @@ public abstract class KnockbackProtectionHandler implements Listener
 
         attackerData.lastClaim = claim;
 
-        Supplier<String> noPermissionReason = claim.checkPermission(attacker, requiredPermission, event);
+        Supplier<String> noPermissionReason = requiresBuild
+                ? claim.checkPermission(attacker, ClaimPermission.Build, event)
+                : EntityDamageHandler.checkCreatureCombatPermission(instance, entity,
+                        permission -> claim.checkPermission(attacker, permission, event));
         if (noPermissionReason != null)
         {
             event.setCancelled(true);

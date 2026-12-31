@@ -196,6 +196,28 @@ class ClaimTests(unittest.TestCase):
                           .replace("Minimum3DClaimSize: 5", f"Minimum3DClaimSize: {minimum}"))
         self.start()
 
+    def test_required_volumes_fit_bedrock_dimensions_and_enforce_height_before_inspection(self):
+        self.engine.close()
+        config = self.data / "config.yml"
+        text = config.read_text()
+        self.assertIn("AllowBasicClaims: true", text)
+        self.assertIn("Maximum3DClaimHeight: 0", text)
+        config.write_text(text.replace("AllowBasicClaims: true", "AllowBasicClaims: false")
+                          .replace("Maximum3DClaimHeight: 0", "Maximum3DClaimHeight: 6"))
+        self.start()
+        self.command("claim", "2", can_claim_3d=False, okay=False)
+        self.command("claim", "create", "5", "5")
+        self.assertEqual((-12, -8), self.engine.inspect.call_args.args[2:])
+        self.command("claim", "extend", "down", "1")
+        self.engine.inspect.reset_mock()
+        self.command("claim", "extend", "up", "1", okay=False)
+        self.engine.inspect.assert_not_called()
+        self.assertFalse(self.allowed("build", point=(0, -13, 0)))
+        self.assertTrue(self.allowed("build", point=(0, -7, 0)))
+        for key, top in ((WORLD, 319), (NETHER, 127), (WORLD.replace("overworld", "end"), 255)):
+            self.command("claim", "2", world=key, point=(0, top, 0))
+            self.assertEqual((top - 4, top), self.engine.inspect.call_args.args[2:])
+
     def test_volume_price_includes_both_endpoints_below_zero_and_survives_restart(self):
         self.enable_volumes(use_2d_cost=False)
         self.command("claim", "create", "5", "5", "5", okay=False)

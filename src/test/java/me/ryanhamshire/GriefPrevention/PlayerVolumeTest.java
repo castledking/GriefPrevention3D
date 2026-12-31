@@ -60,6 +60,75 @@ class PlayerVolumeTest {
     }
 
     @Test
+    void heightCapIsInclusiveAndIgnoresAdminClaimsAndSubdivisions() {
+        plugin.config_claims_maximum3DClaimHeight = 64;
+        assertTrue(attempt(-32, 31).succeeded);
+        assertTrue(attempt(31, -32).succeeded);
+        assertNotNull(attempt(32, -32).denialMessage);
+        assertNotNull(attempt(-32, 32).denialMessage);
+        plugin.config_claims_require3DClaims = true;
+        assertTrue(store.createClaim(world, 0, 10, 0, 80, 0, 10, null, null, null, player, true, true).succeeded);
+        assertTrue(store.createClaim(world, 0, 10, 0, 80, 0, 10, null, null, null, player, true, false).succeeded);
+        Claim column = new Claim(new Location(world, 0, -64, 0), new Location(world, 10, 320, 10),
+                player.getUniqueId(), Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
+                Collections.emptyList(), false, 1L, false);
+        store.addClaim(column, false);
+        assertTrue(store.createClaim(world, 1, 5, 1, 80, 1, 5, player.getUniqueId(), column, null, player, true, true).succeeded);
+    }
+
+    @Test
+    void grandfatheredColumnsAndTallVolumesCanGiveUpSpaceButCannotTakeMore() {
+        UUID owner = player.getUniqueId();
+        Claim column = new Claim(new Location(world, 0, -64, 0), new Location(world, 10, 320, 10),
+                owner, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
+                Collections.emptyList(), false, 1L, false);
+        store.addClaim(column, false);
+        plugin.config_claims_require3DClaims = true;
+        assertSame(column, store.getClaimAt(new Location(world, 5, 250, 5), false, null));
+        assertNotNull(store.createClaim(world, 15, 25, 5, 90, 0, 10, owner, null, null, player, true, false).denialMessage);
+        assertTrue(store.createClaim(world, 1, 10, 5, 90, 0, 10, owner, null, 1L, player, true, false).succeeded);
+        assertNotNull(store.createClaim(world, 1, 11, 5, 90, 0, 10, owner, null, 1L, player, true, false).denialMessage);
+        Claim tall = new Claim(new Location(world, 20, -10, 0), new Location(world, 25, 10, 5),
+                owner, Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
+                Collections.emptyList(), false, 2L, true);
+        store.addClaim(tall, false);
+        plugin.config_claims_maximum3DClaimHeight = 6;
+        assertTrue(store.createClaim(world, 20, 25, -8, 8, 0, 5, owner, null, 2L, player, true, true).succeeded);
+        assertNotNull(store.createClaim(world, 21, 26, -8, 8, 0, 5, owner, null, 2L, player, true, true).denialMessage);
+    }
+
+    @Test
+    void chestRespectsVolumeCostAndNeverFallsBackToAColumn() {
+        plugin.config_claims_require3DClaims = true;
+        plugin.config_claims_minimum3DClaimSize = 5;
+        plugin.config_claims_use2DClaimBlockCostFor3DClaims = false;
+        when(player.hasPermission(anyString())).thenReturn(true);
+        Block chest = mock(Block.class);
+        when(chest.getWorld()).thenReturn(world);
+        when(chest.getY()).thenReturn(319);
+        PlayerData data = mock(PlayerData.class);
+        when(data.getRemainingClaimBlocks()).thenReturn(125);
+        DataStore claims = mock(DataStore.class);
+        BlockEventHandler handler = new BlockEventHandler(claims);
+        when(claims.createClaim(world, -2, 2, 315, 319, -2, 2, player.getUniqueId(), null, null, player, true))
+                .thenReturn(new CreateClaimResult());
+        try (MockedStatic<GriefPrevention> ignored = mockStatic(GriefPrevention.class, call ->
+                call.getMethod().getName().startsWith("send") ? null : call.callRealMethod())) {
+            handler.createAutomatic3DClaim(player, data, chest, 4);
+            verify(claims).createClaim(world, -2, 2, 315, 319, -2, 2, player.getUniqueId(), null, null, player, true);
+            when(data.getRemainingClaimBlocks()).thenReturn(124);
+            handler.createAutomatic3DClaim(player, data, chest, 4);
+            when(data.getRemainingClaimBlocks()).thenReturn(1000);
+            plugin.config_claims_maximum3DClaimHeight = 4;
+            handler.createAutomatic3DClaim(player, data, chest, 4);
+            plugin.config_claims_maximum3DClaimHeight = 0;
+            when(player.hasPermission("griefprevention.3dclaims")).thenReturn(false);
+            handler.createAutomatic3DClaim(player, data, chest, 4);
+            verifyNoMoreInteractions(claims);
+        }
+    }
+
+    @Test
     void enablingVolumePricingNeverMintsBlocksThroughAutomaticBalanceRepair() {
         plugin.config_advanced_fixNegativeClaimblockAmounts = true;
         plugin.config_claims_use2DClaimBlockCostFor3DClaims = false;

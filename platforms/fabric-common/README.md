@@ -26,7 +26,13 @@ their names over the years.
 
 ## Player-owned 3D claims
 
-Fabric, Quilt and NeoForge share the [main claim commands and settings](../../README.md#player-owned-3d-main-claims). Set `GriefPrevention.Claims.Allow3DClaims` to `true`, then use `/gpreload`. The new mode is `/claim mode basic3d`. The existing `/claim mode 3d` still selects subdivisions. The two settings are independent.
+Fabric, Quilt and NeoForge share the [main claim commands and settings](../../README.md#player-owned-3d-main-claims). Configure these options under `GriefPrevention.Claims` and run `/gpreload`.
+
+- Set `Allow3DClaims: true` to offer `/claim mode basic3d` alongside basic claims. The command `/claim mode 3d` still selects subdivisions.
+- Set `AllowBasicClaims: false` to require 3D player claims. This enables 3D claims even with `Allow3DClaims: false`. The shovel starts in 3D mode and players still need `griefprevention.3dclaims`. When the height is omitted, `/claim`, `/claim create <radius>` and `/claim create <width> <length>` use `Minimum3DClaimSize` (default 5) from the player's feet upward, shifting down at the build limit.
+- Set `Maximum3DClaimHeight: 64` to limit 3D player claims to 64 blocks, counting the floor and ceiling. The default `0` is unlimited. The height limit applies with either claim-block pricing option.
+
+Existing basic or oversized claims stay protected and can shrink. They cannot take new space while outside the configured limits. Administrative claims and subdivisions keep their own rules.
 
 `GriefPrevention.Claims.Use2DClaimBlockCostFor3DClaims` defaults to `true`. A 5 × 5 × 5 main claim costs 25 claim blocks by default or 125 with this setting set to `false`. Reloading recalculates the cost of existing claims. Players with a negative balance can shrink or abandon claims. Subdivisions and administrative claims remain free.
 
@@ -377,9 +383,9 @@ Protection coverage (Paper's rules and config keys; environmental rules apply in
 - Item frames and armor stands need build trust to use; other entities need container trust.
 - Monsters are never protected. Item frames, paintings, armor stands and end crystals in a
   claim need build trust to damage, by hand or by projectile; villagers too while
-  `Claims.ProtectCreatures` is on. Player attacks on vehicles and other creatures need container
-  trust (`NoDamageClaimedEntity`). Set `Claims.VehiclesRequireBuildTrust: true` to require build
-  trust for attacks on vehicles. Environmental damage such as lava cauldrons can still destroy
+  `Claims.ProtectCreatures` is on. Player attacks on vehicles and rideable animals require build
+  trust by default. Other creatures require container trust. Existing servers with
+  `Claims.VehiclesRequireBuildTrust: false` retain the container-trust rule for both. Environmental damage such as lava cauldrons can still destroy
   minecarts and boats in claims. A pet's owner may still hurt it, and projectiles from mobs and
   dispensers cannot hurt protected vehicles or creatures.
 - PvP: a claim protects the players in it according to `PvP.ProtectPlayersInLandClaims`

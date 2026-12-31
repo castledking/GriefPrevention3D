@@ -5,8 +5,12 @@ GriefPrevention:
   Claims:
     MinimumWidth: 5
     MinimumArea: 100
+    # Set AllowBasicClaims to false to require 3D player main claims.
+    AllowBasicClaims: true
     Allow3DClaims: false
     Minimum3DClaimSize: 5
+    # Maximum inclusive player claim height in blocks. 0 means unlimited.
+    Maximum3DClaimHeight: 0
     # Use false to charge width × length × height for player-owned 3D main claims.
     Use2DClaimBlockCostFor3DClaims: true
     Allow3DSubdivisions: true
