@@ -22,6 +22,7 @@ public final class BlockDataCompat {
     private static final String DISPENSER_CLASS = "org.bukkit.block.data.type.Dispenser";
     private static final String LIGHTABLE_CLASS = "org.bukkit.block.data.Lightable";
     private static final String WATERLOGGED_CLASS = "org.bukkit.block.data.Waterlogged";
+    private static final String SLAB_CLASS = "org.bukkit.block.data.type.Slab";
     private static final String WALL_SIGN_CLASS = "org.bukkit.block.data.type.WallSign";
     private static final String END_PORTAL_FRAME_CLASS = "org.bukkit.block.data.type.EndPortalFrame";
 
@@ -195,16 +196,35 @@ public final class BlockDataCompat {
     }
 
     public static boolean isWaterlogged(@NotNull Block block) {
+        return Boolean.TRUE.equals(waterloggedState(getBlockData(block)));
+    }
+
+    /** For servers with waterlogging but no bucket destination in the event. */
+    public static boolean canWaterlog(@NotNull Block block) {
         Object blockData = getBlockData(block);
-        Class<?> waterloggedClass = getClass(WATERLOGGED_CLASS);
-        if (blockData == null || waterloggedClass == null || !waterloggedClass.isInstance(blockData)) {
-            return false;
-        }
+        if (!Boolean.FALSE.equals(waterloggedState(blockData))) return false;
+
+        // Double slabs implement Waterlogged, but divert water to the neighboring block.
+        Class<?> slabClass = getClass(SLAB_CLASS);
+        if (slabClass == null || !slabClass.isInstance(blockData)) return true;
         try {
-            Object result = waterloggedClass.getMethod("isWaterlogged").invoke(blockData);
-            return result instanceof Boolean && (Boolean) result;
+            Object type = slabClass.getMethod("getType").invoke(blockData);
+            return type instanceof Enum<?> && !"DOUBLE".equals(((Enum<?>) type).name());
         } catch (ReflectiveOperationException | RuntimeException | LinkageError exception) {
             return false;
+        }
+    }
+
+    // Only a dry Waterlogged block returns false. Ordinary blocks have no waterlogged state.
+    private static @Nullable Boolean waterloggedState(@Nullable Object blockData) {
+        Class<?> waterloggedClass = getClass(WATERLOGGED_CLASS);
+        if (blockData == null || waterloggedClass == null || !waterloggedClass.isInstance(blockData)) {
+            return null;
+        }
+        try {
+            return (Boolean) waterloggedClass.getMethod("isWaterlogged").invoke(blockData);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError exception) {
+            return null;
         }
     }
 

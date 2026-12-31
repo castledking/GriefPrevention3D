@@ -164,7 +164,7 @@ Turning off `Allow3DClaims` prevents new personal 3D claims and resizing while k
 - **Server downloads**
   When upgrading from the 19.x Universal JAR, back up your claims and replace that JAR with [one 20.x build](#server-downloads) matching your server. Players do not need GP3D on their clients.
 - **Bedrock testing**
-  The [experimental Endstone plugin](platforms/endstone/README.md) is a GitHub-only wheel labeled `20.0.2+bedrock`. Install the `.whl` in `plugins/` and keep online authentication enabled. Natural fire can still spread into claims by default.
+  The [experimental Endstone plugin](platforms/endstone/README.md) is a GitHub-only wheel labeled `20.0.3+bedrock`. Install the `.whl` in `plugins/` and keep online authentication enabled. Natural fire can still spread into claims by default.
 ####
 ### Subtle Changes
   - **Per-Player Locale**: Enabled by default. Players receive messages in their client language when a translation is available, falling back to English. See [Supported Languages](#supported-languages) for the full list. Disable with `PerPlayerLocale: false` in config.yml.

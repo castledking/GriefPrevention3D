@@ -89,6 +89,79 @@ def exercise(port, console, restart, root):
             kit_checks(guest, console, root / "plugins/GriefPreventionData/config.yml")
 
 
+def waterlogging(wire, port, console, restart):
+    """Use buckets along both sides of a claim spanning X 95 through 105."""
+    edge = "105 -59 100"
+    outside = "106 -59 100"
+    dry = "stone_brick_slab[type=bottom,waterlogged=false]"
+    wet = "stone_brick_slab[type=bottom,waterlogged=true]"
+
+    with connect(wire, port) as owner, connect(wire, port, "LegacyGuest") as guest:
+        owner.enter_test_area(console, 100.5)
+        guest.enter_test_area(console, 101.5)
+
+        def aim_west(x):
+            console(f"tp LegacyGuest {x} -60 100.5 90 8")
+            guest.wait("position", (x, -60, 100.5))
+
+        def use_bucket(item, x=105):
+            console(f"execute if items entity LegacyGuest weapon.mainhand {item}", "Test passed")
+            # Vanilla uses the east face first, then uses the item along the same westward ray.
+            hit = block_position(x, -59, 100) + struct.pack(">Bfff??", 5, 1, .27, .5, False, False)
+            guest.sequence += 1
+            guest.send(66, varint(0) + hit + varint(guest.sequence))
+            guest.sequence += 1
+            guest.send(67, varint(0) + varint(guest.sequence) + struct.pack(">ff", 90, 8))
+            guest.wait("ack", guest.sequence)
+
+        def check_denied():
+            use_bucket("water_bucket")
+            console(f"execute if block {edge} {dry}", "Test passed")
+            console("execute if items entity LegacyGuest weapon.mainhand water_bucket", "Test passed")
+
+        aim_west(108.5)
+        if not restart:
+            console("give LegacyQA golden_shovel", "Gave 1")
+            owner.command("claim create 5", b"claim created!")
+            console("give LegacyGuest water_bucket", "Gave 1")
+            console(f"setblock {edge} stone", "Changed the block")
+            use_bucket("water_bucket")
+            console(f"execute if block {outside} water[level=0]", "Test passed")
+            print("PASS untrusted bucket against solid edge places water outside the claim", flush=True)
+            console(f"setblock {outside} air", "Changed the block")
+            console("item replace entity LegacyGuest weapon.mainhand with water_bucket")
+            console(f"setblock {edge} {dry}", "Changed the block")
+            check_denied()
+            owner.command("containertrust LegacyGuest", b"permission to access containers")
+            check_denied()
+            print("PASS without build trust the slab stays dry and the guest keeps the water", flush=True)
+
+            # Mirror the claim boundary. The guest can now edit the slab but not its neighbor.
+            aim_west(97.5)
+            console(f"setblock 94 -59 100 {dry}", "Changed the block")
+            use_bucket("water_bucket", 94)
+            console(f"execute if block 94 -59 100 {wet}", "Test passed")
+            use_bucket("bucket", 94)
+            console(f"execute if block 94 -59 100 {dry}", "Test passed")
+            print("PASS guest can waterlog and drain the wilderness slab facing the claim", flush=True)
+            owner.command("trust LegacyGuest", b"permission to build in this claim")
+        else:
+            console(f"execute if block {edge} {dry}", "Test passed")
+            use_bucket("water_bucket")
+            console(f"execute if block {edge} {wet}", "Test passed")
+            print("PASS build-trusted player waterlogs the same slab after restart", flush=True)
+            owner.command("untrust LegacyGuest", b"revoked")
+            use_bucket("bucket")
+            console(f"execute if block {edge} {wet}", "Test passed")
+            console("execute if items entity LegacyGuest weapon.mainhand bucket", "Test passed")
+            print("PASS revoked player cannot drain the claimed slab", flush=True)
+            owner.command("trust LegacyGuest", b"permission to build in this claim")
+            use_bucket("bucket")
+            console(f"execute if block {edge} {dry}", "Test passed")
+            console("execute if items entity LegacyGuest weapon.mainhand water_bucket", "Test passed")
+            print("PASS restoring build trust allows the same player to drain the slab", flush=True)
+
+
 def glow_cleanup(wire, port, console, restart):
     markers = "@e[type=block_display,tag=gp_vis,tag=!control]"
     if restart:
@@ -344,7 +417,7 @@ def shaped_volume(port, console, restart):
 
 
 def boot(root, java, port, restart, *, brand, version, test_glow=False, test_cleanup=False,
-         test_volume=False, test_vertical=None, test_player_3d=False):
+         test_volume=False, test_vertical=None, test_player_3d=False, test_waterlogging=False):
     phase = "restart" if restart else "initial"
     log = root / f"{phase}.log"
     command = [java, "-Xmx1536m", "-XX:ActiveProcessorCount=3", "-Dterminal.jline=false",
@@ -381,8 +454,11 @@ def boot(root, java, port, restart, *, brand, version, test_glow=False, test_cle
             if not enabled or f"running {brand} version {version}-" not in startup or "Disabling GriefPrevention3D" in startup:
                 raise RuntimeError(f"Expected enabled GP3D on {brand} {version}")
             console("version GriefPrevention3D", f"GriefPrevention3D version {enabled[1]}")
-            console("claimkit", "This command can only be used by players")
-            if test_cleanup:
+            if not test_waterlogging:  # 19.3.9, the original bucket regression, predates /claimkit.
+                console("claimkit", "This command can only be used by players")
+            if test_waterlogging:
+                waterlogging(VERSIONS[version], port, console, restart)
+            elif test_cleanup:
                 glow_cleanup(VERSIONS[version], port, console, restart)
             elif test_player_3d:
                 player_3d(port, console, restart, root / "plugins/GriefPreventionData/config.yml", VERSIONS[version], paper=True)
@@ -425,11 +501,13 @@ def main():
     scenario.add_argument("--volume", action="store_true", help="Test 3D shaped subdivisions, scrolling and trust")
     scenario.add_argument("--player-3d", nargs="?", const="paper", choices=("paper", "purpur"),
                           help="Test stacked 3D main claims on Paper 26.4.1 or Purpur 26.3")
+    scenario.add_argument("--waterlogging", nargs="?", const="paper", choices=("paper", "purpur"),
+                          help="Test buckets at a claim edge on Paper 26.4.1 or Purpur 26.3")
     scenario.add_argument("--vertical", nargs="?", const="EVERYWHERE_SIMPLE", choices=("EVERYWHERE_SIMPLE", "EVERYWHERE"),
                           help="Test pistons and water crossing 3D ceilings")
     args = parser.parse_args()
     brand, version = ("Canvas", "26.3") if args.glow_cleanup == "canvas" else ("Paper", VERSION)
-    if args.player_3d == "purpur":
+    if args.player_3d == "purpur" or args.waterlogging == "purpur":
         brand, version = "Purpur", "26.3"
     with tempfile.TemporaryDirectory(prefix=f"GP3D {brand} ") as folder:
         root = Path(folder)
@@ -453,7 +531,7 @@ def main():
             config = root / "plugins/GriefPreventionData/config.yml"
             config.parent.mkdir()
             config.write_text(f"GriefPrevention:\n  PistonMovement: {args.vertical}\n")
-        elif args.glow or args.volume or args.glow_cleanup or args.player_3d:
+        elif args.glow or args.volume or args.glow_cleanup or args.player_3d or args.waterlogging:
             config = root / "plugins/GriefPreventionData/config.yml"
             config.parent.mkdir()
             config.write_text("GriefPrevention:\n"
@@ -463,7 +541,7 @@ def main():
         for restart in (False, True):
             boot(root, args.java.resolve(strict=True), port, restart, brand=brand, version=version, test_glow=args.glow,
                  test_cleanup=args.glow_cleanup, test_volume=args.volume, test_vertical=args.vertical,
-                 test_player_3d=args.player_3d)
+                 test_player_3d=args.player_3d, test_waterlogging=args.waterlogging)
 
 
 if __name__ == "__main__":

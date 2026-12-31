@@ -109,6 +109,14 @@ Add `--glow` to the Paper 26.4.1 command to test live changes and persistence. O
 
 The owner gets the shovel and stick from `/claimkit`. The default one-day cooldown must also apply to `/claim kit` and survive restart. With one slot free, the guest must receive neither item and incur no cooldown. The test reloads invalid, empty and custom kits in the disposable world, then checks that a zero delay permits both commands back to back.
 
+### Waterlogging at claim boundaries
+
+For [#19](https://github.com/castledking/GriefPrevention3D/issues/19), add `--waterlogging` to the Paper 26.4.1 command or use `--waterlogging purpur` with a Purpur 26.3 directory and `cache/mojang_26.3.jar`.
+
+Two non-operators test a claim spanning X 95–105. Clicking the outer face of stone at X 105 should place a water source at X 106. With a bottom stone brick slab at the same spot, the guest must keep their water and the slab must stay dry, both without trust and with container trust. At X 94 the guest can waterlog and drain a slab even when looking at it from inside the claim.
+
+The owner grants build trust and the server restarts. The guest must now be able to waterlog the protected slab. Revoking trust must prevent draining it, and restoring trust must allow it. The test checks the block states and held buckets on the server.
+
 ### Glow marker cleanup
 
 For [#18](https://github.com/castledking/GriefPrevention3D/issues/18), run the same command with `--glow-cleanup` on Paper 26.4.1 or `--glow-cleanup canvas` on Canvas 26.3. For Canvas, supply that server's directory with `cache/mojang_26.3.jar`. Both runs use disposable worlds with glow and anti-cheat compatibility enabled.

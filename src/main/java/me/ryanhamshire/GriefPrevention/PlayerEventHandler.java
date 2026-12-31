@@ -2008,24 +2008,30 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
     );
     private final Set<Material> commonAdjacentBlocks_lava = MaterialCompat.availableSet("LAVA", "DIRT", "STONE");
 
+    private Block bucketEmptyTarget(PlayerBucketEmptyEvent event) {
+        // Bukkit resolves waterlogging and any fallback to the adjacent block before firing the event.
+        try {
+            Block target = event.getBlock();
+            if (target != null) return target;
+        } catch (NoSuchMethodError ignored) {
+            // Older APIs only supply the clicked block and face.
+        }
+
+        Block clicked = event.getBlockClicked();
+        if ((event.getBucket() == Material.WATER_BUCKET || mobBuckets.contains(event.getBucket()))
+            && BlockDataCompat.canWaterlog(clicked)) {
+            return clicked;
+        }
+        return clicked.getRelative(event.getBlockFace());
+    }
+
     @EventHandler(ignoreCancelled = true, priority = EventPriority.LOWEST)
     public void onPlayerBucketEmpty(PlayerBucketEmptyEvent bucketEvent) {
-        if (!instance.claimsEnabledForWorld(bucketEvent.getBlockClicked().getWorld())) return;
+        Block block = bucketEmptyTarget(bucketEvent);
+        if (!instance.claimsEnabledForWorld(block.getWorld())) return;
 
         Player player = bucketEvent.getPlayer();
-        Block block = bucketEvent.getBlockClicked().getRelative(bucketEvent.getBlockFace());
         int minLavaDistance = 10;
-
-        // Fixes #1155:
-        // Prevents waterlogging blocks placed on a claim's edge.
-        // Waterlogging a block affects the clicked block, and NOT the adjacent location
-        // relative to it.
-        if (
-            bucketEvent.getBucket() == Material.WATER_BUCKET &&
-            BlockDataCompat.isWaterlogged(bucketEvent.getBlockClicked())
-        ) {
-            block = bucketEvent.getBlockClicked();
-        }
 
         // make sure the player is allowed to build at the location
         Supplier<String> noBuildReason = ProtectionHelper.checkPermission(
