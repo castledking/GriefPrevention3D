@@ -67,7 +67,7 @@ def check_block(server, position, expected):
     server.send(f'testforblock {position} {expected}', 'Successfully found the block at ' + position.replace(' ', ','))
 
 
-def chest(player, allowed, expected=None, pos='1 200 2', feedback=False):
+def chest(player, allowed, expected=None, pos='1 200 2', feedback=False, owner='TestOwner'):
     player.send('click ' + pos, 'ACT click')
     if allowed:
         player.wait(r'OPEN \d+ 0 \[' + pos)
@@ -77,10 +77,10 @@ def chest(player, allowed, expected=None, pos='1 200 2', feedback=False):
         # The denial sends a block correction. Use an additional, ordered game response
         # to distinguish it from a delayed open or a dead connection.
         if feedback:
-            player.wait("§cYou don't have TestOwner's permission to use that", forbidden='OPEN')
+            player.wait(f"§cYou don't have {owner}'s permission to use that", forbidden='OPEN')
         player.wait(r'BLOCK \[' + pos, forbidden='OPEN')
         player.send('/claim show')
-        player.wait('claimed by TestOwner', forbidden='OPEN')
+        player.wait('claimed by ' + owner, forbidden='OPEN')
 
 
 def account_actions(server, staff, owner, guest):
@@ -214,7 +214,7 @@ def subdivision_actions(server, owner, guest, move, reload):
     log('PASS all three subdivisions cost zero extra blocks')
 
 
-def exercise(folder, boot):
+def exercise(folder, boot, scenario=None):
     with contextlib.ExitStack() as cleanup:
         server = Process('Server', sys.executable, '-m', 'endstone', '--no-interactive', '-s', folder)
         cleanup.callback(server.stop, 'stop')
@@ -225,7 +225,8 @@ def exercise(folder, boot):
             cleanup.callback(player.stop, 'quit')
             player.runtime_id = player.wait('SPAWN ' + name, 45).split()[2]
             aliases = set(player.wait('^ALIASES ').split()[1:])
-            missing = {'acb', 'scb', '3dsc', '3dssc', '3dshapedsubdivideclaims', 'subdivideclaim', 'sr',
+            missing = {'acb', 'scb', '3dc', '3dbasicclaims', '3dclaims',
+                       '3dsc', '3dssc', '3dshapedsubdivideclaims', 'subdivideclaim', 'sr',
                        'at', 'ct', 'tr', 'ut', 'mt', 'bc'} - aliases
             if missing:
                 raise AssertionError(f'Missing Bedrock command aliases: {sorted(missing)}')
@@ -238,6 +239,8 @@ def exercise(folder, boot):
             time.sleep(.15)
 
         owner, guest = join('TestOwner'), join('TestGuest')
+        if scenario:
+            return scenario(server, owner, guest, move, boot)
         if boot == 1:
             server.send('fill -5 198 -6 22 199 7 stone', 'blocks filled')
         move(owner, .5)

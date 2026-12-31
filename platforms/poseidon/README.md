@@ -38,8 +38,10 @@ The plugin reads `plugins/GriefPreventionData/` on startup. A new installation g
 | Setting beneath `GriefPrevention` | Default | Effect |
 | --- | --- | --- |
 | `Locale` | `en` | Server-wide language. For example, `es` selects `Lang/messages_es.yml` |
-| `Claims.MinimumWidth` | `5` | Minimum length of each side of a player-owned rectangle |
-| `Claims.MinimumArea` | `100` | Minimum number of blocks in a new player-owned rectangle |
+| `Claims.MinimumWidth` | `5` | Minimum length of each side of a 2D player rectangle |
+| `Claims.MinimumArea` | `100` | Minimum area of a new 2D player rectangle |
+| `Claims.Allow3DClaims` | `false` | Allow players to create and resize height-limited main claims |
+| `Claims.Minimum3DClaimSize` | `5` | Minimum width, length and height of a player-owned 3D claim |
 | `Claims.Allow3DSubdivisions` | `true` | Allow height-limited subdivisions, including shaped ones |
 | `Claims.AllowShapedClaims` | `true` | Allow personal shaped claims |
 | `Claims.AllowShapedSubClaims` | `true` | Allow shaped subdivisions |
@@ -87,8 +89,13 @@ The [Bukkit permissions](src/main/resources/plugin.yml) require `griefprevention
 
 ### Shovel modes
 
+Use `--player-3d` with [classic.py](classic.py) on CraftBukkit 1.7.2, 1.7.5 or 1.7.9 to check independent floors, trust, restart, refunds and shovel selection.
+
+Set `GriefPrevention.Claims.Allow3DClaims` to `true` and restart to enable player-owned 3D claims. The `griefprevention.3dclaims` permission defaults to true and is a child of `griefprevention.claims`. Two players can own different floors in one column. Each pays for the footprint once. For example, `/claim create 5 5 5` costs 25 blocks and starts at the player's feet. `/claim create 5 20` makes a full-height 2D rectangle and costs 100 blocks.
+
 | Command | Long form | What to click |
 | --- | --- | --- |
+| `/3dc`, `/3dclaims`, `/3dbasicclaims` or `/basicclaims3d` | `/claim mode basic3d` | Opposite corners of a player-owned main claim, including floor and ceiling |
 | `/sc` or `/subdivideclaim` | `/claim mode 2d` | Two opposite corners within a claim |
 | `/3dsc` | `/claim mode 3d` | Opposite corners at the desired floor and ceiling |
 | `/shapedclaim` | `/claim mode shaped` | The turns of a new outline in unclaimed land |

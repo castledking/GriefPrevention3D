@@ -54,6 +54,7 @@ final class FabricCommandRegistrar
     private static final String ARGUMENTS = "args";
     private static final String CLAIM_ROOT = "claim";
     private static final String ADMIN_ROOT = "aclaim";
+    private static final List<String> VOLUME_NAMES = Arrays.asList("3dbasicclaims", "3dclaims", "3dc", "basicclaims3d");
     private static final String HELP = "help";
     private static final List<String> TRUST_TYPES = Arrays.asList("access", "container", "build", "manage");
 
@@ -597,6 +598,21 @@ final class FabricCommandRegistrar
         for (Map.Entry<String, Spec> legacy : this.legacyCommands.entrySet())
         {
             result.put(legacy.getKey(), legacy.getValue());
+        }
+
+        RootCommand claimRoot = aliases.getRootCommand(CLAIM_ROOT);
+        Subcommand mode = claimRoot == null ? null : claimRoot.getSubcommand("mode");
+        if (!aliases.isEnabled() || (aliases.isStandaloneEnabled() && claimRoot != null && claimRoot.isEnabled()
+                && mode != null && mode.isEnabled()))
+        {
+            Action action = this.actions.get(CLAIM_ROOT).get("mode");
+            for (String name : aliases.isEnabled() ? mode.getStandalone() : VOLUME_NAMES)
+            {
+                if (!VOLUME_NAMES.contains(label(name))) continue;
+                result.putIfAbsent(label(name), new Spec(
+                        (sender, args) -> args.length == 0 && action.handler.run(sender, new String[]{"basic3d"}),
+                        FabricPermissionDefaults.CLAIMS_3D, "/" + name, null));
+            }
         }
 
         if (!aliases.isEnabled())

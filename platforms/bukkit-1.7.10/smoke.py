@@ -190,9 +190,22 @@ def exercise(owner, guest, console, restart, machine):
         return (owner,)
 
     probe("deny-create")
-    for route in ("/claim", "/claim create 5", "/createclaim 5"):
+    for route in ("/claim", "/claim create 5", "/claim create 5 20", "/claim create 5 5 5", "/createclaim 5"):
         command(route, "permission to do that")
     probe("restore-create")
+    # Give protocol 5's vanilla chat limit time to decay between the extra commands.
+    for route, expected in (
+        ("/3dc", "3D basic claims mode active"),
+        ("/claim create 5 5 4", "3D claims must be at least 5"),
+        ("/claim create 5 5 5", "Claim created"),
+        ("/claimslist", "4975 blocks"),
+        ("/claim create 5 20", "overlap"),
+        ("/abandonclaim", "5000 available"),
+        ("/basicclaims", "basic claim"),
+    ):
+        time.sleep(1.3)
+        command(route, expected)
+    print("GP3D player 3D permissions, height, footprint and refund passed", flush=True)
     command("/claim create 5", "Claim created")
     owner.wait(lambda: ((3, 3, 3), b"\x59\x00") in owner.blocks, "glowstone corner packet")
     owner.wait(lambda: ((4, 3, 3), b"\x29\x00") in owner.blocks, "gold border packet")
@@ -382,7 +395,7 @@ def main(java, server, plugin, probe, eula, libraries=None, machine=None, bridge
         data = root / "plugins/GriefPreventionData"
         data.mkdir(parents=True)
         (data / "config.yml").write_text("GriefPrevention:\n  Claims:\n    InitialBlocks: 5000\n"
-                                         "    ClaimKitDelay: 0\n"
+                                         "    ClaimKitDelay: 0\n    Allow3DClaims: true\n"
                                          "    AllowShapedClaims: true\n    AllowShapedSubClaims: true\n"
                                          "    AllowNestedSubClaims: true\n"
                                          "  Siege:\n    Worlds: [world]\n"

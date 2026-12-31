@@ -52,10 +52,14 @@ public enum Alias {
         "enable: true" + "\n" +
 "commands: [create]" + "\n" +
 "standalone: [createclaim]" + "\n" +
-"usage: \"/claim create [radius]\"" + "\n" +
-"description: Create or expand a claim centered on you." + "\n" +
+"usage: \"/claim create [radius] or /claim create <width> <length> [height]\"" + "\n" +
+"description: Claim a square by radius or specify width, length and optional height." + "\n" +
 "arguments:" + "\n" +
-"  radius:" + "\n" +
+"  radius-or-width:" + "\n" +
+"    type: integer" + "\n" +
+"  length:" + "\n" +
+"    type: integer" + "\n" +
+"  height:" + "\n" +
 "    type: integer" + "\n" +
 "" + "\n",
         "createclaim"
@@ -172,13 +176,14 @@ public enum Alias {
     ClaimMode(
         "enable: true" + "\n" +
 "commands: [mode]" + "\n" +
-"standalone: [basicclaims, shapedclaims, shapedclaim]" + "\n" +
-"usage: \"/claim mode <basic|2d|3d|shaped|shapedsubdivide|3dshaped>\"" + "\n" +
+"standalone: [basicclaims, shapedclaims, shapedclaim, 3dbasicclaims, 3dclaims, 3dc, basicclaims3d]" + "\n" +
+"usage: \"/claim mode <basic|basic3d|2d|3d|shaped|shapedsubdivide|3dshaped>\"" + "\n" +
 "description: Change your golden shovel claim mode." + "\n" +
 "arguments:" + "\n" +
 "  mode:" + "\n" +
 "    options:" + "\n" +
 "      basic: [basic]" + "\n" +
+"      basic3d: [basic3d]" + "\n" +
 "      2d: [2d, subdivide]" + "\n" +
 "      3d: [3d]" + "\n" +
 "      shaped: [shaped]" + "\n" +
@@ -641,10 +646,14 @@ public enum Alias {
 "      enable: true" + "\n" +
 "      commands: [create]" + "\n" +
 "      standalone: [createclaim]" + "\n" +
-"      usage: \"/claim create [radius]\"" + "\n" +
-"      description: Create or expand a claim centered on you." + "\n" +
+"      usage: \"/claim create [radius] or /claim create <width> <length> [height]\"" + "\n" +
+"      description: Claim a square by radius or specify width, length and optional height." + "\n" +
 "      arguments:" + "\n" +
-"        radius:" + "\n" +
+"        radius-or-width:" + "\n" +
+"          type: integer" + "\n" +
+"        length:" + "\n" +
+"          type: integer" + "\n" +
+"        height:" + "\n" +
 "          type: integer" + "\n" +
 "" + "\n" +
 "    trust:" + "\n" +
@@ -716,13 +725,14 @@ public enum Alias {
 "    mode:" + "\n" +
 "      enable: true" + "\n" +
 "      commands: [mode]" + "\n" +
-"      standalone: [basicclaims, shapedclaims, shapedclaim]" + "\n" +
-"      usage: \"/claim mode <basic|2d|3d|shaped|shapedsubdivide|3dshaped|merge>\"" + "\n" +
+"      standalone: [basicclaims, shapedclaims, shapedclaim, 3dbasicclaims, 3dclaims, 3dc, basicclaims3d]" + "\n" +
+"      usage: \"/claim mode <basic|basic3d|2d|3d|shaped|shapedsubdivide|3dshaped|merge>\"" + "\n" +
 "      description: Change your golden shovel claim mode." + "\n" +
 "      arguments:" + "\n" +
 "        mode:" + "\n" +
 "          options:" + "\n" +
 "            basic: [basic]" + "\n" +
+"            basic3d: [basic3d]" + "\n" +
 "            2d: [2d, subdivide]" + "\n" +
 "            3d: [3d]" + "\n" +
 "            shaped: [shaped]" + "\n" +

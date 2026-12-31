@@ -40,10 +40,12 @@ final class FabricPermissionDefaults
     static final String ABANDON_CLAIM = "griefprevention.abandonclaim";
     static final String ABANDON_TOP_LEVEL_CLAIM = "griefprevention.abandontoplevelclaim";
     static final String ABANDON_ALL_CLAIMS = "griefprevention.abandonallclaims";
+    static final String CLAIMS_3D = "griefprevention.3dclaims";
     static final String BASIC_CLAIMS = "griefprevention.basicclaims";
     static final String SHAPED_CLAIMS = "griefprevention.shapedclaims";
     static final String EXTEND_CLAIM = "griefprevention.extendclaim";
     static final String EXTEND_CLAIM_TOOLBYPASS = "griefprevention.extendclaim.toolbypass";
+    static final String CREATE_CLAIMS_TOOLBYPASS = "griefprevention.createclaims.toolbypass";
     static final String CREATE_CLAIMS = "griefprevention.createclaims";
     static final String CLAIM_KIT_OTHERS = "griefprevention.claimkit.others";
     static final String CLAIM_KIT_BYPASS = "griefprevention.claimkit.bypass";
@@ -92,7 +94,7 @@ final class FabricPermissionDefaults
 
         for (String child : Arrays.asList(
                 TRUST, UNTRUST, TRUST_LIST, ACCESS_TRUST, CONTAINER_TRUST, MANAGE_TRUST, CLAIMS_LIST,
-                ABANDON_CLAIM, ABANDON_TOP_LEVEL_CLAIM, ABANDON_ALL_CLAIMS, BASIC_CLAIMS, CREATE_CLAIMS,
+                ABANDON_CLAIM, ABANDON_TOP_LEVEL_CLAIM, ABANDON_ALL_CLAIMS, BASIC_CLAIMS, CLAIMS_3D, CREATE_CLAIMS,
                 CLAIM_KIT, CLAIM_PVP, CLAIM_EXPLOSIONS, WITHER_EXPLOSIONS, GLOW, TRANSFER_CLAIM, EXTEND_CLAIM,
                 SHAPED_CLAIMS, SHAPED_SUBDIVIDE_CLAIMS, SHAPED_SUBDIVIDE_CLAIMS_3D, SUBDIVIDE_CLAIMS,
                 SUBDIVIDE_CLAIMS_3D, RESTRICT_SUBCLAIM, SCROLL_RESIZE, TRAPPED, CLAIM_ALERTS,
@@ -115,6 +117,7 @@ final class FabricPermissionDefaults
         node(CHECK_CLAIM_EXPIRY, Default.FALSE, CLAIMS, ADMIN);
 
         node(PERMISSION_TRUST, Default.FALSE, ADMIN_CLAIMS);
+        node(CREATE_CLAIMS_TOOLBYPASS, Default.TRUE);
         node(EXTEND_CLAIM_TOOLBYPASS, Default.OP);
         node(ADMIN_CLAIMS_LIST, Default.OP, ADMIN_CLAIMS);
         node(DELETE_ALL_ADMIN_CLAIMS, Default.OP, ADMIN_CLAIMS);

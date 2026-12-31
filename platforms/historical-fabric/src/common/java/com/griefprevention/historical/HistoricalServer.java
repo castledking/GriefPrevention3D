@@ -57,6 +57,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /** Dedicated servers only. The server thread owns all sessions and all claim mutations. */
 public final class HistoricalServer
@@ -138,8 +139,9 @@ public final class HistoricalServer
         }
         connected.put(player, id);
         ServerPlayNetworkHandler connection = player.networkHandler;
-        claims.join(id, Game.name(player), () -> connection == player.networkHandler
-                && id.equals(connected.get(player)) && Game.admin(player));
+        BooleanSupplier live = () -> connection == player.networkHandler && id.equals(connected.get(player));
+        BooleanSupplier operator = () -> live.getAsBoolean() && Game.admin(player);
+        claims.join(id, Game.name(player), operator, operator, () -> live.getAsBoolean() && Game.canClaim3D(player));
     }
 
     public static void quit(ServerPlayerEntity player)

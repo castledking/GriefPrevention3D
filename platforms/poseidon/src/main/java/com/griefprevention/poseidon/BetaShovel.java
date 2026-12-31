@@ -84,10 +84,9 @@ final class BetaShovel
         }
         Held state = equipped(player);
         if (state.ticks >= 15 || ++state.ticks != 15 || !player.hasPermission("griefprevention.claims")) return;
-        LegacyShovelMode mode = claims.shovelMode(id);
-        if (mode != LegacyShovelMode.BASIC && mode != LegacyShovelMode.ADMIN) return;
-        if (mode == LegacyShovelMode.ADMIN) send(player, "§b" + settings.messages.text(MessageKey.ADMIN_CLAIMS_MODE));
-        else send(player, "§b" + settings.message("ShovelBasicClaimMode", "Shovel returned to basic claims mode."));
+        String mode = settings.messages.equipMode(claims.shovelMode(id));
+        if (mode == null) return;
+        send(player, "§b" + mode);
         Location at = player.getLocation();
         claims.command(id, false, state.world.getName(), at.getBlockX(), at.getBlockY(), at.getBlockZ(),
                 new String[]{"blocks"}, line -> send(player, line), ignored -> {});
@@ -191,7 +190,8 @@ final class BetaShovel
         BlockPoint corner = new BlockPoint(point.getBlockX(), point.getBlockY(), point.getBlockZ());
         if (mode != LegacyShovelMode.BASIC && mode != LegacyShovelMode.ADMIN)
         {
-            if (!canDraw(player, mode))
+            if (!canDraw(player, mode) || (state.drawing != null && state.drawing.resizing()
+                    && !player.hasPermission("griefprevention.extendclaim")))
             {
                 resetSelection(player);
                 send(player, "§c" + settings.messages.text(MessageKey.NO_PERMISSION_FOR_COMMAND));
@@ -252,6 +252,9 @@ final class BetaShovel
         if (mode == null) return false;
         switch (mode)
         {
+            case BASIC_3D:
+                return player.hasPermission("griefprevention.3dclaims")
+                        && player.hasPermission("griefprevention.createclaims");
             case SUBDIVIDE: return player.hasPermission("griefprevention.subdivideclaims");
             case SUBDIVIDE_3D: return player.hasPermission("griefprevention.3dsubdivideclaims");
             case SHAPED: return player.hasPermission("griefprevention.shapedclaims");

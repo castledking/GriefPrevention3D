@@ -409,6 +409,21 @@ class UnifiedCommandAliasBehaviorTest
         }
     }
 
+    @Test
+    void olderModeDefaultsPickUpVolumeShortcutsButCustomListsStayIntact(@TempDir Path tempDir) throws Exception
+    {
+        String yaml = "subcommands:\n  claim:\n    mode:\n      standalone: %s\n"
+                + "      arguments:\n        mode:\n          options:\n            basic: [basic, land]\n";
+        CommandAliasConfiguration.Subcommand mode = loadAliases(tempDir,
+                String.format(yaml, "[basicclaims, shapedclaims, shapedclaim]")).getRootCommand("claim").getSubcommand("mode");
+        assertTrue(mode.getStandalone().containsAll(Arrays.asList("3dbasicclaims", "3dclaims", "basicclaims3d", "3dc")));
+        assertArrayEquals(new String[]{"basic"}, mode.translate(new String[]{"land"}));
+        assertTrue(loadAliases(tempDir, String.format(yaml, "[]")).getRootCommand("claim")
+                .getSubcommand("mode").getStandalone().isEmpty());
+        assertEquals(Collections.singletonList("myclaims"), loadAliases(tempDir, String.format(yaml, "[myclaims]"))
+                .getRootCommand("claim").getSubcommand("mode").getStandalone());
+    }
+
     private static CommandAliasConfiguration loadAliases(Path tempDir, String yaml) throws Exception
     {
         Path file = tempDir.resolve("alias.yml");

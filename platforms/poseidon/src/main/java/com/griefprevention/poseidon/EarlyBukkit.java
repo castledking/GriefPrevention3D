@@ -1,6 +1,7 @@
 package com.griefprevention.poseidon;
 
 import com.griefprevention.claims.ClaimBounds;
+import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.legacy.LegacyClaims;
 import com.griefprevention.legacy.LegacyCommands;
 import com.griefprevention.legacy.LegacyMessages;
@@ -143,7 +144,9 @@ public abstract class EarlyBukkit implements CommandExecutor, AutoCloseable, Lis
             players.put(player, id);
             claims.join(id, player.getName(),
                     () -> id.equals(actor(player)) && player.hasPermission("griefprevention.ignoreclaims"),
-                    () -> id.equals(actor(player)) && player.hasPermission("griefprevention.adminclaims"));
+                    () -> id.equals(actor(player)) && player.hasPermission("griefprevention.adminclaims"),
+                    () -> id.equals(actor(player)) && player.hasPermission("griefprevention.claims")
+                            && player.hasPermission("griefprevention.3dclaims"));
         }
         catch (IllegalArgumentException invalid)
         {
@@ -300,7 +303,9 @@ public abstract class EarlyBukkit implements CommandExecutor, AutoCloseable, Lis
         String staffPermission = LegacyCommands.staffPermission(args);
         String required = staffPermission == null ? permission(args) : staffPermission;
         boolean mode = args.length == 2 && "mode".equals(args[0]);
+        boolean sized = args.length >= 3 && "claim".equals(args[0]);
         if (!player.hasPermission("griefprevention." + required)
+                || (sized && args.length == 4 && !player.hasPermission("griefprevention.3dclaims"))
                 || (mode && !BetaShovel.canDraw(player, LegacyShovelMode.fromCommand(args[1]))))
         {
             denyCommand(player);
@@ -323,6 +328,11 @@ public abstract class EarlyBukkit implements CommandExecutor, AutoCloseable, Lis
         if (success && (mode || LegacyCommands.changesAccess(args) || "adminmode".equals(args[0]) || "basicmode".equals(args[0])))
         {
             shovel.resetSelection(player);
+            if (sized)
+            {
+                ClaimSnapshot created = claims.at(world.getName(), at.getBlockX(), at.getBlockY(), at.getBlockZ());
+                if (created != null) inspection.preview(player, created, at.getBlockY());
+            }
             if (LegacyCommands.changesAccess(args)) recheckWindows();
         }
     }

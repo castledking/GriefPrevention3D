@@ -43,8 +43,9 @@ class EquipShovelProcessingTask implements Runnable
         playerData.claimResizing = null;
         ClaimToolInteractionState.clearMergeSelection(playerData);
 
-        // shaped mode should persist while the player is actively using the shovel
+        // A mode selected before equipping the shovel remains active until it is put away.
         if (playerData.shovelMode != ShovelMode.Basic
+                && playerData.shovelMode != ShovelMode.Basic3D
                 && playerData.shovelMode != ShovelMode.Shaped
                 && playerData.shovelMode != ShovelMode.ShapedSubdivide
                 && playerData.shovelMode != ShovelMode.ShapedSubdivide3D

@@ -152,8 +152,9 @@ public final class FabricWorldProtection
             @NotNull FluidState fluid)
     {
         FabricWorldProtection protection = active;
-        // Keep the same straight-down exception as the Bukkit listener.
-        if (protection == null || direction == Direction.DOWN || !(level instanceof ServerLevel))
+        // A downward flow can cross another owner's ceiling. Only the destination
+        // lookup below can establish that it falls into unclaimed space.
+        if (protection == null || !(level instanceof ServerLevel))
         {
             return true;
         }

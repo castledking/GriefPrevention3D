@@ -1,5 +1,7 @@
 package com.griefprevention.fabric;
 
+import com.griefprevention.claims.ClaimDimensions;
+import com.griefprevention.claims.ClaimToolSettings;
 import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.fabric.FabricDenialFeedback.TextMode;
@@ -36,6 +38,23 @@ final class FabricClaimResizer
         this.settings = settings;
     }
 
+    static boolean checkVolumeSize(ServerPlayer player, ServerLevel level, ClaimBounds bounds,
+                                   ClaimToolSettings settings, FabricDenialFeedback feedback)
+    {
+        if (bounds.minY() < level.getMinY() || bounds.maxY() > level.getMaxY())
+        {
+            feedback.sendError(player, MessageKey.CLAIM_DIMENSIONS_OUT_OF_BOUNDS);
+            return false;
+        }
+        int minimum = settings.minimum3DClaimSize();
+        if (!ClaimDimensions.meetsMinimum(bounds.xLength(), bounds.zLength(), bounds.yHeight(), minimum))
+        {
+            feedback.sendError(player, MessageKey.MINIMUM_3D_CLAIM_SIZE, String.valueOf(minimum));
+            return false;
+        }
+        return true;
+    }
+
     /**
      * @param shownAt the block whose height the outline is drawn at
      * @return true when the resize is over, because the claim took the new outline or no longer
@@ -54,7 +73,13 @@ final class FabricClaimResizer
         boolean minimumsBypassed = resizing != null && resizing.adminClaim()
                 || this.claims.hasPermission(player, FabricPermissionDefaults.ADMIN_CLAIMS);
         int minimumWidth = this.settings.tools().minimumWidth();
-        if (!subdivision && bounds.isShaped() && !minimumsBypassed)
+        boolean volume = !subdivision && resizing != null && resizing.threeDimensional() && !resizing.adminClaim();
+        if (volume)
+        {
+            if (!FabricClaimModes.checkPlayerVolume(player, this.claims, this.settings.tools(), this.feedback)
+                    || !checkVolumeSize(player, level, bounds, this.settings.tools(), this.feedback)) return false;
+        }
+        else if (!subdivision && bounds.isShaped() && !minimumsBypassed)
         {
             com.griefprevention.claims.ShapedClaimSettings shaped = this.settings.tools().shaped();
             int previousArea = resizing == null ? 0 : resizing.bounds().area();
@@ -83,7 +108,7 @@ final class FabricClaimResizer
             return false;
         }
         int minimumArea = this.settings.tools().minimumArea();
-        if (!subdivision && !bounds.isShaped() && bounds.area() < minimumArea)
+        if (!volume && !subdivision && !bounds.isShaped() && bounds.area() < minimumArea)
         {
             this.visualization.visualizeInitializeBounds(player, level, bounds, shownAt);
             this.feedback.sendError(player, MessageKey.RESIZE_CLAIM_INSUFFICIENT_AREA, String.valueOf(minimumArea));
@@ -100,7 +125,7 @@ final class FabricClaimResizer
             }
             if (result.hasInsufficientClaimBlocks())
             {
-                this.visualization.visualizeInitializeBounds(player, level, bounds, shownAt);
+                this.visualization.visualizeInitializeBounds(player, level, bounds, shownAt, volume);
                 this.feedback.sendError(
                         player,
                         MessageKey.RESIZE_NEED_MORE_BLOCKS,
@@ -112,7 +137,8 @@ final class FabricClaimResizer
             {
                 ClaimSnapshot conflicting = result.overlappingClaim();
                 this.visualization.visualizeConflictBounds(
-                        player, level, conflicting == null ? bounds : conflicting.bounds(), shownAt);
+                        player, level, conflicting == null ? bounds : conflicting.bounds(), shownAt,
+                        conflicting == null ? volume : conflicting.threeDimensional());
                 this.feedback.sendError(player, placementMessage(problem, MessageKey.RESIZE_FAIL_OVERLAP_SUBDIVISION));
                 return false;
             }
@@ -121,7 +147,8 @@ final class FabricClaimResizer
             {
                 ClaimSnapshot overlapping = result.overlappingClaim();
                 this.visualization.visualizeConflictBounds(
-                        player, level, overlapping == null ? bounds : overlapping.bounds(), shownAt);
+                        player, level, overlapping == null ? bounds : overlapping.bounds(), shownAt,
+                        overlapping == null ? volume : overlapping.threeDimensional());
                 this.feedback.sendError(player, MessageKey.RESIZE_FAIL_OVERLAP);
                 return false;
             }

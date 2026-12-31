@@ -41,6 +41,35 @@ Keep GP3D's combat timeout above zero. Both combatants use that timer, even when
 
 ## Key Features
 
+### Player-owned 3D main claims
+
+Starting in 20.0.2, different players can own claims at the same X and Z coordinates at separate heights. This works on Bukkit (including Beta), Fabric, Quilt, NeoForge, Forge 1.7.10, Babric, Legacy Fabric, Ornithe and [Endstone](platforms/endstone/README.md). Existing claims keep their boundaries.
+
+In `plugins/GriefPreventionData/config.yml`, add or edit these keys under the existing `GriefPrevention.Claims` section. Restart the server after editing. Modern Bukkit, Fabric, Quilt and NeoForge also support `/gpreload`.
+
+```yaml
+GriefPrevention:
+  Claims:
+    Allow3DClaims: true       # Defaults to false
+    Minimum3DClaimSize: 5    # Minimum on each of the three axes
+```
+
+Use `/claim mode basic3d` or `/3dc` and right-click opposite corners with a golden shovel. Both clicked blocks count. The other shortcuts are `/3dbasicclaims`, `/3dclaims` and `/basicclaims3d`. Use `/basicclaims` to go back to normal claims. The existing `/claim mode 3d` command still creates subdivisions.
+
+| Command | Result |
+| --- | --- |
+| `/claim create 12 10` | A centered 12 × 10 full-height claim costing 120 claim blocks |
+| `/claim create 5 5 5` | A 5 × 5 claim from your feet through four blocks above you, costing 25 claim blocks |
+| `/claim create 5` | The existing square radius command |
+
+For example, a tunnel at Y 55–59 and a shop at Y 60–64 can have different owners and trust lists. Ordinary main claims still reserve the whole column. Height changes cost no extra claim blocks. To resize a 3D claim, select a corner in `/3dc` mode and click its new position. Scroll resizing also works on modern Bukkit, Fabric, Quilt and NeoForge. Height-limited player claims cannot be merged.
+
+The `griefprevention.3dclaims` permission defaults to true under `griefprevention.claims` on servers with permission trees. Native Forge 1.7.10, Babric and historical servers without a permissions provider use the player default. On those servers, `Allow3DClaims` is the server-wide switch. The usual creation limits and shovel requirements still apply.
+
+Turning off `Allow3DClaims` prevents new personal 3D claims and resizing while keeping existing protections. On historical servers and Endstone, the older `/claim 3d <radius> <height>` player command now follows this switch and the three-axis minimum too.
+
+### Other claim types
+
 - **3D Subdivisions**
   Create subdivisions with exact Y-level boundaries.
   ```
@@ -129,13 +158,13 @@ Keep GP3D's combat timeout above zero. Both combatants use that timer, even when
   `/witherexplosions`
   Use this command to toggle wither explosions inside your claim.
 ####
-- **Claim kit (20.0.0 candidate)**
+- **Claim kit**
   Use `/claimkit` or `/claim kit` to receive a golden shovel and a stick once per day by default. Administrators can [change the items and delay](platforms/LEGACY-PLATFORMS.md#claim-kits).
 ####
 - **Server downloads**
-  When upgrading from the 19.x Universal JAR, back up your claims and replace that JAR with [one 20.0.0 build](#server-downloads-for-2000) matching your server. Players do not need GP3D on their clients.
+  When upgrading from the 19.x Universal JAR, back up your claims and replace that JAR with [one 20.x build](#server-downloads) matching your server. Players do not need GP3D on their clients.
 - **Bedrock testing**
-  The [experimental Endstone plugin](platforms/endstone/README.md) is a GitHub-only wheel labeled `20.0.0+bedrock`. Install the `.whl` in `plugins/` and keep online authentication enabled. Natural fire can still spread into claims by default.
+  The [experimental Endstone plugin](platforms/endstone/README.md) is a GitHub-only wheel labeled `20.0.2+bedrock`. Install the `.whl` in `plugins/` and keep online authentication enabled. Natural fire can still spread into claims by default.
 ####
 ### Subtle Changes
   - **Per-Player Locale**: Enabled by default. Players receive messages in their client language when a translation is available, falling back to English. See [Supported Languages](#supported-languages) for the full list. Disable with `PerPlayerLocale: false` in config.yml.
@@ -200,7 +229,9 @@ Keep `{0}` in `SurvivalBasicsVideo2`, `CreativeBasicsVideo2`, `SubdivisionVideo2
 where the corresponding link should appear. With per-player locales enabled, each player receives
 the link from their own language file.
 
-## Server downloads for 20.0.0
+<a id="server-downloads-for-2000"></a>
+
+## Server downloads
 
 Choose the loader and Minecraft version on [Modrinth](https://modrinth.com/plugin/griefprevention-3d#download). Every Java Edition download there is named `GriefPrevention3D.jar`. [GitHub releases](https://github.com/castledking/GriefPrevention3D/releases) include the platform in each filename.
 

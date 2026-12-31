@@ -229,12 +229,14 @@ The [third-party NeoForge tests](neoforge-26.4-compat/README.md#third-party-mod-
 
 ## Commands and data
 
-Beta Bukkit, the historical Fabric and Quilt adapters, and native Forge now share [Paper-style command names](legacy-common/src/main/java/com/griefprevention/legacy/LegacyCommands.java). The experimental `/gp3d` command has been removed. For its former `show` action, use `/claim show`. The table covers the legacy feature set. Ordinary Bukkit 1.7.10, Crucible and Thermos keep their existing commands and data paths.
+Beta Bukkit, the historical Fabric and Quilt adapters, and native Forge now share [Paper-style command names](legacy-common/src/main/java/com/griefprevention/legacy/LegacyCommands.java). The experimental `/gp3d` command has been removed. For its former `show` action, use `/claim show`. The table covers the legacy feature set. Enable [player-owned 3D claims](../README.md#player-owned-3d-main-claims) with `GriefPrevention.Claims.Allow3DClaims` (default false). The default minimum is five blocks per axis, costing 25 claim blocks for the smallest footprint. This also applies to the older personal `/claim 3d` shortcut. Ordinary Bukkit 1.7.10, Crucible and Thermos keep their existing commands and data paths.
 
 | Command | Effect |
 | --- | --- |
 | `/claim help` | Show the available claim, editing and trust commands |
 | `/claim [radius]`, `/claim create [radius]`, `/create [radius]` | Center a square on the player. Ordinary claims default to 10×10. A specified radius gives a side of `2 × radius + 1`, subject to minimum size checks |
+| `/claim create <width> <length> [height]` | Create a centered player rectangle. With height, the floor is at the player's feet and height counts upward |
+| `/claim mode basic3d`, `/3dc`, `/3dclaims`, `/3dbasicclaims`, `/basicclaims3d` | Select two opposite corners of a personal 3D main claim or move one of its corners |
 | `/aclaim create [radius]` | Create an administrative claim with staff permission |
 | `/claim 3d <radius> <height>`, `/claim sub <radius> [height]` | Start a volume at the current Y or create a subdivision. Subdivisions can nest |
 | `/claim shape <x,z> ...`, `/claim subshape <x,z> ...` | Give 4–64 absolute orthogonal corners enclosing the player. The outline closes automatically |

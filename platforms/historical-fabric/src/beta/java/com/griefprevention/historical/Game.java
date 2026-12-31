@@ -33,6 +33,7 @@ public final class Game
     static String name(ServerPlayerEntity player) { return player.name; }
     static UUID profile(ServerPlayerEntity player) { return null; }
     static boolean admin(ServerPlayerEntity player) { return player.server.playerManager.isOp(player.name); }
+    static boolean canClaim3D(ServerPlayerEntity player) { return true; }
     static Item kitItem(String name, int id)
     {
         return id > 0 && id < Item.BY_ID.length ? Item.BY_ID[id] : null;

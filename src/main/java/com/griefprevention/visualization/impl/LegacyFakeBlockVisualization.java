@@ -196,7 +196,8 @@ public class LegacyFakeBlockVisualization extends FakeBlockVisualization
 
     private static boolean usesExactPlacement(@NotNull VisualizationType type)
     {
-        return type == VisualizationType.SUBDIVISION_3D
+        return type == VisualizationType.CLAIM_3D
+                || type == VisualizationType.SUBDIVISION_3D
                 || type == VisualizationType.CONFLICT_ZONE_3D
                 || type == VisualizationType.ADMIN_CLAIM_3D
                 || type == VisualizationType.INITIALIZE_ZONE_3D;
@@ -207,6 +208,7 @@ public class LegacyFakeBlockVisualization extends FakeBlockVisualization
         switch (type)
         {
             case CLAIM:
+            case CLAIM_3D:
             case ADMIN_CLAIM:
             case ADMIN_CLAIM_3D:
                 return Material.GLOWSTONE;
@@ -243,6 +245,7 @@ public class LegacyFakeBlockVisualization extends FakeBlockVisualization
         switch (type)
         {
             case CLAIM:
+            case CLAIM_3D:
                 return Material.GOLD_BLOCK;
             case ADMIN_CLAIM:
             case ADMIN_CLAIM_3D:

@@ -5,6 +5,8 @@ GriefPrevention:
   Claims:
     MinimumWidth: 5
     MinimumArea: 100
+    Allow3DClaims: false
+    Minimum3DClaimSize: 5
     Allow3DSubdivisions: true
     AllowShapedClaims: true
     AllowShapedSubClaims: true

@@ -17,16 +17,17 @@ final class LegacyStaff
 {
     private static final class Session
     {
-        final BooleanSupplier canIgnore, canAdmin;
+        final BooleanSupplier canIgnore, canAdmin, canClaim3D;
         boolean ignoring, usedAdmin, adminMode;
         ClaimDocument transfer;
         UUID recipient;
         long requestedAt;
 
-        Session(BooleanSupplier canIgnore, BooleanSupplier canAdmin)
+        Session(BooleanSupplier canIgnore, BooleanSupplier canAdmin, BooleanSupplier canClaim3D)
         {
             this.canIgnore = canIgnore;
             this.canAdmin = canAdmin;
+            this.canClaim3D = canClaim3D;
         }
     }
 
@@ -34,16 +35,22 @@ final class LegacyStaff
     private final Set<UUID> active = new HashSet<>();
     private boolean recheckWindows;
 
-    void join(UUID id, BooleanSupplier canIgnore, BooleanSupplier canAdmin)
+    void join(UUID id, BooleanSupplier canIgnore, BooleanSupplier canAdmin, BooleanSupplier canClaim3D)
     {
         active.remove(id);
-        sessions.put(id, new Session(canIgnore, canAdmin));
+        sessions.put(id, new Session(canIgnore, canAdmin, canClaim3D));
     }
 
     void quit(UUID id)
     {
         active.remove(id);
         sessions.remove(id);
+    }
+
+    boolean canClaim3D(UUID id)
+    {
+        Session session = sessions.get(id);
+        return session != null && session.canClaim3D.getAsBoolean();
     }
 
     boolean toggleIgnore(UUID id)

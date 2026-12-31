@@ -269,8 +269,7 @@ final class ClaimToolDispatcher
 
             // visualize boundary. Preserve subdivision colors when probing 3D claims so
             // parents stay intact.
-            VisualizationType inspectType = claim.is3D() ? VisualizationType.SUBDIVISION_3D
-                    : VisualizationType.CLAIM;
+            VisualizationType inspectType = claim.is3D() ? VisualizationType.forClaim(claim) : VisualizationType.CLAIM;
             BoundaryVisualization.visualizeClaim(player, claim, inspectType);
 
             if (player.hasPermission("griefprevention.seeclaimsize")) {
@@ -343,7 +342,7 @@ final class ClaimToolDispatcher
             playerData = this.dataStore.getPlayerData(player.getUniqueId());
         }
 
-        if (ClaimToolInteractionState.shouldAttempt3DCornerSelection(playerData)) {
+        if (ClaimToolInteractionState.shouldAttempt3DCornerSelection(playerData, clickedBlockType)) {
             CornerHit cornerHit = raycast3DSubclaimCorner(player, 100);
             if (cornerHit != null && shouldUse3DCornerHit(player, clickedBlock, cornerHit)) {
                 clickedBlock = player.getWorld().getBlockAt(cornerHit.x, cornerHit.y, cornerHit.z);
@@ -374,6 +373,8 @@ final class ClaimToolDispatcher
         }
 
         playerData = this.dataStore.getPlayerData(player.getUniqueId());
+
+        if (!ClaimToolSelection.checkMode(player, playerData)) return true;
 
         // Handle RestoreNature shovel modes
         if (playerData.shovelMode == ShovelMode.RestoreNature ||
@@ -506,13 +507,19 @@ final class ClaimToolDispatcher
             return true;
         }
 
+        // A second corner on another claim is an overlap attempt, not a new resize.
+        if (playerData.shovelMode == ShovelMode.Basic3D && playerData.lastShovelLocation != null) {
+            handleMainClaim(player, playerData, clickedBlock);
+            return true;
+        }
+
         // otherwise, since not currently resizing a claim, must be starting a resize,
         // creating a new claim, or creating a subdivision
         // Prefer a Y-aware lookup first so we correctly target stacked 3D subclaims at
         // this Y level.
         Claim resolvedClaim = this.dataStore.getClaimAt(clickedBlock.getLocation(), false /* respect height */,
                 playerData.lastClaim);
-        if (resolvedClaim == null) {
+        if (resolvedClaim == null && playerData.shovelMode != ShovelMode.Basic3D) {
             // Fallback to ignore-height search to preserve legacy behavior when no 3D
             // subclaim matches Y
             resolvedClaim = this.dataStore.getClaimAt(clickedBlock.getLocation(), true /* ignore height */,
@@ -855,151 +862,105 @@ final class ClaimToolDispatcher
             return true;
         }
 
-        // otherwise, the player isn't in an existing claim!
+        handleMainClaim(player, playerData, clickedBlock);
+        return true;
+    }
 
-        // if he hasn't already start a claim with a previous shovel action
-        Location lastShovelLocation = playerData.lastShovelLocation;
-        GriefPrevention.AddLogEntry("[GP Debug] lastShovelLocation: " + (lastShovelLocation == null ? "null" : lastShovelLocation.getX() + "," + lastShovelLocation.getY() + "," + lastShovelLocation.getZ()), CustomLogEntryTypes.Debug, false);
-        if (lastShovelLocation == null) {
-            GriefPrevention.AddLogEntry("[GP Debug] Starting new claim (lastShovelLocation is null)", CustomLogEntryTypes.Debug, false);
-            // if claims are not enabled in this world and it's not an administrative claim,
-            // display an error message and stop
+    /** Common creation path for both hand events and legacy packet clicks. */
+    void handleMainClaim(Player player, PlayerData data, Block block) {
+        Location first = data.lastShovelLocation;
+        if (first != null && !block.getWorld().equals(first.getWorld())) {
+            data.lastShovelLocation = null;
+            first = null;
+        }
+
+        boolean admin = data.shovelMode == ShovelMode.Admin || data.shovelMode == ShovelMode.Admin3D;
+        boolean volume = data.shovelMode == ShovelMode.Basic3D || data.shovelMode == ShovelMode.Admin3D;
+        // Recheck player limits on the second click too. Another claim could have
+        // been created or transferred while the first corner was selected.
+        if (first == null || !admin) {
             if (!instance.claimsEnabledForWorld(player.getWorld())) {
                 GriefPrevention.sendMessage(player, TextMode.Err, Messages.ClaimsDisabledWorld);
-                return true;
+                return;
             }
-
-            // if he's at the claim count per player limit already and doesn't have
-            // permission to bypass, display an error message
-            if (instance.isAtClaimCountLimit(player, playerData)) {
+            if (instance.isAtClaimCountLimit(player, data)) {
                 GriefPrevention.sendMessage(player, TextMode.Err, Messages.ClaimCreationFailedOverClaimCountLimit);
-                return true;
+                return;
             }
-
-            ClaimToolSelection.startClaim(player, playerData, clickedBlock);
+        }
+        if (first == null) {
+            ClaimToolSelection.startClaim(player, data, block);
+            return;
+        }
+        if (data.inPvpCombat()) {
+            GriefPrevention.sendRateLimitedErrorMessage(player, Messages.NoClaimDuringPvP);
+            return;
         }
 
-        // otherwise, he's trying to finish creating a claim by setting the other
-        // boundary corner
-        else {
-            GriefPrevention.AddLogEntry("[GP Debug] Entered else block - finishing claim", CustomLogEntryTypes.Debug, false);
-            // if last shovel location was in a different world, assume the player is
-            // starting the create-claim workflow over
-            if (!lastShovelLocation.getWorld().equals(clickedBlock.getWorld())) {
-                playerData.lastShovelLocation = null;
-                this.playerEventHandler.onPlayerInteract(event);
-                return true;
+        if (!admin) {
+            long width = Math.abs((long) first.getBlockX() - block.getX()) + 1;
+            long length = Math.abs((long) first.getBlockZ() - block.getZ()) + 1;
+            if (width > Integer.MAX_VALUE || length > Integer.MAX_VALUE) {
+                GriefPrevention.sendMessage(player, TextMode.Err, Messages.CreateClaimInsufficientBlocks,
+                        String.valueOf(Integer.MAX_VALUE));
+                return;
             }
-
-            // apply pvp rule
-            if (playerData.inPvpCombat()) {
-                GriefPrevention.sendRateLimitedErrorMessage(player, Messages.NoClaimDuringPvP);
-                return true;
-            }
-
-            // apply minimum claim dimensions rule
-            int newWidth;
-            int newHeight;
-
-            GriefPrevention.AddLogEntry("[GP Debug] Calculating claim dimensions", CustomLogEntryTypes.Debug, false);
-            try
-            {
-                newWidth = Math.abs(Math.subtractExact(lastShovelLocation.getBlockX(), clickedBlock.getX())) + 1;
-                newHeight = Math.abs(Math.subtractExact(lastShovelLocation.getBlockZ(), clickedBlock.getZ())) + 1;
-                GriefPrevention.AddLogEntry("[GP Debug] Calculated dimensions: " + newWidth + "x" + newHeight, CustomLogEntryTypes.Debug, false);
-            }
-            catch (ArithmeticException e)
-            {
-                GriefPrevention.sendMessage(player, TextMode.Err, Messages.CreateClaimInsufficientBlocks, String.valueOf(Integer.MAX_VALUE));
-                playerData.lastShovelLocation = null;
-                playerData.claimSubdividing = null;
-                return true;
-            }
-
-            if (playerData.shovelMode != ShovelMode.Admin && playerData.shovelMode != ShovelMode.Admin3D) {
-                if (newWidth < instance.config_claims_minWidth
-                        || newHeight < instance.config_claims_minWidth) {
-                    // this IF block is a workaround for craftbukkit bug which fires two events for
-                    // one interaction
-                    if (newWidth != 1 && newHeight != 1) {
-                        GriefPrevention.sendMessage(player, TextMode.Err, Messages.NewClaimTooNarrow,
-                                String.valueOf(instance.config_claims_minWidth));
-                    }
-                    return true;
+            if (volume) {
+                long height = Math.abs((long) first.getBlockY() - block.getY()) + 1;
+                if (!GriefPrevention.check3DClaimSize(player, width, length, height)) return;
+            } else if (width < instance.config_claims_minWidth || length < instance.config_claims_minWidth) {
+                // Older CraftBukkit versions can fire both hand events for one click.
+                if (width != 1 && length != 1) {
+                    GriefPrevention.sendMessage(player, TextMode.Err, Messages.NewClaimTooNarrow,
+                            String.valueOf(instance.config_claims_minWidth));
                 }
-
-                int newArea = newWidth * newHeight;
-                if (newArea < instance.config_claims_minArea) {
-                    if (newArea != 1) {
-                        GriefPrevention.sendMessage(player, TextMode.Err, Messages.ResizeClaimInsufficientArea,
-                                String.valueOf(instance.config_claims_minArea));
-                    }
-                    return true;
-                }
+                return;
             }
 
-            UUID playerID = player.getUniqueId();
-
-            // if not an administrative claim, verify the player has enough claim blocks for
-            // this new claim
-            if (playerData.shovelMode != ShovelMode.Admin && playerData.shovelMode != ShovelMode.Admin3D) {
-                int newClaimArea = newWidth * newHeight;
-                int remainingBlocks = playerData.getRemainingClaimBlocks();
-                if (newClaimArea > remainingBlocks) {
-                    GriefPrevention.sendMessage(player, TextMode.Err, Messages.CreateClaimInsufficientBlocks,
-                            String.valueOf(newClaimArea - remainingBlocks));
-                    instance.dataStore.tryAdvertiseAdminAlternatives(player);
-                    return true;
+            // The price of a volume is its horizontal footprint, just like a 2D claim.
+            long area = width * length;
+            if (!volume && area < instance.config_claims_minArea) {
+                if (area != 1) {
+                    GriefPrevention.sendMessage(player, TextMode.Err, Messages.ResizeClaimInsufficientArea,
+                            String.valueOf(instance.config_claims_minArea));
                 }
+                return;
+            }
+            int remaining = data.getRemainingClaimBlocks();
+            if (area > remaining) {
+                GriefPrevention.sendMessage(player, TextMode.Err, Messages.CreateClaimInsufficientBlocks,
+                        String.valueOf(area - remaining));
+                dataStore.tryAdvertiseAdminAlternatives(player);
+                return;
+            }
+        }
+
+        int depth = volume ? 0 : instance.config_claims_claimsExtendIntoGroundDistance;
+        CreateClaimResult result = dataStore.createClaim(player.getWorld(),
+                first.getBlockX(), block.getX(), first.getBlockY() - depth, block.getY() - depth,
+                first.getBlockZ(), block.getZ(), admin ? null : player.getUniqueId(),
+                null, null, player, volume);
+        if (!result.succeeded || result.claim == null) {
+            if (result.claim != null) {
+                GriefPrevention.sendMessage(player, TextMode.Err, Messages.CreateClaimFailOverlapShort);
+                visualizeConflict(player, data, result.claim, block, result.claim.is3D());
+            } else if (result.denialMessage != null) {
+                GriefPrevention.sendMessage(player, TextMode.Err, result.denialMessage.get());
             } else {
-                playerID = null;
+                GriefPrevention.sendMessage(player, TextMode.Err, Messages.CreateClaimFailOverlapRegion);
             }
-
-            boolean is3dAdminClaim = playerData.shovelMode == ShovelMode.Admin3D;
-
-            // try to create a new claim
-            CreateClaimResult result = this.dataStore.createClaim(
-                    player.getWorld(),
-                    lastShovelLocation.getBlockX(), clickedBlock.getX(),
-                    is3dAdminClaim ? lastShovelLocation.getBlockY() : lastShovelLocation.getBlockY() - instance.config_claims_claimsExtendIntoGroundDistance,
-                    is3dAdminClaim ? clickedBlock.getY() : clickedBlock.getY() - instance.config_claims_claimsExtendIntoGroundDistance,
-                    lastShovelLocation.getBlockZ(), clickedBlock.getZ(),
-                    playerID,
-                    null, null,
-                    player,
-                    is3dAdminClaim);
-
-            // if it didn't succeed, tell the player why
-            if (!result.succeeded || result.claim == null) {
-                if (result.claim != null) {
-                    GriefPrevention.sendMessage(player, TextMode.Err, Messages.CreateClaimFailOverlapShort);
-                    visualizeConflict(player, playerData, result.claim, clickedBlock, result.claim.is3D());
-                } else {
-                    GriefPrevention.sendMessage(player, TextMode.Err, Messages.CreateClaimFailOverlapRegion);
-                }
-
-                return true;
-            }
-
-            // otherwise, advise him on the /trust command and show him his new claim
-            else {
-                GriefPrevention.sendMessage(player, TextMode.Success, Messages.CreateClaimSuccess);
-                VisualizationType vizType = is3dAdminClaim ? VisualizationType.ADMIN_CLAIM_3D : VisualizationType.CLAIM;
-                BoundaryVisualization.visualizeClaim(player, result.claim, vizType, clickedBlock);
-                playerData.lastShovelLocation = null;
-
-                // if it's a big claim, tell the player about subdivisions
-                if (!player.hasPermission("griefprevention.adminclaims") && result.claim.getArea() >= 1000) {
-                    GriefPrevention.sendMessage(player, TextMode.Info, Messages.BecomeMayor, 200L);
-                    GriefPrevention.sendMessage(player, TextMode.Instr, Messages.SubdivisionVideo2, 201L,
-                            GriefPrevention.instance.dataStore.getMessage(player, Messages.SubdivisionVideoURL));
-                }
-
-                AutoExtendClaimTask.scheduleAsync(result.claim);
-            }
+            return;
         }
 
-        return true;
+        GriefPrevention.sendMessage(player, TextMode.Success, Messages.CreateClaimSuccess);
+        BoundaryVisualization.visualizeClaim(player, result.claim, VisualizationType.forClaim(result.claim), block);
+        data.lastShovelLocation = null;
+        if (!player.hasPermission("griefprevention.adminclaims") && result.claim.getArea() >= 1000) {
+            GriefPrevention.sendMessage(player, TextMode.Info, Messages.BecomeMayor, 200L);
+            GriefPrevention.sendMessage(player, TextMode.Instr, Messages.SubdivisionVideo2, 201L,
+                    dataStore.getMessage(player, Messages.SubdivisionVideoURL));
+        }
+        if (!volume) AutoExtendClaimTask.scheduleAsync(result.claim);
     }
 
     // ----------------------------------------------------------------------------------------

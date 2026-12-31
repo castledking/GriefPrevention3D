@@ -209,11 +209,30 @@ def shovel_tools(owner, visitor, send, wait, restart):
         chest(-3, 9, -2, False)
         chest(-1, 9, -3, True)
         print("Verified corner direction, unchanged preview access and immediate window closure", flush=True)
+
+        # The configured iron shovel creates a 5³ lower floor. The visitor owns the floor above it.
+        tp(owner, 32, 0)
+        tp(visitor, 32, 0, 8)
+        send("setblock 34 7 2 minecraft:stone")
+        send("setblock 33 7 0 minecraft:chest")
+        send("setblock 31 8 0 minecraft:chest")
+        time.sleep(1.1)
+        expect_command(owner, "3dc", "3D basic claims mode active.")
+        click(30, 3, -2, "3D claim corner set.")
+        click(34, 7, 2, CREATED)
+        expect_command(visitor, "claim create 5 5 4", "3D claims must be at least 5")
+        expect_command(visitor, "claim create 5 5 5", CREATED)
+        expect_command(visitor, "claim blocks", "175 more blocks")
+        chest(33, 7, 0, False)
+        chest(31, 8, 0, True)
+        expect_command(owner, "claim extend up 1", "overlap")
+        print("Verified independently owned player floors and shared X/Z chest boundaries", flush=True)
         return
 
     tp(owner, 0, 0)
     expect_command(owner, "claimkit", KIT_RECEIVED)
     owner.wait_chat("Shovel returned to basic claims mode.")
+    expect_command(visitor, "claim mode basic3d", "3D player claims are disabled")
     expect_command(visitor, "sr", "Hold your claim tool")
     expect_command(visitor, "3dac", NO_PERMISSION)
     expect_command(owner, "bc", "Returned to basic")
@@ -560,7 +579,7 @@ def exercise(owner, visitor, send, wait, restart, *, vanilla=False):
     probe("platform")
     send("tp ForgeVisitor 23 6 7")
     visitor.wait(lambda: visitor.loc[0] == 23.5, "rail teleport")
-    command("claim 3d 2 5", CREATED, visitor)
+    command("claim create 5 5 5", CREATED, visitor)
     command("claim sub 1 2", "§aSubdivision created!", visitor)
     command("restrictsubclaim", "§aThis subclaim's permissions will no longer inherit", visitor)
     command("claim abandon", ABANDONED, visitor)
@@ -1001,7 +1020,8 @@ def main():
         data.mkdir(parents=True)
         (data / "identity.mode").write_text("name\n")
         (data / "config.yml").write_text("GriefPrevention:\n  Claims:\n    MinimumWidth: 1\n"
-                                         "    MinimumArea: 1\n    ShapedMinimumArea: 1\n")
+                                         "    MinimumArea: 1\n    ShapedMinimumArea: 1\n"
+                                         "    Allow3DClaims: true\n    Minimum3DClaimSize: 3\n")
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
@@ -1023,6 +1043,7 @@ def main():
                 check_data(root, first_boot=not restart)
                 if not restart:
                     with (data / "config.yml").open("a") as config:
+                        config.write("    Allow3DClaims: true\n")
                         config.write("    InvestigationTool: 345\n    ModificationTool: IRON_SHOVEL\n")
                         config.write("    ClaimKitDelay: 0\n    ClaimKit: ['IRON_SHOVEL 1', '345 1']\n")
             print("PASS Forge 1614 shovel tools and restart")

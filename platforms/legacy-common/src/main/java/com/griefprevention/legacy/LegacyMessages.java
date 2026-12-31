@@ -207,6 +207,23 @@ public final class LegacyMessages implements LegacyClaims.MessageRenderer
         return message(key.key(), key.defaultValue(), args);
     }
 
+    /** The mode reminder shown when equipping the shovel. Other modes keep their existing instructions. */
+    public String equipMode(LegacyShovelMode mode)
+    {
+        switch (mode)
+        {
+            case BASIC_3D: return basic3DMode();
+            case ADMIN: return text(MessageKey.ADMIN_CLAIMS_MODE);
+            case BASIC: return message("ShovelBasicClaimMode", "Shovel returned to basic claims mode.");
+            default: return null;
+        }
+    }
+
+    public String basic3DMode()
+    {
+        return message("Basic3DClaimsMode", "3D basic claims mode active. Use your shovel to mark two opposite corners at different heights. Use /basicclaims to exit.");
+    }
+
     @Override
     public String render(String key, String fallback, Object... args)
     {
@@ -234,6 +251,9 @@ public final class LegacyMessages implements LegacyClaims.MessageRenderer
             case "2d": return INSTRUCTION + text(MessageKey.SUBDIVISION_MODE);
             case "3d": return INSTRUCTION + text(MessageKey.SUBDIVISION_MODE_3D);
             case "subvideo": return INSTRUCTION + text(MessageKey.SUBDIVISION_VIDEO_2, text(MessageKey.SUBDIVISION_VIDEO_URL));
+            case "basic3d": return SUCCESS + basic3DMode();
+            case "disabled3dclaims": return ERROR + message("Claims3DDisabled", fallback);
+            case "minimum3d": return ERROR + message("Minimum3DClaimSize", fallback, args);
             case "admin3d": return SUCCESS + message("_3DAdminClaimsMode", fallback);
             case "shaped": return INSTRUCTION + text(MessageKey.SHAPED_CLAIMS_MODE);
             case "shapedsubdivide": return INSTRUCTION + text(MessageKey.SHAPED_SUBDIVISION_MODE);

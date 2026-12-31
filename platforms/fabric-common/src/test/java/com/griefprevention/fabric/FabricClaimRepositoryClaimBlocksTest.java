@@ -80,6 +80,39 @@ class FabricClaimRepositoryClaimBlocksTest
     }
 
     @Test
+    void stackedOwnersHaveSeparateBoundariesAndBalancesAfterReload() throws Exception
+    {
+        Path folder = currentDataStore("\n100\n0\ntrue\n", "GriefPrevention:\n  Claims:\n    InitialBlocks: 100\n");
+        FabricClaimRepository claims = new FabricClaimRepository(folder, LogManager.getLogger("test"));
+        UUID guest = UUID.randomUUID();
+        ClaimBounds tunnel = ClaimBounds.rectangle(-18, -5, 3, -14, -1, 7);
+        ClaimBounds shop = ClaimBounds.rectangle(-18, 0, 3, -14, 4, 7);
+        long lower = claims.createPlayerVolume("world", tunnel, OWNER, null).createdClaim().id();
+        long upper = claims.createPlayerVolume("world", shop, guest, null).createdClaim().id();
+        claims.reload();
+
+        for (boolean ignoreY : new boolean[]{true, false})
+        {
+            assertEquals(OWNER, claims.findClaimAt("world", -16, -1, 4, ignoreY, false).orElseThrow().ownerId());
+            assertEquals(guest, claims.findClaimAt("world", -16, 0, 4, ignoreY, false).orElseThrow().ownerId());
+            assertFalse(claims.findClaimAt("world", -16, -6, 4, ignoreY, false).isPresent());
+            assertFalse(claims.findClaimAt("world", -16, 5, 4, ignoreY, true).isPresent());
+        }
+        assertEquals(75, claims.claimBlockBalance(OWNER).remaining());
+        assertEquals(75, claims.claimBlockBalance(guest).remaining());
+        ClaimBounds overlap = ClaimBounds.rectangle(-18, -8, 3, -14, 0, 7);
+        assertEquals(upper, claims.updateClaimBounds(lower, overlap, null).overlappingClaim().id());
+        assertEquals(tunnel, claims.getClaim(lower).orElseThrow().bounds());
+        ClaimBounds taller = ClaimBounds.rectangle(-18, -8, 3, -14, -1, 7);
+        assertNotNull(claims.updateClaimBounds(lower, taller, null).updatedClaim());
+        assertEquals(75, claims.claimBlockBalance(OWNER).remaining());
+        claims.deleteClaim(lower, null);
+        assertEquals(100, claims.claimBlockBalance(OWNER).remaining());
+        assertEquals(75, claims.claimBlockBalance(guest).remaining());
+        assertEquals(shop, claims.getClaim(upper).orElseThrow().bounds());
+    }
+
+    @Test
     void malformedPlayerRecordPreventsClaimMutationAndIsNeverOverwritten() throws Exception
     {
         String malformed = "\nnot-a-number\n0\n\n";

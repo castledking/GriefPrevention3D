@@ -18,6 +18,7 @@
 
 package me.ryanhamshire.GriefPrevention;
 
+import com.griefprevention.claims.ClaimDimensions;
 import com.google.common.cache.CacheBuilder;
 import com.google.common.collect.MapMaker;
 import com.griefprevention.api.ClaimToolHandlerRegistry;
@@ -265,6 +266,8 @@ public class GriefPrevention extends JavaPlugin {
     public boolean config_claims_allowPvETrust; // whether /pvetrust and PvE (creature) combat trust in claims are enabled
     public boolean config_claims_allowShapedSubClaims; // whether shaped subdivisions may be created inside claims
     public boolean config_claims_allow3DSubdivisions; // whether 3D height-limited subdivisions are enabled
+    public boolean config_claims_allow3DClaims;
+    public int config_claims_minimum3DClaimSize;
     public boolean config_claims_allow3DAdminClaims; // whether 3D height-limited admin claims are enabled
     public boolean config_claims_useClaimSelectSessions; // whether selected resize corners become command targets
     public boolean config_claims_useClaimSelectedMessages; // whether selected-claim command help replaces ResizeStart
@@ -1281,6 +1284,8 @@ public class GriefPrevention extends JavaPlugin {
             false
         );
         this.config_claims_allow3DSubdivisions = config.getBoolean("GriefPrevention.Claims.Allow3DSubdivisions", true);
+        this.config_claims_allow3DClaims = config.getBoolean("GriefPrevention.Claims.Allow3DClaims", false);
+        this.config_claims_minimum3DClaimSize = Math.max(1, config.getInt("GriefPrevention.Claims.Minimum3DClaimSize", ClaimDimensions.DEFAULT_MINIMUM_3D));
         this.config_claims_allow3DAdminClaims = config.getBoolean("GriefPrevention.Claims.Allow3DAdminClaims", true);
         this.config_claims_useClaimSelectSessions = config.getBoolean(
             "GriefPrevention.Claims.UseClaimSelectSessions",
@@ -1744,6 +1749,8 @@ public class GriefPrevention extends JavaPlugin {
         outConfig.set("GriefPrevention.Claims.AllowPvETrust", this.config_claims_allowPvETrust);
         outConfig.set("GriefPrevention.Claims.AllowShapedSubClaims", this.config_claims_allowShapedSubClaims);
         outConfig.set("GriefPrevention.Claims.Allow3DSubdivisions", this.config_claims_allow3DSubdivisions);
+        outConfig.set("GriefPrevention.Claims.Allow3DClaims", this.config_claims_allow3DClaims);
+        outConfig.set("GriefPrevention.Claims.Minimum3DClaimSize", this.config_claims_minimum3DClaimSize);
         outConfig.set("GriefPrevention.Claims.Allow3DAdminClaims", this.config_claims_allow3DAdminClaims);
         outConfig.set("GriefPrevention.Claims.UseClaimSelectSessions", this.config_claims_useClaimSelectSessions);
         outConfig.set("GriefPrevention.Claims.UseClaimSelectedMessages", this.config_claims_useClaimSelectedMessages);
@@ -2084,6 +2091,10 @@ public class GriefPrevention extends JavaPlugin {
             boolean kitEnabled = !aliasesEnabled || (this.commandAliases.isStandaloneEnabled() &&
                 (kit == null || (kit.isEnabled() && kit.getStandalone().stream().anyMatch("claimkit"::equalsIgnoreCase))));
             syncOptionalCommand(commandMap, knownCommands, prefix, "claimkit", kitEnabled);
+            CommandAliasConfiguration.Subcommand mode = claimRoot == null ? null : claimRoot.getSubcommand("mode");
+            boolean basic3dEnabled = !aliasesEnabled || (claimEnabled && this.commandAliases.isStandaloneEnabled()
+                && (mode == null || (mode.isEnabled() && mode.getStandalone().stream().anyMatch("3dbasicclaims"::equalsIgnoreCase))));
+            syncOptionalCommand(commandMap, knownCommands, prefix, "3dbasicclaims", basic3dEnabled);
         } catch (Exception e) {
             this.getLogger().warning("Failed to sync alias root commands: " + e.getMessage());
         }
@@ -2749,6 +2760,9 @@ public class GriefPrevention extends JavaPlugin {
             GriefPrevention.sendMessage(player, TextMode.Success, Messages._3DAdminClaimsMode);
 
             return true;
+        }
+        else if (cmd.getName().equalsIgnoreCase("3dbasicclaims") && player != null) {
+            return handleModeCommand(player, new String[]{"basic3d"});
         }
         // basicclaims
         else if (cmd.getName().equalsIgnoreCase("basicclaims") && player != null) {
@@ -5493,6 +5507,23 @@ public class GriefPrevention extends JavaPlugin {
         return true;
     }
 
+    /** Check again on placement and resize in case access changed during a selection. */
+    public static boolean check3DClaims(@NotNull Player player) {
+        if (!instance.config_claims_allow3DClaims) {
+            sendMessage(player, TextMode.Err, Messages.Claims3DDisabled);
+            return false;
+        }
+        return checkCommandPermission(player, "griefprevention.claims")
+            && checkCommandPermission(player, "griefprevention.3dclaims");
+    }
+
+    public static boolean check3DClaimSize(@NotNull Player player, long width, long length, long height) {
+        int minimum = instance.config_claims_minimum3DClaimSize;
+        if (ClaimDimensions.meetsMinimum(width, length, height, minimum)) return true;
+        sendMessage(player, TextMode.Err, Messages.Minimum3DClaimSize, String.valueOf(minimum));
+        return false;
+    }
+
     public boolean handleModeCommand(CommandSender sender, String[] args) {
         if (!(sender instanceof Player)) return false;
         Player player = (Player) sender;
@@ -5512,6 +5543,16 @@ public class GriefPrevention extends JavaPlugin {
         }
 
         switch (args[0].toLowerCase()) {
+            case "basic3d":
+                if (!check3DClaims(player)) return true;
+                ClaimToolInteractionState.clearMergeSelection(playerData);
+                playerData.shovelMode = ShovelMode.Basic3D;
+                playerData.claimSubdividing = null;
+                playerData.claimResizing = null;
+                playerData.lastShovelLocation = null;
+                playerData.setClaimEditorSession(null);
+                GriefPrevention.sendMessage(player, TextMode.Success, Messages.Basic3DClaimsMode);
+                break;
             case "basic":
                 if (!checkCommandPermission(player, "griefprevention.basicclaims")) return true;
                 playerData.shovelMode = ShovelMode.Basic;
@@ -6896,8 +6937,8 @@ public class GriefPrevention extends JavaPlugin {
      * @param delayInTicks how long to wait before capturing and restoring, giving players time to move away
      */
     public void restoreClaim(Claim claim, long delayInTicks) {
-        // admin claims aren't automatically cleaned up when deleted or abandoned
-        if (claim.isAdminClaim()) return;
+        // Chunk-wide terrain restoration cannot be confined to one owner's floor.
+        if (claim.isAdminClaim() || claim.is3D()) return;
 
         // it's too expensive to do this for huge claims
         if (claim.getArea() > 10000 || claim.getWidth() > 250 || claim.getHeight() > 250) return;

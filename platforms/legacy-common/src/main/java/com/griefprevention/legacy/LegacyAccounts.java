@@ -71,6 +71,7 @@ final class LegacyAccounts
                     + (shovel ? "  VisualizationTicks: 200\n" : "") + "  Claims:\n    InitialBlocks: 100\n"
                     + "    BlocksAccruedPerHour: 100\n    MaxAccruedBlocks: 80000\n    MaximumNumberOfClaimsPerPlayer: 0\n"
                     + "    MinimumWidth: 5\n    MinimumArea: 100\n    ShapedMinimumWidth: 1\n    ShapedMinimumArea: 25\n"
+                    + "    Allow3DClaims: false\n    Minimum3DClaimSize: 5\n"
                     + "    Allow3DSubdivisions: true\n    AllowNestedSubClaims: true\n"
                     + "    AllowShapedClaims: true\n    AllowShapedSubClaims: true\n"
                     + (shovel ? "    InvestigationTool: STICK\n    ModificationTool: GOLDEN_SHOVEL\n"

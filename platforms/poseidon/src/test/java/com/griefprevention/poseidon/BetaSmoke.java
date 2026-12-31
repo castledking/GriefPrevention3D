@@ -122,7 +122,8 @@ public final class BetaSmoke implements Closeable
     {
         LegacyClaims.checkIdentityMode(data, false);
         Files.write(data.resolve("config.yml"), ("GriefPrevention:\n  Locale: en\n  Claims:\n"
-                + "    InvestigationTool: STICK\n    MinimumWidth: 1\n    MinimumArea: 1\n    ShapedMinimumArea: 1\n")
+                + "    InvestigationTool: STICK\n    MinimumWidth: 1\n    MinimumArea: 1\n    ShapedMinimumArea: 1\n"
+                + "    Allow3DClaims: true\n    Minimum3DClaimSize: 4\n")
                 .getBytes(StandardCharsets.UTF_8));
     }
 
@@ -517,6 +518,25 @@ public final class BetaSmoke implements Closeable
         drawingModes(observer);
         command("/abandonclaim", "§aClaim abandoned.");
 
+        command("/gpfixture mainheight", "ready=mainheight");
+        command("/3dc", "3D basic claims mode active.");
+        ground(79, 98, 284, "3D claim corner set.");
+        command("/gpfixture denymain", "ready=denymain");
+        toolClick(83, 103, 102, 284, "You don't have permission");
+        command("/claim mode basic3d", "You don't have permission");
+        command("/claim create 5 5 5", "You don't have permission");
+        command("/gpfixture allowvolume", "ready=allowvolume");
+        command("/claim mode basic3d", "3D basic claims mode active.");
+        ground(79, 98, 284, "3D claim corner set.");
+        toolClick(83, 103, 102, 284, "Claim created!");
+        command("/claimslist", ": x79, z98(-25 blocks)");
+        observer.build("81 98 100", true);
+        observer.build("81 99 100", false);
+        observer.build("81 103 100", false);
+        observer.build("81 104 100", true);
+        command("/abandonclaim", "§aClaim abandoned.");
+        System.out.println("PASS player 3D shovel, permission revocation, footprint and inclusive heights");
+
         command("/shapedclaim", "Shaped claim mode.");
         drawL("Shaped claim created!");
         observer.build("80 101 101", false);
@@ -904,7 +924,7 @@ public final class BetaSmoke implements Closeable
         guest.openWindow(104, 98, 54);
         guest.slot(0, 3, true);
         owner.checkResult("window", "diamonds=", "0,5 player=0 cursor=3");
-        owner.command("/claim 3d 3 4", "§aClaim created!");
+        owner.command("/claim create 7 7 4", "§aClaim created!");
         guest.verifyClosed(27, 5, "window", "0,5 player=3 cursor=0");
         List<String> volume = new ArrayList<>();
         for (int x = 97; x <= 103; x++)
@@ -915,6 +935,7 @@ public final class BetaSmoke implements Closeable
                             + (y == 100 || y == 103 ? 1 : 0);
                     if (faces >= 2) volume.add(x + "," + y + "," + z + "=41:0");
                 }
+        owner.verifyMarkers("3D creation", volume, guest);
         owner.send(new Packet3Chat("/claim show"));
         owner.verifyMarkers("3D", volume, guest);
         guest.blockWindow(owner, 54, 27);

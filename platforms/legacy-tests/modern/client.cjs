@@ -2,6 +2,17 @@
 const protocol = require('minecraft-protocol')
 const [version, port, phase, mode] = process.argv.slice(2)
 const commands = phase === 'create' ? [['/claim create 5', /claim created/i]] : [['/claimslist', /879 blocks/i]]
+if (mode === '--player-3d') {
+  commands.length = 0
+  if (phase === 'create') {
+    commands.push(['/claim mode basic3d', /3d basic claims mode active/i],
+      ['/3dc', /3d basic claims mode active/i], ['/claim create 5 5 4', /at least 5 blocks/i],
+      ['/claim create 5 5 5', /claim created/i], ['/claimslist', /975 blocks/i])
+  } else {
+    commands.push(['/claimslist', /975 blocks/i], ['/claim create 10 10', /overlap/i],
+      ['/abandonclaim', /1000 available/i], ['/claim create 12 10', /claim created/i], ['/claimslist', /880 blocks/i])
+  }
+}
 if (mode === '--claim-kit') {
   if (phase === 'create') commands.push(['/claimkit', /you received your claim kit/i])
   commands.push(['/claim kit', /you can claim another kit in /i])

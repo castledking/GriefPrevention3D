@@ -6,6 +6,7 @@ import com.griefprevention.visualization.VisualizationType;
 import me.ryanhamshire.GriefPrevention.events.StartClaimCreationEvent;
 import me.ryanhamshire.GriefPrevention.events.StartClaimResizeEvent;
 import me.ryanhamshire.GriefPrevention.events.StartSubdivideClaimCreationEvent;
+import me.ryanhamshire.GriefPrevention.util.BoundingBox;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -23,7 +24,9 @@ import org.bukkit.plugin.PluginManager;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.mockito.MockedStatic;
@@ -115,6 +118,106 @@ class ClaimToolStartEventTest {
         when(claim.parent.getCornerIndexAt(4, 7)).thenReturn(-1);
         when(store.getClaimAt(location, false, null)).thenReturn(claim);
         return claim;
+    }
+
+    private void enableBasic3D() {
+        GriefPrevention plugin = GriefPrevention.instance;
+        plugin.config_claims_allow3DClaims = true;
+        plugin.config_claims_minimum3DClaimSize = 5;
+        plugin.config_claims_minWidth = 10;
+        plugin.config_claims_minArea = 100;
+        plugin.config_claims_claimsExtendIntoGroundDistance = 5;
+        when(player.hasPermission("griefprevention.claims")).thenReturn(true);
+        when(player.hasPermission("griefprevention.3dclaims")).thenReturn(true);
+        when(world.getMaxHeight()).thenReturn(320);
+        data.shovelMode = ShovelMode.Basic3D;
+        data.playerID = player.getUniqueId();
+        data.setAccruedClaimBlocks(25);
+        data.setBonusClaimBlocks(0);
+        store.claims = new ArrayList<>();
+    }
+
+    private void aimAt(int x, int y, int z) {
+        when(block.getLocation()).thenReturn(new Location(world, x, y, z));
+        when(block.getX()).thenReturn(x);
+        when(block.getY()).thenReturn(y);
+        when(block.getZ()).thenReturn(z);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = EquipmentSlot.class, names = {"HAND", "OFF_HAND"})
+    @NullSource
+    void playerVolumeUsesExactCornersAndChargesOnlyItsFootprint(EquipmentSlot hand) {
+        enableBasic3D();
+        new EquipShovelProcessingTask(player);
+        assertEquals(ShovelMode.Basic3D, data.shovelMode);
+        // A height-blind lookup would select the owner of the floor below.
+        when(store.getClaimAt(location, true, null)).thenReturn(mock(Claim.class));
+        CreateClaimResult result = new CreateClaimResult();
+        result.succeeded = true;
+        result.claim = mock(Claim.class);
+        when(result.claim.is3D()).thenReturn(true);
+        when(store.createClaim(world, 4, 8, 64, 60, 7, 11, data.playerID, null, null, player, true))
+                .thenReturn(result);
+        try (MockedStatic<BoundaryVisualization> markers = mockStatic(BoundaryVisualization.class)) {
+            click(hand);
+            verify(events).callEvent(isA(StartClaimCreationEvent.class));
+            assertEquals(location, data.lastShovelLocation);
+            markers.verify(() -> BoundaryVisualization.visualizeArea(eq(player), any(BoundingBox.class),
+                    eq(VisualizationType.INITIALIZE_ZONE_3D), eq(64)));
+            aimAt(8, 60, 11);
+            click(hand);
+            verify(store).createClaim(world, 4, 8, 64, 60, 7, 11, data.playerID, null, null, player, true);
+            assertNull(data.lastShovelLocation);
+            markers.verify(() -> BoundaryVisualization.visualizeClaim(player, result.claim, VisualizationType.CLAIM_3D, block));
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"7,68,11,25", "8,67,11,25", "8,68,10,25", "8,68,11,24", "65539,68,65542,25"})
+    void invalidVolumeOrUnpaidFootprintKeepsFirstCorner(int x, int y, int z, int balance) {
+        enableBasic3D();
+        data.setAccruedClaimBlocks(balance);
+        data.lastShovelLocation = location;
+        aimAt(x, y, z);
+        click(EquipmentSlot.HAND);
+        verify(store, never()).createClaim(any(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
+                any(), any(), any(), any(), anyBoolean());
+        assertEquals(location, data.lastShovelLocation);
+    }
+
+    @Test
+    void revokedPermissionAndConfigChangesCancelPendingVolumes() {
+        enableBasic3D();
+        data.lastShovelLocation = location;
+        aimAt(8, 68, 11);
+        when(player.hasPermission("griefprevention.3dclaims")).thenReturn(false);
+        click(EquipmentSlot.HAND);
+        assertNull(data.lastShovelLocation);
+        assertEquals(ShovelMode.Basic, data.shovelMode);
+        enableBasic3D();
+        data.lastShovelLocation = location;
+        GriefPrevention.instance.config_claims_allow3DClaims = false;
+        click(EquipmentSlot.HAND);
+        assertNull(data.lastShovelLocation);
+        assertEquals(ShovelMode.Basic, data.shovelMode);
+        verify(store, never()).createClaim(any(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
+                any(), any(), any(), any(), anyBoolean());
+    }
+
+    @Test
+    void playerVolumeResizeSelectsTheActualFloorAndPreservesTheOppositeCorner() {
+        enableBasic3D();
+        Claim selected = claimAtClick(true);
+        selected.parent = null;
+        try (MockedStatic<BoundaryVisualization> markers = mockStatic(BoundaryVisualization.class)) {
+            click(EquipmentSlot.HAND);
+            assertSame(selected, data.claimResizing);
+            markers.verify(() -> BoundaryVisualization.visualizeClaim(player, selected, VisualizationType.CLAIM_3D, block));
+            aimAt(2, 59, 6);
+            click(EquipmentSlot.HAND);
+            verify(store).resizeClaimWithChecks(player, data, 2, 17, 59, 70, 6, 19);
+        }
     }
 
     @ParameterizedTest

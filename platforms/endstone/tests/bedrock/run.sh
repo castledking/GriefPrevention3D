@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build before entering the isolated network. Never enable offline mode on the input server.
 set -euo pipefail
-if [[ $# != 2 && ( $# != 3 || ( "${3:-}" != --fire && "${3:-}" != --automation && "${3:-}" != --carts ) ) ]]; then
-  echo "Usage: bash $0 <stock Endstone server directory> <GP3D wheel> [--fire|--automation|--carts]" >&2
+if [[ $# != 2 && ( $# != 3 || ! "${3:-}" =~ ^--(fire|automation|carts|player-3d)$ ) ]]; then
+  echo "Usage: bash $0 <stock Endstone server directory> <GP3D wheel> [--fire|--automation|--carts|--player-3d]" >&2
   exit 2
 fi
 
@@ -13,6 +13,7 @@ suite=smoke.py
 if [[ ${3:-} == --fire ]]; then suite=fire.py; fi
 if [[ ${3:-} == --automation ]]; then suite=automation.py; fi
 if [[ ${3:-} == --carts ]]; then suite=carts.py; fi
+if [[ ${3:-} == --player-3d ]]; then suite=volumes.py; fi
 grep -qx '26.71' "$base/version.txt"
 [[ "$wheel" == */endstone_griefprevention3d-*.whl ]]
 

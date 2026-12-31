@@ -18,6 +18,8 @@ node "$runner" 1.21.11 /path/to/paper-1.21.11.jar "$plugin" "$eula" /path/to/jdk
 
 Each invocation starts a fresh offline server on a dynamically selected `127.0.0.1` port. It grants 500 bonus blocks to the owner and uses the default English messages and claim costs. Two protocol clients create a claim and test chest access and precise armor stand interactions before and after container and build trust. The runner restarts the server, verifies persisted equipment and permissions, revokes access, resizes with a golden shovel, inspects ownership with a stick and abandons the claim.
 
+Append `--player-3d` to a standard Node run to create an 11×11×5 lower claim with a second owner's 5×5×5 claim directly above it. The test repeats the trust, inventory, entity and restart checks, then extends and abandons the lower claim and verifies the upper owner's balance. The Python 26.x scenario below also tests shovel creation and changing the settings while the server is running.
+
 In the standard run the guest shift-clicks three diamonds from a chest after restart and tries to take five more from the same open window after revocation. The owner opens the chest independently to verify the five remain. After abandonment the guest reopens it to verify exactly three in their own inventory. Spigot 1.8.8, Paper, Purpur and Folia 1.21.11 passed this check. The separate Folia region and concurrency scenarios keep their own fixtures.
 
 The initial teleport loads the home chunk. Previously the test tried to fill a floor spanning four chunks. Paper could report an unloaded position and later disconnect the player for floating. The runner now fills a 13 × 13 floor entirely inside the destination chunk and requires the server to confirm all 169 blocks before placing the chest. Flight settings remain unchanged.
@@ -112,6 +114,12 @@ The owner gets the shovel and stick from `/claimkit`. The default one-day cooldo
 For [#18](https://github.com/castledking/GriefPrevention3D/issues/18), run the same command with `--glow-cleanup` on Paper 26.4.1 or `--glow-cleanup canvas` on Canvas 26.3. For Canvas, supply that server's directory with `cache/mojang_26.3.jar`. Both runs use disposable worlds with glow and anti-cheat compatibility enabled.
 
 The first player keeps the claim loaded while its owner teleports away and disconnects. All twelve GP3D displays must disappear from the server. The test then saves a marker with the old GP3D tags and a control display with only a partial tag match. Only the control should survive loading the chunk after restart. Finally, the owner inspects the claim, teleports to X 5000 and Z 5000, verifies the chunk unloaded, and returns before the one-minute timeout. The first stick click back must draw twelve fresh glowing markers.
+
+### Player-owned 3D main claims
+
+Add `--player-3d` to the Paper 26.4.1 command or use `--player-3d purpur` with a Purpur 26.3 server directory. Two players without operator status each start with 1,000 claim blocks. On both boots the shared [client scenario](../modern/client26.py) checks a downward piston and falling water against the ceiling between owners, with controls for movement inside one claim and water outside both. The test checks the default denial, enables `GriefPrevention.Claims.Allow3DClaims` in the temporary world and reloads the configuration. It checks the five-block minimum on each axis, the ordinary 100-block minimum for 2D claims and a request costing 25 blocks over budget. It rejects a one-layer overlap and puts two independent `/claim create 5 5 5` claims at the same X and Z. Each owner must have 975 blocks left. Vertical extensions must keep the same cost, respect the minimum height and stop before reaching another owner.
+
+The players open chests on either side of the shared boundary at Y −56 and −55. The test checks private access, container trust across restart, revocation and independent refunds. It also checks overlap in both directions between a full-height 11 × 10 rectangle and a 3D claim. Finally, one player switches modes with `/3dbasicclaims`, `/3dclaims`, `/basicclaims3d` and `/3dc`, then uses two golden shovel clicks to make a 5 × 5 × 5 main claim. The other player claims the space above it.
 
 ### Shaped 3D subdivisions
 

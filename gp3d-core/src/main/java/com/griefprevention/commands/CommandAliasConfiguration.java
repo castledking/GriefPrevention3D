@@ -10,6 +10,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -62,6 +63,17 @@ public final class CommandAliasConfiguration {
     public static @NotNull CommandAliasConfiguration load(@NotNull Path file, @NotNull Logger logger) {
         Map<String, Object> userConfig = loadYaml(file, logger);
         Map<String, Object> defaultConfig = loadDefaultYaml();
+        // Lists replace defaults. Let a stock pre-basic3d installation pick up the new
+        // shortcuts without replacing a custom list, an explicit [] or server translations.
+        Map<String, Object> subcommands = getMap(userConfig, "subcommands");
+        Map<String, Object> claim = subcommands == null ? null : getMap(subcommands, "claim");
+        Map<String, Object> mode = claim == null ? null : getMap(claim, "mode");
+        if (mode != null && Arrays.asList("basicclaims", "shapedclaims", "shapedclaim").equals(mode.get("standalone"))) {
+            Map<String, Object> arguments = getMap(mode, "arguments");
+            Map<String, Object> argument = arguments == null ? null : getMap(arguments, "mode");
+            Map<String, Object> options = argument == null ? null : getMap(argument, "options");
+            if (options != null && !options.containsKey("basic3d")) mode.remove("standalone");
+        }
         return build(mergeConfigurations(defaultConfig, userConfig), logger);
     }
 

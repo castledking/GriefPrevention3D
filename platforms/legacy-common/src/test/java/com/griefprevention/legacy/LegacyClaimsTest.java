@@ -34,6 +34,7 @@ class LegacyClaimsTest
         Path config = folder.resolve("config.yml");
         if (Files.notExists(config))
             Files.write(config, Arrays.asList("GriefPrevention:", "  Claims:",
+                    "    Allow3DClaims: true", "    Minimum3DClaimSize: 1",
                     "    MinimumWidth: 1", "    MinimumArea: 1", "    ShapedMinimumArea: 1"));
     }
 

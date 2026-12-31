@@ -1091,7 +1091,7 @@ public abstract class DataStore {
     abstract void deleteClaimFromSecondaryStorage(Claim claim);
 
     // gets the claim at a specific location
-    // ignoreHeight = TRUE means that a location UNDER an existing claim will return
+    // For ordinary claims, ignoreHeight = TRUE means a location UNDER an existing claim will return
     // the claim
     // cachedClaim can be NULL, but will help performance if you have a reasonable
     // guess about which claim the location is in
@@ -1108,7 +1108,7 @@ public abstract class DataStore {
      * of which claim is correct.
      *
      * @param location        the location
-     * @param ignoreHeight    whether to ignore the root claim's depth. 3D children keep their heights.
+     * @param ignoreHeight    whether to ignore depth. Player-owned volumes and 3D children keep their heights.
      * @param ignoreSubclaims whether to return the root even inside a subdivision
      * @param cachedClaim     the cached claim, if any
      * @return the claim containing the location or null if no claim exists there
@@ -1131,6 +1131,9 @@ public abstract class DataStore {
                     root = candidate;
                     break;
                 }
+                // Legacy callers also pass ignoreHeight for building, tools and trust commands.
+                // An owned volume must never claim the empty floors above or below it.
+                if (candidate.is3D() && !candidate.isAdminClaim()) continue;
                 // Only a height-agnostic inspection can fall back to a distant root.
                 if (root == null || candidate.getArea() < root.getArea()) root = candidate;
             }
@@ -1599,6 +1602,16 @@ public abstract class DataStore {
             bigz = z1;
         }
 
+        // Player volumes have explicit, inclusive endpoints. Never move a corner silently.
+        if (is3D && parent == null && ownerID != null && creatingPlayer != null) {
+            GriefPrevention plugin = GriefPrevention.instance;
+            int floor = Math.max(worldMinY, Math.max(plugin.getMinY(world), plugin.getMaxDepthForWorld(world)));
+            if (smally < floor || bigy >= GriefPrevention.getWorldMaxY(world)) {
+                result.denialMessage = () -> this.getMessage(creatingPlayer, Messages.ClaimDimensionsOutOfBounds);
+                return result;
+            }
+        }
+
         // If is3D is explicitly provided, use it. Otherwise auto-detect for subdivisions.
         boolean autoDetectIs3D = false;
         if (parent != null) {
@@ -1870,6 +1883,9 @@ public abstract class DataStore {
                 if (otherClaim.getOwnerID() != null && otherClaim.getOwnerID().equals(ownerUUID)) continue;
                 if (!otherClaim.getLesserBoundaryCorner().getWorld().equals(world)) continue;
 
+                if (newClaim.is3D() && otherClaim.is3D()
+                        && ((long) newClaim.getMinY() - otherClaim.getMaxY() > minDist
+                        || (long) otherClaim.getMinY() - newClaim.getMaxY() > minDist)) continue;
                 if (otherClaim.isNear(newClaim.lesserBoundaryCorner, minDist) || otherClaim.isNear(newClaim.greaterBoundaryCorner, minDist)) {
                     // Check if the nearby claim allows all neighbors to bypass
                     if (otherClaim.allowAllNeighbors) {
@@ -2029,6 +2045,15 @@ public abstract class DataStore {
         }
         while (secondClaim.parent != null) {
             secondClaim = secondClaim.parent;
+        }
+
+        // The polygon merge operates on entire columns. Never flatten an owned volume
+        // or discard a second floor's height, owner, or subdivisions during a merge.
+        if ((firstClaim.is3D() && !firstClaim.isAdminClaim()) || (secondClaim.is3D() && !secondClaim.isAdminClaim())) {
+            GriefPrevention.sendMessage(player, TextMode.Err, Messages.CannotMerge3DClaims);
+            ClaimToolInteractionState.clearMergeSelection(playerData);
+            playerData.shovelMode = ShovelMode.Basic;
+            return;
         }
 
         // Validate claims are in the same world
@@ -2821,8 +2846,8 @@ public abstract class DataStore {
             int newWidth;
             int newHeight;
             try {
-                newWidth = Math.abs(Math.subtractExact(newx1, newx2)) + 1;
-                newHeight = Math.abs(Math.subtractExact(newz1, newz2)) + 1;
+                newWidth = Math.toIntExact(Math.abs((long) newx1 - newx2) + 1);
+                newHeight = Math.toIntExact(Math.abs((long) newz1 - newz2) + 1);
             } catch (ArithmeticException e) {
                 GriefPrevention.sendMessage(player, TextMode.Err, Messages.ResizeNeedMoreBlocks,
                         String.valueOf(Integer.MAX_VALUE));
@@ -2832,7 +2857,12 @@ public abstract class DataStore {
             boolean smaller = newWidth < playerData.claimResizing.getWidth()
                     || newHeight < playerData.claimResizing.getHeight();
 
-            if (!player.hasPermission("griefprevention.adminclaims") && !playerData.claimResizing.isAdminClaim()
+            if (playerData.claimResizing.is3D() && !playerData.claimResizing.isAdminClaim()) {
+                if (!GriefPrevention.check3DClaims(player) ||
+                        !GriefPrevention.check3DClaimSize(player, newWidth, newHeight, Math.abs((long) newy1 - newy2) + 1)) {
+                    return;
+                }
+            } else if (!player.hasPermission("griefprevention.adminclaims") && !playerData.claimResizing.isAdminClaim()
                     && smaller) {
                 if (newWidth < GriefPrevention.instance.config_claims_minWidth
                         || newHeight < GriefPrevention.instance.config_claims_minWidth) {
@@ -3136,7 +3166,10 @@ public abstract class DataStore {
                 GriefPrevention.sendMessage(player, TextMode.Err, Messages.ResizeFailOverlap);
 
                 // show the player the conflicting claim
-                BoundaryVisualization.visualizeClaim(player, result.claim, VisualizationType.CONFLICT_ZONE);
+                BoundaryVisualization.visualizeClaim(player, result.claim,
+                        result.claim.is3D() ? VisualizationType.CONFLICT_ZONE_3D : VisualizationType.CONFLICT_ZONE);
+            } else if (result.denialMessage != null) {
+                GriefPrevention.sendMessage(player, TextMode.Err, result.denialMessage.get());
             } else {
                 GriefPrevention.sendMessage(player, TextMode.Err, Messages.ResizeFailOverlapRegion);
             }

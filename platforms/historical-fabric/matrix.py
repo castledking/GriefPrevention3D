@@ -183,6 +183,8 @@ def default_claim_checks(restart):
         ("owner", "/fixture prepare", "verified prepare"),
         ("guest", "/fixture prepare", "verified prepare"),
         ("owner", "/fixture shovelDefaultLane", "verified shovelDefaultLane"),
+        ("owner", "/3dc", "3D player claims are disabled"),
+        ("guest", "/claim create 5 5 5", "3D player claims are disabled"),
         ("owner", "/claim 3", "100 total claim blocks"),
         ("owner", "/claim kit", KIT_RECEIVED, mode),
         ("owner", (5, 103, 105, 1), "Claim corner set!"),
@@ -209,7 +211,58 @@ def default_claim_checks(restart):
     ]
 
 
-def release_clients(port, restart, log, permissions, quick=False, defaults=False):
+def player_3d_checks(restart, permissions=False):
+    """Two real players at the same X/Z, with an exact boundary between Y 107 and 108."""
+    checks = [
+        ("owner", "/fixture prepare", "verified prepare"),
+        ("guest", "/fixture prepare", "verified prepare"),
+    ]
+    if not restart:
+        if permissions:
+            # The API's stock operator fallback should still permit creation. A real provider can revoke it.
+            checks += [
+                ("guest", "/3dc", "3D basic claims mode active."),
+                ("guest", "/fixture denyPlayer3D", "verified denyPlayer3D"),
+                ("guest", "/claim mode basic3d", NO_PERMISSION),
+                ("guest", "/claim create 5 5 5", NO_PERMISSION),
+                ("guest", "/fixture allowPlayer3D", "verified allowPlayer3D"),
+            ]
+        checks += [
+            ("owner", "/claim mode basic3d", "3D basic claims mode active."),
+            ("owner", "/fixture shovel", "verified shovel"),
+            ("owner", "/fixture playerCorner", "verified playerCorner"),
+            ("owner", (6, 103, 106, 1), "3D claim corner set."),
+            ("owner", (10, 107, 110, 1), CREATED),
+            ("guest", "/claim create 5 5 5", "overlap"),
+        ]
+    checks.append(("guest", "/fixture upperFloor", "verified upperFloor"))
+    if not restart:
+        checks += [
+            ("guest", "/3dc", "3D basic claims mode active."),
+            ("guest", "/claim create 10 10", "overlap"),
+            ("guest", "/claim create 5 5 4", "3D claims must be at least 5"),
+            ("guest", "/claim create 5 5 5", CREATED),
+        ]
+    checks += [
+        ("owner", "/claimslist", "x6, z106(-25 blocks)", "75 blocks left to spend"),
+        ("guest", "/claimslist", "x6, z106(-25 blocks)", "75 blocks left to spend"),
+        ("owner", "/fixture lowerAccess", "verified lowerAccess"),
+        ("guest", "/fixture upperAccess", "verified upperAccess"),
+        ("owner", "/claim extend up 1", "overlap"),
+    ]
+    if restart:
+        checks += [
+            ("owner", "/abandonclaim", "100 available claim blocks"),
+            ("guest", "/abandonclaim", "100 available claim blocks"),
+            ("owner", "/claim create 8 11", "100 total claim blocks"),
+            ("owner", "/claim create 5 20", CREATED),
+            ("owner", "/claimslist", "0 blocks left to spend"),
+            ("guest", "/claim create 5 5 5", "overlap"),
+        ]
+    return checks
+
+
+def release_clients(port, restart, log, permissions, quick=False, script=None):
     # A "Done" log alone doesn't exercise the server's protocol pipeline.
     check_status(port)
     with release_session("ClaimOwner", port, log) as owner, release_session("GuestTester", port, log) as guest:
@@ -234,8 +287,8 @@ def release_clients(port, restart, log, permissions, quick=False, defaults=False
             timeout = {"waitTransfer": 35, "waitShrink": 10}.get(action, 5)
             player.wait_chat("verified " + action, since=before, timeout=timeout)
 
-        if defaults:
-            for actor, action, *replies in default_claim_checks(restart):
+        if script:
+            for actor, action, *replies in script:
                 player = {"owner": owner, "guest": guest}[actor]
                 if isinstance(action, str):
                     command(player, action, *replies)
@@ -786,7 +839,9 @@ def check(args, loader, platform, game):
     # Keep the same fixture-only limits through migration, including the offline identity marker
     # required whenever the data folder already contains a config at startup.
     limits = ("GriefPrevention:\n  Claims:\n    MinimumWidth: 1\n    MinimumArea: 1\n"
-              "    ShapedMinimumArea: 1\n")
+              "    ShapedMinimumArea: 1\n    Allow3DClaims: true\n    Minimum3DClaimSize: 4\n")
+    if args.player_3d:
+        limits = "GriefPrevention:\n  Claims:\n    Allow3DClaims: true\n"
     if not args.defaults:
         data.mkdir(parents=True)
         (data / "identity.mode").write_text("name\n")
@@ -796,6 +851,11 @@ def check(args, loader, platform, game):
                  "    Text: '&dNext kit in {0}.'\n"
                  "  NoContainersPermission: '&eChest protected by {0}'\n")
     for attempt in (0, 1):
+        script = None
+        if args.player_3d:
+            script = player_3d_checks(attempt, "legacy-fabric-api" in mod_ids)
+        elif args.defaults:
+            script = default_claim_checks(attempt)
         if attempt and not args.defaults:
             # Recreate a pre-upgrade server from the first run's real claims, accounts and cooldowns.
             (data / "messages.yml").write_text(overrides, encoding="utf-8")
@@ -843,7 +903,8 @@ def check(args, loader, platform, game):
             config = (data / "config.yml").read_text(encoding="utf-8")
             if args.defaults:
                 for key, value in (("MinimumWidth", 5), ("MinimumArea", 100), ("ShapedMinimumWidth", 1),
-                                   ("ShapedMinimumArea", 25), ("ClaimKitDelay", 86400)):
+                                   ("ShapedMinimumArea", 25), ("ClaimKitDelay", 86400),
+                                   ("Allow3DClaims", "false"), ("Minimum3DClaimSize", 5)):
                     if not re.search(rf"^ +{key}: {value}$", config, re.MULTILINE):
                         raise AssertionError(f"Expected default {key} {value}, see {log}")
             elif config != limits:
@@ -896,17 +957,17 @@ def check(args, loader, platform, game):
                     client_flags.append("-Dgp3d.delayBetaHandshake=true")
                 if args.quick:
                     client_flags.append("-Dgp3d.quick=true")
-                if args.defaults:
-                    client_flags.append("-Dgp3d.defaults=true")
-                    with (folder / "default-claims.tsv").open("w", encoding="utf-8") as script:
-                        for actor, action, *replies in default_claim_checks(attempt):
+                if script:
+                    client_flags.append("-Dgp3d.script=true")
+                    with (folder / "claims.tsv").open("w", encoding="utf-8") as output:
+                        for actor, action, *replies in script:
                             if not isinstance(action, str):
                                 action = ",".join(map(str, action))
-                            print(actor, action, *replies, sep="\t", file=script)
+                            print(actor, action, *replies, sep="\t", file=output)
                 subprocess.run([args.java, *client_flags, "-cp", client, "com.griefprevention.fixture.BetaClient", str(port), str(attempt)],
                                cwd=folder, check=True, timeout=55)
             else:
-                release_clients(port, attempt, log, "legacy-fabric-api" in mod_ids, args.quick, args.defaults)
+                release_clients(port, attempt, log, "legacy-fabric-api" in mod_ids, args.quick, script)
         finally:
             if process.poll() is None:
                 try:
@@ -921,6 +982,10 @@ def check(args, loader, platform, game):
         check_server_log(contents, log)
         if process.returncode:
             raise AssertionError(f"Server exited with {process.returncode}, see {log}")
+        if args.player_3d:
+            print("Verified persisted layers, separate refunds and whole-column exclusion" if attempt else
+                  "Verified independent stacked claims, shovel and command creation and exact Y boundaries", flush=True)
+            continue
         if args.defaults:
             print("Verified saved claims, balances and kit cooldown" if attempt else
                   "Verified default limits, near and far clicks, subdivisions and shapes", flush=True)
@@ -963,7 +1028,7 @@ def check(args, loader, platform, game):
             splashes = re.findall(r"\[GP3D test\] verified splash (\w+)", contents)
             if splashes != expected:
                 raise AssertionError(f"Unexpected splash checks {splashes}, see {log}")
-    label = "defaults " if args.defaults else "quick " if args.quick else ""
+    label = "player-3d " if args.player_3d else "defaults " if args.defaults else "quick " if args.quick else ""
     print(f"PASS {label}{loader} {target} including restart", flush=True)
 
 
@@ -980,6 +1045,8 @@ if __name__ == "__main__":
     suite = parser.add_mutually_exclusive_group()
     suite.add_argument("--defaults", action="store_true",
                        help="Check the stock config, shovel, claim sizes, subdivisions and kit cooldown after restart")
+    suite.add_argument("--player-3d", action="store_true",
+                       help="Create stacked player claims and verify ownership, protection and refunds across a restart")
     suite.add_argument("--quick", action="store_true",
                         help="Run only the two-player claim, chest, trust and restart checks on baseline servers")
     parser.add_argument("--quilt-beta-loader", choices=QUILT_LOADERS,
@@ -1001,6 +1068,9 @@ if __name__ == "__main__":
     selected = targets(options)
     if (options.quick or options.defaults) and (options.profile or options.mod or options.library or options.delay_release_activation):
         parser.error("--quick and --defaults only support baseline servers")
+    if options.player_3d and (options.profile not in (None, "osl-0.18.0-legacy-api")
+                              or options.mod or options.library or options.delay_release_activation):
+        parser.error("--player-3d supports baseline servers and the Legacy Fabric API profile")
     if not selected:
         parser.error("No matching server")
     gen2_beta = len(selected) == 1 and selected[0][1] == "Ornithe" and selected[0][2] in ORNITHE_BETA

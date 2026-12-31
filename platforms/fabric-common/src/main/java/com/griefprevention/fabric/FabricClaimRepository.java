@@ -206,6 +206,20 @@ public final class FabricClaimRepository implements ClaimRepository
             boolean bypassClaimCountLimit)
             throws IOException
     {
+        return createRoot(worldKey, bounds, ownerId, player, bypassClaimCountLimit, false);
+    }
+
+    synchronized @NotNull CreateClaimResult createPlayerVolume(
+            @NotNull String worldKey, @NotNull ClaimBounds bounds, @NotNull UUID ownerId,
+            @Nullable ServerPlayer player) throws IOException
+    {
+        return createRoot(worldKey, bounds, ownerId, player, bypassesClaimCountLimit(ownerId, player), true);
+    }
+
+    private @NotNull CreateClaimResult createRoot(
+            String worldKey, ClaimBounds bounds, @Nullable UUID ownerId, @Nullable ServerPlayer player,
+            boolean bypassClaimCountLimit, boolean threeDimensional) throws IOException
+    {
         if (ownerId != null && !bypassClaimCountLimit && hasReachedClaimCountLimit(ownerId))
         {
             return CreateClaimResult.claimCountLimitReached();
@@ -217,17 +231,9 @@ public final class FabricClaimRepository implements ClaimRepository
                 ownerId,
                 null,
                 bounds,
-                false,
+                threeDimensional,
                 false
         );
-
-        for (ClaimSnapshot candidate : this.claimIndex.candidates(snapshot.worldKey(), snapshot.bounds()))
-        {
-            if (snapshot.overlaps(candidate))
-            {
-                return CreateClaimResult.overlap(candidate);
-            }
-        }
 
         Integer remainingAfter = null;
         if (ownerId != null)
@@ -242,6 +248,14 @@ public final class FabricClaimRepository implements ClaimRepository
                 );
             }
             remainingAfter = balance.remaining() - claimArea;
+        }
+
+        for (ClaimSnapshot candidate : this.claimIndex.candidates(snapshot.worldKey(), snapshot.bounds()))
+        {
+            if (snapshot.overlaps(candidate))
+            {
+                return CreateClaimResult.overlap(candidate);
+            }
         }
 
         List<ClaimDocument> documents = mutableDocuments();

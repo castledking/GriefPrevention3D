@@ -94,6 +94,36 @@ public final class Game
 
     // Keep the existing operator permission check independent of the chat label.
     static boolean admin(ServerPlayerEntity player) { return player.canUseCommand(3, "gp3d"); }
+
+    // The optional Legacy Fabric permissions API has no tri-state query. Its stock provider only
+    // checks operator status. Preserve the player default until a permissions mod takes over.
+    static boolean canClaim3D(ServerPlayerEntity player)
+    {
+        String api = "net.legacyfabric.fabric.api.permission.v1.";
+        Class<?> holder;
+        try
+        {
+            holder = Class.forName(api + "PermissionsApiHolder");
+        }
+        catch (ClassNotFoundException absent)
+        {
+            return true;
+        }
+        try
+        {
+            Object provider = holder.getMethod("getPlayerPermissionsApi").invoke(null);
+            if (provider == null) return true;
+            Object id = Class.forName(api + "PlayerPermissionsApi").getMethod("getId").invoke(provider);
+            if ("legacy-fabric-fallback-permissions-api".equals(id)) return true;
+            return (boolean) Class.forName(api + "PermissibleCommandSource")
+                    .getMethod("hasPermission", String.class).invoke(player, "griefprevention.3dclaims");
+        }
+        catch (ReflectiveOperationException | RuntimeException | LinkageError failure)
+        {
+            System.err.println("[GP3D] Could not check griefprevention.3dclaims: " + failure);
+            return false;
+        }
+    }
     static Item kitItem(String name, int id)
     {
         return id > 0 ? Item.byId(id) : (Item) Item.REGISTRY.get(name.toLowerCase(Locale.ROOT));

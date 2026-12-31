@@ -5,7 +5,6 @@ import com.griefprevention.visualization.VisualizationType;
 import me.ryanhamshire.GriefPrevention.AutoExtendClaimTask;
 import me.ryanhamshire.GriefPrevention.Claim;
 import me.ryanhamshire.GriefPrevention.CreateClaimResult;
-import me.ryanhamshire.GriefPrevention.DataStore;
 import me.ryanhamshire.GriefPrevention.GriefPrevention;
 import me.ryanhamshire.GriefPrevention.Messages;
 import me.ryanhamshire.GriefPrevention.PlayerData;
@@ -22,9 +21,9 @@ import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
-import java.util.Collections;
 
 final class ClaimCreateCommandAction implements TabExecutor
 {
@@ -70,71 +69,91 @@ final class ClaimCreateCommandAction implements TabExecutor
             return true;
         }
 
-        int radius;
-
-        if (args.length > 0)
+        if (args.length > 3)
         {
-            if (needsShovel(playerData, player))
-            {
-                GriefPrevention.sendMessage(player, TextMode.Err, Messages.RadiusRequiresGoldenShovel);
-                return true;
-            }
-
-            try
-            {
-                radius = Integer.parseInt(args[0]);
-            }
-            catch (NumberFormatException e)
-            {
-                return false;
-            }
-
-            int minRadius = getClaimMinRadius();
-            if (radius < minRadius)
-            {
-                GriefPrevention.sendMessage(player, TextMode.Err, Messages.MinimumRadius, String.valueOf(minRadius));
-                return true;
-            }
-        }
-        else if (playerData.getClaims().isEmpty() && plugin.config_claims_automaticClaimsForNewPlayersRadius >= 0)
-        {
-            radius = plugin.config_claims_automaticClaimsForNewPlayersRadius;
-        }
-        else
-        {
-            if (needsShovel(playerData, player))
-            {
-                GriefPrevention.sendMessage(player, TextMode.Err, Messages.MustHoldModificationToolForThat);
-                return true;
-            }
-
-            radius = getClaimMinRadius();
+            GriefPrevention.sendMessage(player, TextMode.Err, Messages.ClaimDimensionsUsage);
+            return true;
         }
 
-        if (radius < 0) radius = 0;
+        boolean sized = args.length >= 2;
+        boolean threeDimensional = args.length == 3;
+        if (threeDimensional && !GriefPrevention.check3DClaims(player)) return true;
+        if (sized && playerData.inPvpCombat())
+        {
+            GriefPrevention.sendMessage(player, TextMode.Err, Messages.NoClaimDuringPvP);
+            return true;
+        }
+
+        boolean automatic = args.length == 0 && playerData.getClaims().isEmpty()
+                && plugin.config_claims_automaticClaimsForNewPlayersRadius >= 0;
+        if (!automatic && needsShovel(playerData, player))
+        {
+            GriefPrevention.sendMessage(player, TextMode.Err, args.length == 1
+                    ? Messages.RadiusRequiresGoldenShovel : Messages.MustHoldModificationToolForThat);
+            return true;
+        }
 
         Location playerLoc = player.getLocation();
-        int lesserX;
-        int lesserZ;
-        int greaterX;
-        int greaterZ;
+        ClaimCreateLayout.Bounds bounds;
+        int topY = GriefPrevention.getWorldMaxY(world);
         try
         {
-            if (args.length > 0)
+            if (sized)
             {
-                lesserX = Math.subtractExact(playerLoc.getBlockX(), radius);
-                lesserZ = Math.subtractExact(playerLoc.getBlockZ(), radius);
-                greaterX = Math.addExact(playerLoc.getBlockX(), radius);
-                greaterZ = Math.addExact(playerLoc.getBlockZ(), radius);
+                int width = Integer.parseInt(args[0]);
+                int length = Integer.parseInt(args[1]);
+                if (threeDimensional)
+                {
+                    int height = Integer.parseInt(args[2]);
+                    if (!GriefPrevention.check3DClaimSize(player, width, length, height)) return true;
+                    // Bukkit's maximum height is exclusive. A successful request must fit the entire volume.
+                    long lastY = (long) playerLoc.getBlockY() + height - 1;
+                    if (playerLoc.getBlockY() < GriefPrevention.getWorldMinY(world) || lastY >= topY)
+                    {
+                        GriefPrevention.sendMessage(player, TextMode.Err, Messages.ClaimDimensionsOutOfBounds);
+                        return true;
+                    }
+                    topY = (int) lastY;
+                }
+                else
+                {
+                    int minimum = Math.max(1, plugin.config_claims_minWidth);
+                    if (width < minimum || length < minimum)
+                    {
+                        GriefPrevention.sendMessage(player, TextMode.Err, Messages.NewClaimTooNarrow, String.valueOf(minimum));
+                        return true;
+                    }
+                    if ((long) width * length < plugin.config_claims_minArea)
+                    {
+                        GriefPrevention.sendMessage(player, TextMode.Err, Messages.ResizeClaimInsufficientArea,
+                                String.valueOf(plugin.config_claims_minArea));
+                        return true;
+                    }
+                }
+                bounds = ClaimCreateLayout.fromDimensions(playerLoc, width, length);
+            }
+            else if (args.length == 1)
+            {
+                int radius = Integer.parseInt(args[0]);
+                int minRadius = getClaimMinRadius();
+                if (radius < minRadius)
+                {
+                    GriefPrevention.sendMessage(player, TextMode.Err, Messages.MinimumRadius, String.valueOf(minRadius));
+                    return true;
+                }
+                int diameter = Math.addExact(Math.multiplyExact(radius, 2), 1);
+                bounds = ClaimCreateLayout.fromExactSideLength(playerLoc, diameter);
             }
             else
             {
-                ClaimCreateLayout.Bounds bounds = ClaimCreateLayout.resolveDefaultBounds(plugin, playerData, playerLoc);
-                lesserX = bounds.lesserX();
-                lesserZ = bounds.lesserZ();
-                greaterX = bounds.greaterX();
-                greaterZ = bounds.greaterZ();
+                bounds = ClaimCreateLayout.resolveDefaultBounds(plugin, playerData, playerLoc);
             }
+        }
+        catch (NumberFormatException e)
+        {
+            if (!sized) return false;
+            GriefPrevention.sendMessage(player, TextMode.Err, Messages.ClaimDimensionsUsage);
+            return true;
         }
         catch (ArithmeticException e)
         {
@@ -142,28 +161,20 @@ final class ClaimCreateCommandAction implements TabExecutor
             return true;
         }
 
-        Location lesser = new Location(world, lesserX, playerLoc.getY(), lesserZ);
-        Location greater = new Location(world, greaterX, GriefPrevention.getWorldMaxY(world), greaterZ);
+        Location lesser = new Location(world, bounds.lesserX(), playerLoc.getY(), bounds.lesserZ());
+        Location greater = new Location(world, bounds.greaterX(), topY, bounds.greaterZ());
 
         UUID ownerId;
-        if (playerData.shovelMode == ShovelMode.Admin || playerData.shovelMode == ShovelMode.Admin3D)
+        // Only the legacy radius/default syntax follows an active administrative shovel mode.
+        if (!sized && (playerData.shovelMode == ShovelMode.Admin || playerData.shovelMode == ShovelMode.Admin3D))
         {
             ownerId = null;
         }
         else
         {
-            int area;
-            try
-            {
-                int dX = Math.addExact(Math.subtractExact(greater.getBlockX(), lesser.getBlockX()), 1);
-                int dZ = Math.addExact(Math.subtractExact(greater.getBlockZ(), lesser.getBlockZ()), 1);
-                area = Math.abs(Math.multiplyExact(dX, dZ));
-            }
-            catch (ArithmeticException e)
-            {
-                GriefPrevention.sendMessage(player, TextMode.Err, Messages.CreateClaimInsufficientBlocks, String.valueOf(Integer.MAX_VALUE));
-                return true;
-            }
+            long width = (long) bounds.greaterX() - bounds.lesserX() + 1;
+            long length = (long) bounds.greaterZ() - bounds.lesserZ() + 1;
+            long area = width * length;
             int remaining = playerData.getRemainingClaimBlocks();
             if (remaining < area)
             {
@@ -174,7 +185,7 @@ final class ClaimCreateCommandAction implements TabExecutor
             ownerId = player.getUniqueId();
         }
 
-        createClaim(player, playerData, lesser, greater, ownerId);
+        createClaim(player, playerData, lesser, greater, ownerId, threeDimensional);
         return true;
     }
 
@@ -183,12 +194,51 @@ final class ClaimCreateCommandAction implements TabExecutor
             @NotNull PlayerData playerData,
             @NotNull Location lesser,
             @NotNull Location greater,
-            @Nullable UUID ownerId)
+            @Nullable UUID ownerId,
+            boolean threeDimensional)
     {
         World world = player.getWorld();
+        CreateClaimResult result;
+        if (threeDimensional)
+        {
+            // The selected Y range must not inherit a neighboring claim's depth or terrain height.
+            result = plugin.dataStore.createClaim(world,
+                    lesser.getBlockX(), greater.getBlockX(), lesser.getBlockY(), greater.getBlockY(),
+                    lesser.getBlockZ(), greater.getBlockZ(), ownerId, null, null, player, true);
+        }
+        else
+        {
+            result = create2DClaim(player, world, lesser, greater, ownerId);
+        }
+        if (!result.succeeded || result.claim == null)
+        {
+            if (result.denialMessage != null)
+            {
+                GriefPrevention.sendMessage(player, TextMode.Err, result.denialMessage.get());
+            }
+            else
+            {
+                GriefPrevention.sendMessage(player, TextMode.Err, result.claim == null
+                        ? Messages.CreateClaimFailOverlapRegion : Messages.CreateClaimFailOverlapShort);
+            }
+            if (result.claim != null)
+            {
+                BoundaryVisualization.visualizeClaim(player, result.claim,
+                        result.claim.is3D() ? VisualizationType.CONFLICT_ZONE_3D : VisualizationType.CONFLICT_ZONE);
+            }
+        }
+        else
+        {
+            handleCreatedClaim(player, playerData, world, result);
+        }
+    }
+
+    private @NotNull CreateClaimResult create2DClaim(
+            @NotNull Player player, @NotNull World world,
+            @NotNull Location lesser, @NotNull Location greater, @Nullable UUID ownerId)
+    {
         int minY;
         int maxY;
-
         Claim parentClaim = plugin.dataStore.getClaimAt(lesser, true, null);
         if (parentClaim != null)
         {
@@ -212,27 +262,11 @@ final class ClaimCreateCommandAction implements TabExecutor
                     ? greater : player.getLocation();
             maxY = world.getHighestBlockYAt(surface) - plugin.config_claims_claimsExtendIntoGroundDistance - 1;
         }
-        CreateClaimResult result = plugin.dataStore.createClaim(world,
+        return plugin.dataStore.createClaim(world,
                 lesser.getBlockX(), greater.getBlockX(),
                 minY, maxY,
                 lesser.getBlockZ(), greater.getBlockZ(),
                 ownerId, null, null, player);
-        if (!result.succeeded || result.claim == null)
-        {
-            if (result.claim != null)
-            {
-                GriefPrevention.sendMessage(player, TextMode.Err, Messages.CreateClaimFailOverlapShort);
-                BoundaryVisualization.visualizeClaim(player, result.claim, VisualizationType.CONFLICT_ZONE);
-            }
-            else
-            {
-                GriefPrevention.sendMessage(player, TextMode.Err, Messages.CreateClaimFailOverlapRegion);
-            }
-        }
-        else
-        {
-            handleCreatedClaim(player, playerData, world, result);
-        }
     }
 
     private void handleCreatedClaim(
@@ -251,11 +285,11 @@ final class ClaimCreateCommandAction implements TabExecutor
         {
             GriefPrevention.sendMessage(player, TextMode.Instr, Messages.SurvivalBasicsVideo2, GriefPrevention.instance.dataStore.getMessage(player, Messages.SurvivalVideoURL));
         }
-        BoundaryVisualization.visualizeClaim(player, result.claim, VisualizationType.CLAIM);
+        BoundaryVisualization.visualizeClaim(player, result.claim, VisualizationType.forClaim(result.claim));
         playerData.claimResizing = null;
         playerData.lastShovelLocation = null;
 
-        AutoExtendClaimTask.scheduleAsync(result.claim);
+        if (!result.claim.is3D()) AutoExtendClaimTask.scheduleAsync(result.claim);
     }
 
     private boolean needsShovel(@NotNull PlayerData playerData, @NotNull Player player)
@@ -274,6 +308,12 @@ final class ClaimCreateCommandAction implements TabExecutor
         return (int) Math.ceil(Math.sqrt(plugin.config_claims_minArea) / 2);
     }
 
+    static boolean canSuggest3D(GriefPrevention plugin, CommandSender sender)
+    {
+        return plugin.config_claims_allow3DClaims && sender.hasPermission("griefprevention.claims")
+                && sender.hasPermission("griefprevention.3dclaims");
+    }
+
     @Override
     public @Nullable List<String> onTabComplete(
             @NotNull CommandSender sender,
@@ -281,8 +321,9 @@ final class ClaimCreateCommandAction implements TabExecutor
             @NotNull String alias,
             @NotNull String[] args)
     {
-        if (args.length != 1 || (sender instanceof Player && !sender.hasPermission(CREATE_PERMISSION)))
+        if (args.length < 1 || args.length > 3 || (sender instanceof Player && !sender.hasPermission(CREATE_PERMISSION)))
             return Collections.emptyList();
+        if (args.length == 3 && !canSuggest3D(plugin, sender)) return Collections.emptyList();
         return TabCompletions.integer(args, 3, false);
     }
 }

@@ -65,11 +65,11 @@ import java.util.Collections;
 public class Claim
 {
     //two locations, which together define the boundaries of the claim
-    //for subdivisions, if is3D is true, the Y boundaries are respected
+    //3D main claims and subdivisions respect both Y boundaries.
     public Location lesserBoundaryCorner;
     public Location greaterBoundaryCorner;
      
-     //whether this claim respects Y boundaries (for 3D subdivisions)
+     //whether this claim respects Y boundaries
      private boolean is3D = false;
  
      //modification date.  this comes from the file timestamp during load, and is updated with runtime changes
@@ -1650,8 +1650,8 @@ public class Claim
     /**
      * Gets the minimum Y coordinate for this claim.
      * <p>
-     * For 3D claims (subdivisions with is3D=true), returns the actual defined minimum Y boundary.
-     * For top-level claims and 2D subdivisions, returns the world's minimum build height.
+     * For 3D claims and subdivisions, returns the actual defined minimum Y boundary.
+     * For 2D claims and subdivisions, returns the world's minimum build height.
      * </p>
      * This is part of the public API for extensions.
      *
@@ -1669,8 +1669,8 @@ public class Claim
     /**
      * Gets the maximum Y coordinate for this claim.
      * <p>
-     * For 3D claims (subdivisions with is3D=true), returns the actual defined maximum Y boundary.
-     * For top-level claims and 2D subdivisions, returns the world's maximum build height.
+     * For 3D claims and subdivisions, returns the actual defined maximum Y boundary.
+     * For 2D claims and subdivisions, returns the world's maximum build height.
      * </p>
      * This is part of the public API for extensions.
      *
@@ -1736,7 +1736,7 @@ public class Claim
                 if (claim.parent != null) {
                     this.claimType = claim.is3D() ? "3D Subdivision" : "2D Subdivision";
                 } else {
-                    this.claimType = "Main Claim";
+                    this.claimType = claim.is3D() ? "3D Main Claim" : "Main Claim";
                 }
             }
         }
@@ -1917,13 +1917,14 @@ public class Claim
          if (world.getEnvironment() == World.Environment.NORMAL)
              seaLevel = GriefPrevention.instance.getSeaLevel(world);
 
-         int maxY = GriefPrevention.getWorldMaxY(world);
+         int minY = Math.max(seaLevel - 1, getMinY());
+         int maxY = Math.min(GriefPrevention.getWorldMaxY(world) - 1, getMaxY());
 
          for (int x = lesser.getBlockX(); x <= greater.getBlockX(); x++)
          {
              for (int z = lesser.getBlockZ(); z <= greater.getBlockZ(); z++)
              {
-                 for (int y = seaLevel - 1; y <= maxY; y++)
+                 for (int y = minY; y <= maxY; y++)
                  {
                      //dodge the exclusion claim
                      Block block = world.getBlockAt(x, y, z);

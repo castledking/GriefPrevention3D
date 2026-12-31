@@ -2,6 +2,7 @@ package com.griefprevention.legacy;
 
 import com.griefprevention.claims.ClaimBlockBalance;
 import com.griefprevention.claims.ClaimBounds;
+import com.griefprevention.claims.ClaimDimensions;
 import com.griefprevention.claims.ClaimKitCooldown;
 import com.griefprevention.claims.ClaimOwnership;
 import com.griefprevention.claims.ClaimPlacement;
@@ -172,10 +173,17 @@ public final class LegacyClaims
 
     public synchronized void join(UUID id, String name, BooleanSupplier canIgnore, BooleanSupplier canAdmin)
     {
+        join(id, name, canIgnore, canAdmin, () -> true);
+    }
+
+    /** Adapters with permission providers supply a live check for griefprevention.3dclaims. */
+    public synchronized void join(UUID id, String name, BooleanSupplier canIgnore, BooleanSupplier canAdmin,
+                                  BooleanSupplier canClaim3D)
+    {
         online.put(Objects.requireNonNull(id), Objects.requireNonNull(name));
         names.put(id, name);
         modes.remove(id);
-        staff.join(id, canIgnore, canAdmin);
+        staff.join(id, canIgnore, canAdmin, canClaim3D);
     }
 
     /** Run once per tick. A lost session privilege also invalidates previously opened inventories. */
@@ -251,12 +259,33 @@ public final class LegacyClaims
     {
         LegacyShovelMode mode = LegacyShovelMode.fromCommand(name);
         require(mode != null, "usage");
+        if (mode == LegacyShovelMode.BASIC_3D) requirePlayer3D(id);
         checkMode(mode.subdivision, mode.volume, mode.shaped);
         staff.setAdminMode(id, mode == LegacyShovelMode.ADMIN_3D);
         modes.put(id, mode);
         reply.accept(message(name));
         if (mode == LegacyShovelMode.SUBDIVIDE || mode == LegacyShovelMode.SUBDIVIDE_3D)
             reply.accept(message("subvideo"));
+    }
+
+    private void requirePlayer3D(UUID id)
+    {
+        require(tools.allow3DClaims, "disabled3dclaims");
+        require(staff.canClaim3D(id), "owner");
+    }
+
+    synchronized boolean canStartPlayer3D(UUID id, Consumer<String> reply)
+    {
+        try
+        {
+            requirePlayer3D(id);
+            return true;
+        }
+        catch (IllegalArgumentException ex)
+        {
+            reply.accept(rejection(ex));
+            return false;
+        }
     }
 
     private void checkMode(boolean sub, boolean volume, boolean shaped)
@@ -572,6 +601,7 @@ public final class LegacyClaims
     private String rejection(RuntimeException ex)
     {
         if (ex instanceof BoundaryConflict) return ex.getMessage();
+        if ("minimum3d".equals(ex.getMessage())) return format("minimum3d", "", tools.minimum3DClaimSize);
         if (ex instanceof SizeLimit) return format(ex.getMessage(), "", ((SizeLimit) ex).minimum);
         return message(ex.getMessage() == null ? "usage" : ex.getMessage());
     }
@@ -588,7 +618,7 @@ public final class LegacyClaims
         if (messages.containsKey(key))
         {
             if ("show".equals(key) || "trustlist".equals(key) || "trustdenied".equals(key)
-                    || "narrow".equals(key) || "resizenarrow".equals(key) || "minarea".equals(key))
+                    || "minimum3d".equals(key) || "narrow".equals(key) || "resizenarrow".equals(key) || "minarea".equals(key))
                 fallback = fallback.replace("{0}", String.valueOf(args[0]));
             return LegacyMessages.color(fallback);
         }
@@ -709,8 +739,9 @@ public final class LegacyClaims
             if ("claim".equals(op) || "3d".equals(op) || "admin".equals(op) || "sub".equals(op)
                     || "shape".equals(op) || "subshape".equals(op))
             {
-                create(id, admin, world, x, y, z, args, op, current);
-                reply.accept(format("created", "", nextId - 1, available(id), op));
+                ClaimSnapshot created = create(id, admin, world, x, y, z, args, op, current);
+                reply.accept(format("created", "", created.id(), available(id), op));
+                if ("claim".equals(op) && args.length >= 3) LegacyOutline.show(created, y, show, surface);
                 return true;
             }
             require(current != null, "trustlist".equals(op) ? "trustmissing" : "none");
@@ -814,9 +845,23 @@ public final class LegacyClaims
         return false;
     }
 
-    private void create(UUID id, boolean admin, String world, int x, int y, int z,
+    private ClaimSnapshot create(UUID id, boolean admin, String world, int x, int y, int z,
             String[] args, String op, ClaimSnapshot current) throws IOException
     {
+        // Exact dimensions always create a personal claim, regardless of the current staff tool mode.
+        if ("claim".equals(op) && args.length >= 3)
+        {
+            require(args.length <= 4, "usage");
+            boolean volume = args.length == 4;
+            if (volume) requirePlayer3D(id);
+            int width = Integer.parseInt(args[1]), length = Integer.parseInt(args[2]);
+            int height = volume ? Integer.parseInt(args[3]) : 1;
+            require(width > 0 && length > 0 && height > 0, "size");
+            int top = volume ? Math.addExact(y, height - 1) : maxY;
+            ClaimBounds bounds = ClaimDimensions.centered(x + .5, z + .5, width, length, volume ? y : minY, top);
+            return createBounds(id, world, null, false, volume, bounds);
+        }
+
         boolean sub = op.startsWith("sub"), shaped = op.endsWith("shape");
         boolean volume = "3d".equals(op) || ("sub".equals(op) && args.length == 3);
         checkMode(sub, volume, shaped);
@@ -841,7 +886,7 @@ public final class LegacyClaims
             bounds = args.length == 1 && !sub && !administrative ? tools.defaultBounds(x, z, minY, top)
                     : LegacyGeometry.rectangle(x, volume ? y : minY, z, radius, top);
         }
-        createBounds(id, world, sub ? current : null, administrative, volume, bounds);
+        return createBounds(id, world, sub ? current : null, administrative, volume, bounds);
     }
 
     private ClaimSnapshot createBounds(UUID id, String world, ClaimSnapshot current, boolean administrative,
@@ -874,6 +919,33 @@ public final class LegacyClaims
             require(mode.volume || !parent.threeDimensional(), "height");
             require(!parent.subdivision() || tools.allowNestedSubClaims, "nesteddisabled");
         }
+    }
+
+    /** Revalidate the original snapshot and keep the current document's trust, children and flags. */
+    synchronized ClaimSnapshot resizePlayer3D(UUID id, String world, ClaimSnapshot selected, BlockPoint fixed,
+                                              BlockPoint moved, Consumer<String> reply)
+    {
+        try
+        {
+            checkDrawing(id, false, world, LegacyShovelMode.BASIC_3D, null);
+            require(canEdit(id, selected, false) && selected.worldKey().equals(world), "owner");
+            require(selected.threeDimensional() && !selected.subdivision() && !selected.bounds().isShaped(), "shape");
+            ClaimBounds bounds = ClaimBounds.rectangle(fixed.x(), fixed.y(), fixed.z(), moved.x(), moved.y(), moved.z());
+            ClaimSnapshot resized = new ClaimSnapshot(selected.id(), world, id, null, bounds, true, false);
+            replace(documents.get(selected.id()).withSnapshot(resized, System.currentTimeMillis()), null);
+            reply.accept(saved(id, new String[]{"resize"}, resized));
+            return resized;
+        }
+        catch (IllegalArgumentException | ArithmeticException ex)
+        {
+            reply.accept(rejection(ex));
+        }
+        catch (IOException ex)
+        {
+            LOG.log(Level.SEVERE, "Could not save 3D claim resize", ex);
+            reply.accept(message("io"));
+        }
+        return null;
     }
 
     /** Validate the entire anchor plane before switching from corner selection to height selection. */
@@ -926,7 +998,8 @@ public final class LegacyClaims
                         b.x(), mode.volume ? b.y() : maxY, b.z());
             }
             ClaimSnapshot created = createBounds(id, world, parent, mode == LegacyShovelMode.ADMIN_3D, mode.volume, bounds);
-            String action = mode.subdivision ? (mode.shaped ? "subshape" : "sub") : mode.shaped ? "drawshape" : "admin";
+            String action = mode.subdivision ? (mode.shaped ? "subshape" : "sub")
+                    : mode.shaped ? "drawshape" : mode == LegacyShovelMode.BASIC_3D ? "claim" : "admin";
             reply.accept(format("created", "", created.id(), available(id), action));
             return created;
         }
@@ -1093,9 +1166,17 @@ public final class LegacyClaims
         boolean creating = !documents.containsKey(claim.id());
         if (!claim.subdivision() && claim.ownerId() != null)
         {
-            ClaimBounds old = creating ? null : index.get(claim.id()).bounds();
-            // Loading, transferring and changing trust on an older small claim remain legal.
-            if (!bounds.equals(old))
+            ClaimSnapshot previous = creating ? null : index.get(claim.id());
+            ClaimBounds old = creating ? null : previous.bounds();
+            // Recheck after both tool clicks, every resize and conversion from admin to personal.
+            // Existing small volumes can still be loaded, trusted, transferred or abandoned.
+            if (claim.threeDimensional() && (creating || previous.adminClaim() || !bounds.equals(old)))
+            {
+                requirePlayer3D(claim.ownerId());
+                require(ClaimDimensions.meetsMinimum(bounds.xLength(), bounds.zLength(),
+                        (long) bounds.maxY() - bounds.minY() + 1, tools.minimum3DClaimSize), "minimum3d");
+            }
+            else if (!bounds.equals(old))
             {
                 Shortfall problem = tools.shortfall(bounds, old);
                 if (problem != null) throw new SizeLimit(problem, !creating);

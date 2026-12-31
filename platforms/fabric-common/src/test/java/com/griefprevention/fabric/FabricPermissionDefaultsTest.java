@@ -22,6 +22,15 @@ class FabricPermissionDefaultsTest
     }
 
     @Test
+    void playerVolumesFollowTheClaimsPermissionAndRespectAnExplicitDenial()
+    {
+        String node = FabricPermissionDefaults.CLAIMS_3D;
+        assertTrue(FabricPermissionDefaults.resolve(node, UNDEFINED, false));
+        assertFalse(FabricPermissionDefaults.resolve(node, Map.of(FabricPermissionDefaults.CLAIMS, false)::get, false));
+        assertFalse(FabricPermissionDefaults.resolve(node, Map.of(FabricPermissionDefaults.CLAIMS, true, node, false)::get, true));
+    }
+
+    @Test
     void kitStaffPermissionsRequireAdminWildcardOrExplicitGrant()
     {
         for (String node : new String[]{FabricPermissionDefaults.CLAIM_KIT_OTHERS, FabricPermissionDefaults.CLAIM_KIT_BYPASS})

@@ -511,10 +511,10 @@ public final class BetaClient implements Closeable
         owner.command("/claim abandon", "§aClaim abandoned.");
     }
 
-    /** Replay the same fresh-install actions and replies as the protocol 5 client. */
-    private static void defaults(BetaClient owner, BetaClient guest) throws IOException
+    /** Replay the same actions and replies as the protocol 5 client. */
+    private static void script(BetaClient owner, BetaClient guest) throws IOException
     {
-        for (String line : Files.readAllLines(Paths.get("default-claims.tsv")))
+        for (String line : Files.readAllLines(Paths.get("claims.tsv")))
         {
             String[] step = line.split("\t");
             BetaClient player = step[0].equals("owner") ? owner : guest;
@@ -535,9 +535,9 @@ public final class BetaClient implements Closeable
         int port = Integer.parseInt(args[0]);
         try (BetaClient owner = new BetaClient(port, "ClaimOwner"); BetaClient guest = new BetaClient(port, "GuestTester"))
         {
-            if (Boolean.getBoolean("gp3d.defaults"))
+            if (Boolean.getBoolean("gp3d.script"))
             {
-                defaults(owner, guest);
+                script(owner, guest);
                 return;
             }
             if (Boolean.getBoolean("gp3d.quick"))

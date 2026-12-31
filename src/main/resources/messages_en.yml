@@ -68,6 +68,13 @@ Messages:
   UntrustIndividualSingleClaim: Revoked {0}'s access to this claim. To set permissions for an ALL your claims, stand outside them.
   AdminClaimsMode: Administrative claims mode active. Any claims created will be free and editable by other administrators.
   _3DAdminClaimsMode: '3D Administrative claims mode active.  Any claims created will be free, height-limited, and editable by other administrators.'
+  Basic3DClaimsMode: '3D basic claims mode active. Use your shovel to mark two opposite corners at different heights. Use /basicclaims to exit.'
+  ClaimStart3D: '3D claim corner set. Use your shovel again at the opposite corner, including the height.'
+  CannotMerge3DClaims: 'Height-limited player claims cannot be merged. Resize the claim instead.'
+  Claims3DDisabled: '3D player claims are disabled on this server.'
+  Minimum3DClaimSize: '3D claims must be at least {0} blocks wide, {0} blocks long, and {0} blocks tall.'
+  ClaimDimensionsUsage: 'Use /claim create [radius] or /claim create <width> <length> [height] with positive whole numbers.'
+  ClaimDimensionsOutOfBounds: 'Those dimensions would put the claim outside the allowed world bounds.'
   BasicClaimsMode: Returned to basic claim creation mode.
   ShapedClaimsMode: Shaped claim mode. Right-click to place corners in unclaimed land or to start and extend shaped edits from claim boundaries. Boundary clicks create segment markers as needed. Use /basicclaims to exit.
   ShapedClaimsDisabled: Shaped claims are disabled on this server.
@@ -353,7 +360,7 @@ Messages:
   AClaimHelpPagination: Type /aclaim help {0} for the next page.
   CommandNotFound: 'Unknown subcommand: {0}'
   CommandNotImplementedYet: This command is not implemented yet.
-  CommandInvalidMode: 'Choose a mode from basic, 2d, 3d, shaped, shapedsubdivide or 3dshaped.'
+  CommandInvalidMode: 'Choose a mode from basic, basic3d, 2d, 3d, shaped, shapedsubdivide or 3dshaped.'
   RestoreNatureActivate: Ready to restore nature!  Right-click on a block to restore an area.  Use /basicclaims to exit.
   RestoreNatureAggressiveActivate: Aggressive restore nature mode activated.  Right-click on a block to restore an area.  Use /basicclaims to exit.
   FillModeActive: Fill mode activated with radius {0}.  Right-click on a block to fill in an area.  Use /basicclaims to exit.

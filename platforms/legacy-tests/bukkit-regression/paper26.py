@@ -1,4 +1,4 @@
-"""Run opt-in, two-client regressions on disposable Paper or Canvas servers."""
+"""Run opt-in, two-client regressions on disposable Paper, Purpur or Canvas servers."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -12,7 +12,7 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "modern"))
-from client26 import Markers, VERSIONS, block_position, connect, glow, varint
+from client26 import Markers, VERSIONS, block_position, click, connect, glow, player_3d, varint
 
 VERSION = "26.4.1"
 PLUGIN = "plugins/GriefPrevention3D.jar"
@@ -172,12 +172,6 @@ def double_chest_hopper(console, open_chest, left, hopper_x, allowed):
     for pos in (hopper, first, second):
         console(f"setblock {pos} air", "Changed the block")
     print(f"PASS double chest X {left}/{left + 1} hopper X {hopper_x} transfer={allowed}", flush=True)
-
-
-def click(client, x, y, z):
-    client.sequence += 1
-    hit = block_position(x, y, z) + struct.pack(">Bfff??", 1, .5, 1, .5, False, False)
-    client.send(66, varint(0) + hit + varint(client.sequence))
 
 
 def vertical(port, console, restart, mode):
@@ -350,7 +344,7 @@ def shaped_volume(port, console, restart):
 
 
 def boot(root, java, port, restart, *, brand, version, test_glow=False, test_cleanup=False,
-         test_volume=False, test_vertical=None):
+         test_volume=False, test_vertical=None, test_player_3d=False):
     phase = "restart" if restart else "initial"
     log = root / f"{phase}.log"
     command = [java, "-Xmx1536m", "-XX:ActiveProcessorCount=3", "-Dterminal.jline=false",
@@ -390,6 +384,8 @@ def boot(root, java, port, restart, *, brand, version, test_glow=False, test_cle
             console("claimkit", "This command can only be used by players")
             if test_cleanup:
                 glow_cleanup(VERSIONS[version], port, console, restart)
+            elif test_player_3d:
+                player_3d(port, console, restart, root / "plugins/GriefPreventionData/config.yml", VERSIONS[version], paper=True)
             elif test_vertical:
                 vertical(port, console, restart, test_vertical)
             elif test_volume:
@@ -427,10 +423,14 @@ def main():
     scenario.add_argument("--glow-cleanup", nargs="?", const="paper", choices=("paper", "canvas"),
                           help="Test marker cleanup on Paper 26.4.1 or Canvas 26.3")
     scenario.add_argument("--volume", action="store_true", help="Test 3D shaped subdivisions, scrolling and trust")
+    scenario.add_argument("--player-3d", nargs="?", const="paper", choices=("paper", "purpur"),
+                          help="Test stacked 3D main claims on Paper 26.4.1 or Purpur 26.3")
     scenario.add_argument("--vertical", nargs="?", const="EVERYWHERE_SIMPLE", choices=("EVERYWHERE_SIMPLE", "EVERYWHERE"),
                           help="Test pistons and water crossing 3D ceilings")
     args = parser.parse_args()
     brand, version = ("Canvas", "26.3") if args.glow_cleanup == "canvas" else ("Paper", VERSION)
+    if args.player_3d == "purpur":
+        brand, version = "Purpur", "26.3"
     with tempfile.TemporaryDirectory(prefix=f"GP3D {brand} ") as folder:
         root = Path(folder)
         # Never copy server settings, worlds, players, other plugins or existing GP3D data.
@@ -453,7 +453,7 @@ def main():
             config = root / "plugins/GriefPreventionData/config.yml"
             config.parent.mkdir()
             config.write_text(f"GriefPrevention:\n  PistonMovement: {args.vertical}\n")
-        elif args.glow or args.volume or args.glow_cleanup:
+        elif args.glow or args.volume or args.glow_cleanup or args.player_3d:
             config = root / "plugins/GriefPreventionData/config.yml"
             config.parent.mkdir()
             config.write_text("GriefPrevention:\n"
@@ -462,7 +462,8 @@ def main():
                               + ("    AllowShapedSubClaims: true\n    HoppersRequireBuildTrust: true\n" if args.volume else ""))
         for restart in (False, True):
             boot(root, args.java.resolve(strict=True), port, restart, brand=brand, version=version, test_glow=args.glow,
-                 test_cleanup=args.glow_cleanup, test_volume=args.volume, test_vertical=args.vertical)
+                 test_cleanup=args.glow_cleanup, test_volume=args.volume, test_vertical=args.vertical,
+                 test_player_3d=args.player_3d)
 
 
 if __name__ == "__main__":

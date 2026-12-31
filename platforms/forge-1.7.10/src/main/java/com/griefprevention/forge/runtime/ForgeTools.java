@@ -6,7 +6,6 @@ import com.griefprevention.legacy.LegacyMarker;
 import com.griefprevention.legacy.LegacyMessages;
 import com.griefprevention.legacy.LegacyScroll;
 import com.griefprevention.legacy.LegacySelection;
-import com.griefprevention.legacy.LegacyShovelMode;
 import com.griefprevention.legacy.LegacyTarget;
 import com.griefprevention.messages.MessageKey;
 import com.griefprevention.protection.BlockPoint;
@@ -78,10 +77,9 @@ final class ForgeTools
             return;
         }
         if (!shovel || heldTicks >= 15 || ++heldTicks != 15 || selection.pending()) return;
-        LegacyShovelMode mode = store.shovelMode(id);
-        if (mode != LegacyShovelMode.BASIC && mode != LegacyShovelMode.ADMIN) return;
-        send(player, "§b" + (mode == LegacyShovelMode.ADMIN ? messages.text(MessageKey.ADMIN_CLAIMS_MODE)
-                : messages.message("ShovelBasicClaimMode", "Shovel returned to basic claims mode.")));
+        String mode = messages.equipMode(store.shovelMode(id));
+        if (mode == null) return;
+        send(player, "§b" + mode);
         store.command(id, false, key(world), x(), y(), z(), new String[]{"blocks"},
                 line -> send(player, line), ignored -> {});
         ClaimSnapshot here = store.at(key(world), x(), y(), z());

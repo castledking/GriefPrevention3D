@@ -6,7 +6,6 @@ import com.griefprevention.legacy.LegacyMarker;
 import com.griefprevention.legacy.LegacyMessages;
 import com.griefprevention.legacy.LegacyOutline;
 import com.griefprevention.legacy.LegacySelection;
-import com.griefprevention.legacy.LegacyShovelMode;
 import com.griefprevention.legacy.LegacyTarget;
 import com.griefprevention.messages.MessageKey;
 import com.griefprevention.protection.BlockPoint;
@@ -54,10 +53,9 @@ final class HistoricalTools
     void tick(LegacyClaims claims, LegacyMessages messages, UUID id)
     {
         if (!shovel || heldTicks >= 15 || ++heldTicks != 15) return;
-        LegacyShovelMode mode = claims.shovelMode(id);
-        if (mode != LegacyShovelMode.BASIC && mode != LegacyShovelMode.ADMIN) return;
-        Game.message(player, "§b" + (claims.adminMode(id) ? messages.text(MessageKey.ADMIN_CLAIMS_MODE)
-                : messages.message("ShovelBasicClaimMode", "Shovel returned to basic claims mode.")));
+        String mode = messages.equipMode(claims.shovelMode(id));
+        if (mode == null) return;
+        Game.message(player, "§b" + mode);
         int x = (int) Math.floor(player.x), y = (int) Math.floor(player.y), z = (int) Math.floor(player.z);
         claims.command(id, false, world(level), x, y, z, new String[]{"blocks"},
                 line -> Game.message(player, line), ignored -> {});

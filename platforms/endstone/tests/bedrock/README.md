@@ -15,6 +15,10 @@ The runner prints the Python executable it selects. If `PYTHON` is set, the runn
 
 The Go build can fetch pinned dependencies. The server and clients then run in a fresh network namespace with only loopback and a dummy interface. Bedrock's NetherNet transport needs a local ICE candidate on that interface. The script disables online authentication only for the disposable world and sets `GP3D_ENDSTONE_OFFLINE_TEST` inside the namespace. Keep these test settings and name-based player data isolated from authenticated servers.
 
+## Player-owned 3D claims
+
+Pass `--player-3d` to the same runner for [the stacked claims test](volumes.py). It starts the disposable world three times with two non-operator clients. The first start checks the default-off setting and a 5×20 rectangular claim. The second enables player 3D claims and checks aliases, minimum dimensions, stacked claims made by command and shovel, chest access and footprint costs. The third disables creation again and verifies saved permissions, revocation and independent refunds.
+
 The command prints a temporary evidence directory containing `test.log`, `checksums.txt` and the server copy. Never start that copy outside the isolated network. Remove the temporary directory when finished.
 
 The staff client has no Xbox ID in this isolated world. Bedrock logs `Missing id, won't persist permissions on disk.` when the console grants and removes operator status. The runner allows that exact diagnostic once during each change. It verifies the live permission changes and rejects other server errors.

@@ -44,17 +44,19 @@ class ClaimTests(unittest.TestCase):
     def join(self, token, name, xuid):
         return self.engine.call("join", session=token, name=name, xuid=xuid)["allowed"]
 
-    def command(self, label, *args, actor="a", point=(0, -12, 0), okay=True, staff=False):
+    def command(self, label, *args, actor="a", point=(0, -12, 0), okay=True, staff=False,
+                can_claim_3d=True, world=WORLD):
         reply = self.engine.call("command", label=label, args=args, session=actor, point=point,
-                                 world=WORLD, staff=staff)
+                                 world=world, staff=staff, canClaim3D=can_claim_3d)
         self.assertEqual(okay, reply["allowed"], reply)
         return reply
 
     def allowed(self, op, actor="b", point=(0, -12, 0), world=WORLD, targets=(), staff=False):
         return self.engine.call(op, session=actor, world=world, point=point, targets=targets, staff=staff)["allowed"]
 
-    def click(self, x, y, z, actor="a", staff=False, world=WORLD, okay=True):
-        result = self.engine.call("shovel", session=actor, point=(x, y, z), world=world, staff=staff)
+    def click(self, x, y, z, actor="a", staff=False, world=WORLD, okay=True, can_claim_3d=True):
+        result = self.engine.call("shovel", session=actor, point=(x, y, z), world=world, staff=staff,
+                                  canClaim3D=can_claim_3d)
         self.assertEqual(okay, result["allowed"], result)
         return result["markers"]
 
@@ -65,6 +67,7 @@ class ClaimTests(unittest.TestCase):
             self.assertTrue(name[0].isalpha(), name)
             names.extend([name, *metadata["aliases"]])
         self.assertCountEqual(self.engine.commands, names)
+        self.assertIn("/3dc", str(self.command("claim", "help")["messages"]))
         self.assertIn("/3dsc", str(self.command("claim", "help")["messages"]))
         self.assertIn("/3dssc", str(self.command("claim", "help")["messages"]))
         self.assertNotIn("/acb", str(self.command("aclaim", "help", okay=False)["messages"]))
@@ -180,7 +183,110 @@ class ClaimTests(unittest.TestCase):
         self.command("ut", "Other Player")
         self.assertFalse(self.allowed("build", point=(-5, -10, -5)))
 
+    def enable_volumes(self, minimum=5):
+        self.engine.close()
+        config = self.data / "config.yml"
+        text = config.read_text()
+        self.assertIn("Allow3DClaims: false", text)
+        self.assertIn("Minimum3DClaimSize: 5", text)
+        config.write_text(text.replace("Allow3DClaims: false", "Allow3DClaims: true")
+                          .replace("Minimum3DClaimSize: 5", f"Minimum3DClaimSize: {minimum}"))
+        self.start()
+
+    def test_player_volume_gate_checks_live_permission_on_every_selection_and_command(self):
+        entries = (("3dc",), ("claim", "mode", "basic3d"), ("claim", "create", "5", "5", "5"),
+                   ("claim", "3d", "2", "5"))
+        for command in entries:
+            self.command(*command, okay=False)
+        self.engine.inspect.assert_not_called()
+        self.enable_volumes()
+        for command in entries:
+            self.command(*command, okay=False, can_claim_3d=False)
+        for dimensions in (("4", "5", "5"), ("5", "4", "5"), ("5", "5", "4")):
+            self.command("claim", "create", *dimensions, okay=False)
+        for mode in ("3dc", "basicclaims3d", "3dbasicclaims", "3dclaims"):
+            self.command(mode)
+        self.click(2, -8, 2)
+        self.click(-2, -12, -2, okay=False, can_claim_3d=False)
+        self.engine.inspect.assert_not_called()
+        self.assertTrue(self.allowed("build"))
+        self.command("claim", "mode", "basic3d")
+        self.click(2, -8, 2)
+        markers = self.click(-2, -12, -2)
+        self.assertEqual(44, len(markers))
+        self.assertEqual({-12, -11, -10, -9, -8}, {marker[1] for marker in markers})
+        self.command("claim", "extend", "up", "1", okay=False, can_claim_3d=False)
+        self.assertTrue(self.allowed("build", point=(0, -7, 0)))
+        self.assertFalse(self.allowed("build", point=(0, -8, 0)))
+        self.click(2, -8, 2)
+        self.click(2, -9, 2, okay=False)
+        self.click(2, -7, 2)
+        self.assertFalse(self.allowed("build", point=(0, -7, 0)))
+        self.assertIn("75 ", str(self.command("claim", "blocks")["messages"]))
+
+    def test_native_permission_is_rechecked_between_the_first_and_second_corner(self):
+        self.enable_volumes()
+        permissions = {"griefprevention.claims", "griefprevention.3dclaims"}
+        player = SimpleNamespace(runtime_id="a", unique_id="player", name="Bedrock Owner", xuid="101",
+                                 is_op=False, has_permission=permissions.__contains__)
+        plugin = SimpleNamespace(engine=self.engine, failed=False, scrolling=set(),
+                                 sessions={"a": (player.unique_id, player.name, player.xuid)})
+
+        def send(op, point, **fields):
+            return GriefPrevention3D.request(plugin, op, player, point=point, world=WORLD, **fields)["allowed"]
+
+        for node in tuple(permissions):
+            self.assertTrue(send("command", (0, 0, 0), label="3dc", args=[]))
+            self.assertTrue(send("shovel", (0, 0, 0)))
+            permissions.remove(node)
+            self.assertFalse(send("shovel", (4, 4, 4)))
+            self.assertFalse(send("command", (0, 0, 0), label="claim", args=["create", "5", "5", "5"]))
+            permissions.add(node)
+        self.engine.inspect.assert_not_called()
+
+    def test_stack_by_dimensions_preserves_independent_owners_during_resize_restart_and_refund(self):
+        self.command("claim", "create", "5", "20")
+        self.assertEqual(100, len(self.engine.inspect.call_args.args[1]))
+        self.assertFalse(self.allowed("build", point=(0, 319, 0)))
+        self.command("abandonclaim")
+        self.enable_volumes()
+        self.command("claim", "create", "5", "5", "5")
+        self.assertEqual((-12, -8), self.engine.inspect.call_args.args[2:])
+        self.command("claim", "create", "5", "5", "5", actor="b", point=(0, -8, 0), okay=False)
+        self.command("claim", "create", "5", "20", actor="b", point=(0, -6, 0), okay=False)
+        self.command("claim", "create", "5", "5", "5", actor="b", point=(0, -6, 0))
+        self.command("claim", "extend", "up", "1")
+        self.command("claim", "extend", "up", "1", okay=False)
+        for actor in ("a", "b"):
+            self.assertIn("75 ", str(self.command("claim", "blocks", actor=actor)["messages"]))
+        self.assertFalse(self.allowed("use", point=(0, -7, 0)))
+        self.command("ct", "Other Player")
+        self.engine.close()
+        config = self.data / "config.yml"
+        config.write_text(config.read_text().replace("Allow3DClaims: true", "Allow3DClaims: false"))
+        self.start()
+        self.assertTrue(self.allowed("use", point=(0, -7, 0)))
+        self.assertFalse(self.allowed("build", point=(0, -7, 0)))
+        self.assertFalse(self.allowed("use", actor="a", point=(0, -6, 0)))
+        self.assertFalse(self.allowed("cross", None, (0, -7, 0), targets=[(0, -6, 0)]))
+        self.command("claim", "extend", "down", "1", okay=False)
+        self.command("abandonclaim")
+        self.assertTrue(self.allowed("build", point=(0, -7, 0)))
+        self.assertFalse(self.allowed("build", actor="a", point=(0, -6, 0)))
+        self.assertIn("100 ", str(self.command("claim", "blocks")["messages"]))
+        self.assertIn("75 ", str(self.command("claim", "blocks", actor="b")["messages"]))
+
+    def test_player_volume_limits_respect_each_bedrock_dimension_before_inspection(self):
+        self.enable_volumes()
+        for world_key, top in ((WORLD, 319), (NETHER, 127), (WORLD.replace("overworld", "end"), 255)):
+            self.engine.inspect.reset_mock()
+            self.command("claim", "create", "5", "5", "5", world=world_key, point=(0, top - 3, 0), okay=False)
+            self.engine.inspect.assert_not_called()
+            self.command("claim", "create", "5", "5", "5", world=world_key, point=(0, top - 4, 0))
+            self.assertEqual((top - 4, top), self.engine.inspect.call_args.args[2:])
+
     def test_direct_volume_uses_existing_budget_and_warns_before_skipping_a_large_scan(self):
+        self.enable_volumes(minimum=3)
         self.command("acb", "Bedrock Owner", "10000", staff=True)
         self.engine.inspect.return_value = "linked"
         reply = self.command("claim", "3d", "5", "3", okay=False)

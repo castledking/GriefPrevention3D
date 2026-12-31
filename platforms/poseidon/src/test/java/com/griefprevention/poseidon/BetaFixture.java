@@ -402,6 +402,7 @@ public final class BetaFixture extends JavaPlugin implements Listener
                         "shapedclaim", "shapedclaims", "shapedsubdivideclaims", "shapedsubdivideclaim", "ssc",
                         "shapedsubdivide", "3dssc", "3dshapedsubdivideclaims", "3dshapedsubdivideclaim",
                         "shapedsubdivide3d", "3dac", "3dadminclaims", "adminclaim3d", "adminclaims3d", "3dadminclaim",
+                        "3dbasicclaims", "3dclaims", "3dc", "basicclaims3d",
                         "scrollresize", "sr", "src", "scrollresizeclaim"})
                 {
                     // These aliases are dispatched only on old hosts. BetaSmoke uses them in game.
@@ -446,6 +447,9 @@ public final class BetaFixture extends JavaPlugin implements Listener
             case "height":
                 world.getBlockAt(83, 102, 102).setTypeId(1);
                 break;
+            case "mainheight":
+                world.getBlockAt(83, 103, 102).setTypeId(1);
+                break;
             case "ceiling":
                 player.getInventory().setItem(3, new ItemStack(22, 7));
                 player.getInventory().setItem(8, new ItemStack(1, 1));
@@ -471,6 +475,10 @@ public final class BetaFixture extends JavaPlugin implements Listener
                 break;
             case "denyvolume":
                 trustDeny = player.addAttachment(this, "griefprevention.3dsubdivideclaims", false);
+                break;
+            case "denymain":
+                trustDeny = player.addAttachment(this, "griefprevention.3dclaims", false);
+                if (player.hasPermission("griefprevention.3dclaims")) throw new AssertionError("Deny ineffective");
                 break;
             case "denyscroll":
                 trustDeny = player.addAttachment(this, "griefprevention.scrollresize", false);

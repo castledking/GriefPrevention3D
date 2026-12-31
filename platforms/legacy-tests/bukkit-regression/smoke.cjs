@@ -12,11 +12,12 @@ const mc = require('minecraft-protocol')
 const [version, server, plugin, eula, java, ...options] = process.argv.slice(2)
 const old = version === '1.8.8'
 const [mode, libraries] = options
+const volumes = mode === '--player-3d' && options.length === 1
 const concurrent = mode === '--folia-concurrent'
 const resize = mode === '--folia-resize'
 const regionTest = !old && options.length === 2 && (mode === '--folia-regions' || concurrent || resize) && libraries
-assert((old || version === '1.21.11') && java && (options.length === 0 || regionTest),
-  'Usage: node smoke.cjs <1.8.8|1.21.11> <server.jar> <plugin.jar> <accepted eula.txt> <java> [--folia-regions|--folia-concurrent|--folia-resize <libraries>]')
+assert((old || version === '1.21.11') && java && (options.length === 0 || volumes || regionTest),
+  'Usage: node smoke.cjs <1.8.8|1.21.11> <server.jar> <plugin.jar> <accepted eula.txt> <java> [--player-3d | --folia-regions|--folia-concurrent|--folia-resize <libraries>]')
 const folia = regionTest && require('./folia/regions.cjs')
 const host = '127.0.0.1'
 const accepted = fs.readFileSync(eula, 'utf8').split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith('#'))
@@ -26,6 +27,11 @@ console.log('Temporary world and test logs:', dir)
 fs.mkdirSync(join(dir, 'plugins'))
 fs.copyFileSync(plugin, join(dir, 'plugins', 'gp3d.jar'))
 fs.copyFileSync(eula, join(dir, 'eula.txt'))
+if (volumes) {
+  const data = join(dir, 'plugins', 'GriefPreventionData')
+  fs.mkdirSync(data)
+  fs.writeFileSync(join(data, 'config.yml'), 'GriefPrevention:\n  Claims:\n    Allow3DClaims: true\n')
+}
 if (folia) folia.installProbe(dir, java, libraries)
 const record = line => fs.appendFileSync(join(dir, 'clients.log'), line + '\n')
 let failure, child
@@ -187,7 +193,19 @@ async function exercise(owner, guest, restart, logged) {
       await until('both players on completed floor', () => owner.pos?.y === 100 && guest.pos?.y === 100)
     }
     if (regions) await regions.verify(true)
-    await owner.expect('/claim create 5', 'Claim created!')
+    if (volumes) {
+      await owner.expect('/3dc', '3D basic claims mode active')
+      await owner.expect('/claim create 11 11 5', 'Claim created!')
+      await guest.expect('/claim create 5 5 5', 'overlap')
+      commands('fill 98 104 98 102 104 102 minecraft:stone', 'tp GpGuestTest 100.5 105 101.5')
+      await until('standing above the first owner', () => guest.pos?.y === 105)
+      await guest.expect('/claim create 5 5 5', 'Claim created!')
+      await guest.expect('/claimslist', '75 blocks')
+      commands('tp GpGuestTest 100.5 100 101.5')
+      await until('returned to the lower claim', () => guest.pos?.y === 100)
+    } else {
+      await owner.expect('/claim create 5', 'Claim created!')
+    }
     await apart(owner, denied)
     await apart(guest, () => owner.expect('/containertrust GpGuestTest', 'permission to access containers'))
     await apart(owner, async () => {
@@ -235,6 +253,7 @@ async function exercise(owner, guest, restart, logged) {
     await until('stick delivered', () => owner.held === (old ? 280 : 946))
     await owner.expect(owner.chest, 'claimed by GpLandOwner')
     await owner.expect('/abandonclaim', '600 available claim blocks')
+    if (volumes) await guest.expect('/claimslist', '75 blocks')
     if (regions) await open()
     else {
       const items = await inspectChest(guest)
@@ -260,7 +279,7 @@ async function run(port, restart) {
   try {
     await until('dedicated server ready', () => log.includes('Done ('), 180000)
     assert(log.includes('Starting Minecraft server on ' + host + ':' + port))
-    assert(log.includes('Claims Loaded: ' + Number(restart)))
+    assert(log.includes('Claims Loaded: ' + (restart ? (volumes ? 2 : 1) : 0)))
     clients.push(connect('GpLandOwner', port))
     clients.push(connect('GpGuestTest', port))
     await exercise(...clients, restart, line => log.includes(line))
@@ -292,7 +311,7 @@ async function main() {
   fs.writeFileSync(join(dir, 'server.properties'), properties.join('\n') + '\n')
   await run(port, false)
   await run(port, true)
-  console.log('PASS Bukkit ' + version + (resize ? ' Folia concurrent resizes' : concurrent ? ' Folia concurrent claims' : folia ? ' Folia regions' : ''))
+  console.log('PASS Bukkit ' + version + (volumes ? ' player volumes' : resize ? ' Folia concurrent resizes' : concurrent ? ' Folia concurrent claims' : folia ? ' Folia regions' : ''))
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1 })

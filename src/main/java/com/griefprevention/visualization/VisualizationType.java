@@ -1,5 +1,6 @@
 package com.griefprevention.visualization;
 
+import me.ryanhamshire.GriefPrevention.Claim;
 import org.bukkit.Material;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.Lightable;
@@ -35,7 +36,16 @@ public enum VisualizationType implements VisualizationStyle
     /** Boundaries for a conflicting 3D subdivision area. */
     CONFLICT_ZONE_3D("griefprevention:conflict_zone_3d"),
     /** Boundaries showing a restored nature area. */
-    RESTORE_NATURE("griefprevention:restore_nature");
+    RESTORE_NATURE("griefprevention:restore_nature"),
+    /** Gold and glowstone on both faces of a player-owned volume. */
+    CLAIM_3D("griefprevention:claim_3d");
+
+    public static @NotNull VisualizationType forClaim(@NotNull Claim claim)
+    {
+        if (claim.parent != null) return claim.is3D() ? SUBDIVISION_3D : SUBDIVISION;
+        if (claim.isAdminClaim()) return claim.is3D() ? ADMIN_CLAIM_3D : ADMIN_CLAIM;
+        return claim.is3D() ? CLAIM_3D : CLAIM;
+    }
 
     private final @NotNull String key;
     private BlockBoundaryRenderer blockRenderer;
@@ -70,6 +80,7 @@ public enum VisualizationType implements VisualizationStyle
 
         switch (this) {
             case CLAIM:
+            case CLAIM_3D:
                 return blockRenderer(
                         () -> createBlockData(hasBlockData, Material.GLOWSTONE),
                         () -> createBlockData(hasBlockData, Material.GOLD_BLOCK));

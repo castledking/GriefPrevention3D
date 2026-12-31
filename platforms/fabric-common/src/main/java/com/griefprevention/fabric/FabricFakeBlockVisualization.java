@@ -978,17 +978,11 @@ final class FabricFakeBlockVisualization
 
     private static @NotNull VisualizationStyle styleFor(@NotNull ClaimSnapshot claim)
     {
-        if (claim.threeDimensional())
-        {
-            return claim.adminClaim() && !claim.subdivision()
-                    ? VisualizationStyle.ADMIN_3D
-                    : VisualizationStyle.SUBDIVISION_3D;
-        }
         if (claim.subdivision())
         {
-            return VisualizationStyle.SUBDIVISION;
+            return claim.threeDimensional() ? VisualizationStyle.SUBDIVISION_3D : VisualizationStyle.SUBDIVISION;
         }
-        return claim.adminClaim() ? VisualizationStyle.ADMIN : VisualizationStyle.CLAIM;
+        return nearbyStyleFor(claim);
     }
 
     /** How a nearby-claims overview draws a top-level claim, as Paper's does. */
@@ -998,7 +992,7 @@ final class FabricFakeBlockVisualization
         {
             return claim.threeDimensional() ? VisualizationStyle.ADMIN_3D : VisualizationStyle.ADMIN;
         }
-        return claim.threeDimensional() ? VisualizationStyle.SUBDIVISION_3D : VisualizationStyle.CLAIM;
+        return claim.threeDimensional() ? VisualizationStyle.CLAIM_3D : VisualizationStyle.CLAIM;
     }
 
     private static void sendBlock(
@@ -1165,6 +1159,7 @@ final class FabricFakeBlockVisualization
     private enum VisualizationStyle
     {
         CLAIM("glowstone", GlowColor.YELLOW, "gold_block", GlowColor.YELLOW, false),
+        CLAIM_3D("glowstone", GlowColor.YELLOW, "gold_block", GlowColor.YELLOW, true),
         ADMIN("glowstone", GlowColor.ORANGE, "pumpkin", GlowColor.ORANGE, false),
         ADMIN_3D("glowstone", GlowColor.ORANGE, "pumpkin", GlowColor.ORANGE, true),
         SUBDIVISION("iron_block", GlowColor.WHITE, "white_wool", GlowColor.WHITE, false),

@@ -328,6 +328,13 @@ final class FabricClaimToolHooks
             return;
         }
 
+        if (claimMode == FabricClaimModes.Mode.BASIC_3D
+                && !FabricClaimModes.checkPlayerVolume(player, this.claims, this.settings.tools(), this.feedback))
+        {
+            clearSelection(player);
+            return;
+        }
+
         if (claimMode == FabricClaimModes.Mode.SHAPED || claimMode.shapedSubdivision())
         {
             modifyShaped(player, level, clicked);
@@ -395,7 +402,7 @@ final class FabricClaimToolHooks
         {
             this.feedback.sendError(player, MessageKey.CREATE_CLAIM_FAIL_OVERLAP_OTHER_PLAYER,
                     this.feedback.ownerName(player, claim));
-            this.visualization.visualizeConflictBounds(player, level, claim.bounds(), clicked);
+            this.visualization.visualizeConflictBounds(player, level, claim.bounds(), clicked, claim.threeDimensional());
             return;
         }
 
@@ -413,7 +420,7 @@ final class FabricClaimToolHooks
         }
 
         this.feedback.sendError(player, MessageKey.CREATE_CLAIM_FAIL_OVERLAP);
-        this.visualization.visualizeConflictBounds(player, level, claim.bounds(), clicked);
+        this.visualization.visualizeConflictBounds(player, level, claim.bounds(), clicked, claim.threeDimensional());
     }
 
     private void startCreate(
@@ -429,9 +436,10 @@ final class FabricClaimToolHooks
             return;
         }
 
-        this.sessions.put(player.getUUID(), ClaimToolSession.create(this.claims.worldKey(level), clicked));
-        this.visualization.visualizeInitializeBounds(player, level, create2DBounds(level, clicked, clicked), clicked);
-        this.feedback.send(player, TextMode.INSTRUCTION, MessageKey.CLAIM_START);
+        boolean volume = this.modes.mode(player.getUUID()) == FabricClaimModes.Mode.BASIC_3D;
+        this.sessions.put(player.getUUID(), ClaimToolSession.create(this.claims.worldKey(level), clicked, volume));
+        this.visualization.visualizeInitializeBounds(player, level, selectionBounds(level, clicked, clicked, volume), clicked, volume);
+        this.feedback.send(player, TextMode.INSTRUCTION, volume ? MessageKey.CLAIM_START_3D : MessageKey.CLAIM_START);
     }
 
     private void finishCreate(
@@ -440,9 +448,17 @@ final class FabricClaimToolHooks
             @NotNull ClaimToolSession session,
             @NotNull BlockPos clicked)
     {
-        ClaimBounds bounds = create2DBounds(level, session.firstCorner, clicked);
+        boolean volume = session.threeDimensional;
+        if (volume != (this.modes.mode(player.getUUID()) == FabricClaimModes.Mode.BASIC_3D))
+        {
+            clearSelection(player);
+            return;
+        }
+        ClaimBounds bounds = selectionBounds(level, session.firstCorner, clicked, volume);
+        if (volume && !FabricClaimResizer.checkVolumeSize(player, level, bounds, this.settings.tools(), this.feedback))
+            return;
         int minimumWidth = this.settings.tools().minimumWidth();
-        if (bounds.xLength() < minimumWidth || bounds.zLength() < minimumWidth)
+        if (!volume && (bounds.xLength() < minimumWidth || bounds.zLength() < minimumWidth))
         {
             // Paper stays quiet for a 1-wide selection: it is the second event of a double click.
             if (bounds.xLength() != 1 && bounds.zLength() != 1)
@@ -452,7 +468,7 @@ final class FabricClaimToolHooks
             return;
         }
         int minimumArea = this.settings.tools().minimumArea();
-        if (bounds.area() < minimumArea)
+        if (!volume && bounds.area() < minimumArea)
         {
             this.feedback.sendError(player, MessageKey.RESIZE_CLAIM_INSUFFICIENT_AREA, String.valueOf(minimumArea));
             return;
@@ -461,12 +477,9 @@ final class FabricClaimToolHooks
         try
         {
             boolean adminClaim = this.modes.createsAdminClaims(player, this.claims);
-            FabricClaimRepository.CreateClaimResult result = this.claims.createClaim(
-                    level,
-                    session.firstCorner,
-                    clicked,
-                    adminClaim ? null : player.getUUID(),
-                    player);
+            FabricClaimRepository.CreateClaimResult result = volume
+                    ? this.claims.createPlayerVolume(session.worldKey, bounds, player.getUUID(), player)
+                    : this.claims.createClaim(level, session.firstCorner, clicked, adminClaim ? null : player.getUUID(), player);
             if (result.hasReachedClaimCountLimit())
             {
                 this.sessions.remove(player.getUUID());
@@ -476,7 +489,7 @@ final class FabricClaimToolHooks
             }
             if (result.hasInsufficientClaimBlocks())
             {
-                this.visualization.visualizeInitializeBounds(player, level, bounds, clicked);
+                this.visualization.visualizeInitializeBounds(player, level, bounds, clicked, volume);
                 this.feedback.sendError(
                         player,
                         MessageKey.CREATE_CLAIM_INSUFFICIENT_BLOCKS,
@@ -488,7 +501,8 @@ final class FabricClaimToolHooks
             {
                 ClaimSnapshot overlapping = result.overlappingClaim();
                 this.visualization.visualizeConflictBounds(
-                        player, level, overlapping == null ? bounds : overlapping.bounds(), clicked);
+                        player, level, overlapping == null ? bounds : overlapping.bounds(), clicked,
+                        overlapping == null ? volume : overlapping.threeDimensional());
                 this.feedback.sendError(player, MessageKey.CREATE_CLAIM_FAIL_OVERLAP_SHORT);
                 return;
             }
@@ -997,9 +1011,7 @@ final class FabricClaimToolHooks
 
         this.sessions.put(player.getUUID(),
                 ClaimToolSession.subdivide(this.claims.worldKey(level), claim.id(), clicked, threeDimensional));
-        ClaimBounds start = threeDimensional
-                ? ClaimBounds.rectangle(clicked.getX(), clicked.getY(), clicked.getZ(), clicked.getX(), clicked.getY(), clicked.getZ())
-                : create2DBounds(level, clicked, clicked);
+        ClaimBounds start = selectionBounds(level, clicked, clicked, threeDimensional);
         this.visualization.visualizeInitializeBounds(player, level, start, clicked, threeDimensional);
         this.feedback.send(player, TextMode.INSTRUCTION, MessageKey.SUBDIVISION_START);
     }
@@ -1459,11 +1471,14 @@ final class FabricClaimToolHooks
         return null;
     }
 
-    private static @NotNull ClaimBounds create2DBounds(
+    private static @NotNull ClaimBounds selectionBounds(
             @NotNull ServerLevel level,
             @NotNull BlockPos first,
-            @NotNull BlockPos second)
+            @NotNull BlockPos second,
+            boolean threeDimensional)
     {
+        if (threeDimensional)
+            return ClaimBounds.rectangle(first.getX(), first.getY(), first.getZ(), second.getX(), second.getY(), second.getZ());
         return ClaimBounds.rectangle(
                 first.getX(),
                 level.getMinY(),
@@ -1603,7 +1618,8 @@ final class FabricClaimToolHooks
 
         private static @NotNull ClaimToolSession create(
                 @NotNull String worldKey,
-                @NotNull BlockPos firstCorner)
+                @NotNull BlockPos firstCorner,
+                boolean threeDimensional)
         {
             return new ClaimToolSession(
                     SessionMode.CREATE,
@@ -1612,7 +1628,7 @@ final class FabricClaimToolHooks
                     -1L,
                     ClaimBounds.rectangle(0, 0, 0, 0, 0, 0),
                     new CornerSelection(true, true, null),
-                    false);
+                    threeDimensional);
         }
 
         /** @param selectedCorner the corner block that was clicked to start the resize */

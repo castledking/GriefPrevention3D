@@ -345,13 +345,7 @@ public abstract class BoundaryVisualization
         if (claim.is3D())
         {
             Set<Boundary> boundaries = new HashSet<>();
-            // Use ADMIN_CLAIM_3D only for top-level admin claims.
-            // Subdivisions of admin claims have null owner (isAdminClaim == true) but should use
-            // SUBDIVISION_3D so they render with white/iron instead of pumpkin/glowstone.
-            VisualizationType claimType = claim.isAdminClaim() && claim.parent == null
-                    ? VisualizationType.ADMIN_CLAIM_3D
-                    : VisualizationType.SUBDIVISION_3D;
-            addClaimWithDescendants(boundaries, claim, claimType);
+            addClaimWithDescendants(boundaries, claim, VisualizationType.forClaim(claim));
             return boundaries;
         }
 
@@ -440,11 +434,7 @@ public abstract class BoundaryVisualization
         @SuppressWarnings("null")
         Set<Boundary> boundaries = claims.stream()
                         .filter(claim -> !claim.is3D() || withinVerticalRange(claim, playerY))
-                        .map(claim -> new Boundary(
-                                claim,
-                                claim.isAdminClaim() && claim.parent == null
-                                        ? (claim.is3D() ? VisualizationType.ADMIN_CLAIM_3D : VisualizationType.ADMIN_CLAIM)
-                                        : claim.is3D() ? VisualizationType.SUBDIVISION_3D : VisualizationType.CLAIM))
+                        .map(claim -> new Boundary(claim, VisualizationType.forClaim(claim)))
                         .collect(Collectors.toSet());
         BoundaryVisualizationEvent event = new BoundaryVisualizationEvent(
                 player,
@@ -477,11 +467,7 @@ public abstract class BoundaryVisualization
 
         Set<Boundary> nearbyBoundaries = claims.stream()
                 .filter(claim -> !claim.is3D() || withinVerticalRange(claim, playerY))
-                .map(claim -> new Boundary(
-                        claim,
-                        claim.isAdminClaim() && claim.parent == null
-                                ? (claim.is3D() ? VisualizationType.ADMIN_CLAIM_3D : VisualizationType.ADMIN_CLAIM)
-                                : claim.is3D() ? VisualizationType.SUBDIVISION_3D : VisualizationType.CLAIM))
+                .map(claim -> new Boundary(claim, VisualizationType.forClaim(claim)))
                 .collect(Collectors.toSet());
 
         if (nearbyBoundaries.isEmpty()) {

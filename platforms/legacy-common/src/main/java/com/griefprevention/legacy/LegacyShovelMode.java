@@ -10,7 +10,8 @@ public enum LegacyShovelMode
     SUBDIVIDE_3D(true, true, false),
     SHAPED(false, false, true),
     SHAPED_SUBDIVIDE(true, false, true),
-    SHAPED_SUBDIVIDE_3D(true, true, true);
+    SHAPED_SUBDIVIDE_3D(true, true, true),
+    BASIC_3D(false, true, false);
 
     public final boolean subdivision, volume, shaped;
 
@@ -27,6 +28,7 @@ public enum LegacyShovelMode
         if (name == null) return null;
         switch (name)
         {
+            case "basic3d": return BASIC_3D;
             case "2d": return SUBDIVIDE;
             case "3d": return SUBDIVIDE_3D;
             case "shaped": return SHAPED;

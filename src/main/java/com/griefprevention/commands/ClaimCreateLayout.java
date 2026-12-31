@@ -1,5 +1,6 @@
 package com.griefprevention.commands;
 
+import com.griefprevention.claims.ClaimDimensions;
 import me.ryanhamshire.GriefPrevention.GriefPrevention;
 import me.ryanhamshire.GriefPrevention.PlayerData;
 import org.bukkit.Location;
@@ -95,22 +96,21 @@ final class ClaimCreateLayout
     static @NotNull Bounds fromExactSideLength(@NotNull Location playerLocation, int sideLength)
     {
         int span = Math.max(1, sideLength);
-        int lesserX = centeredAxisStart(playerLocation.getX(), span);
-        int lesserZ = centeredAxisStart(playerLocation.getZ(), span);
-        int greaterX = Math.addExact(lesserX, span - 1);
-        int greaterZ = Math.addExact(lesserZ, span - 1);
+        return fromDimensions(playerLocation, span, span);
+    }
+
+    static @NotNull Bounds fromDimensions(@NotNull Location playerLocation, int width, int length)
+    {
+        int lesserX = centeredAxisStart(playerLocation.getX(), width);
+        int lesserZ = centeredAxisStart(playerLocation.getZ(), length);
+        int greaterX = Math.addExact(lesserX, width - 1);
+        int greaterZ = Math.addExact(lesserZ, length - 1);
         return new Bounds(lesserX, lesserZ, greaterX, greaterZ);
     }
 
     static int centeredAxisStart(double center, int span)
     {
-        long start = Math.round(center - Math.max(1, span) / 2.0D);
-        if (start < Integer.MIN_VALUE || start > Integer.MAX_VALUE)
-        {
-            throw new ArithmeticException("Claim axis start is out of bounds.");
-        }
-
-        return (int) start;
+        return ClaimDimensions.centeredAxisStart(center, span);
     }
 
     private static int resolveDefaultSideLength(

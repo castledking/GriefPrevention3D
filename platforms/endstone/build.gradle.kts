@@ -26,7 +26,9 @@ tasks.shadowJar {
 val python = providers.gradleProperty("endstonePython").orElse("python3")
 val packageDir = layout.buildDirectory.dir("python")
 val dist = layout.buildDirectory.dir("dist")
+val wheelFile = dist.map { it.file("endstone_griefprevention3d-${project.version}-py3-none-any.whl") }
 val prepareWheel by tasks.registering(Sync::class) {
+    inputs.property("version", project.version.toString())
     into(packageDir)
     from("src/main/python") { exclude("**/__pycache__/**") }
     from("pyproject.toml") { expand("version" to project.version.toString()) }
@@ -39,7 +41,7 @@ val wheel by tasks.registering(Exec::class) {
     description = "Build the experimental Endstone plugin with a private GP3D claim engine."
     dependsOn(prepareWheel)
     inputs.files(prepareWheel)
-    outputs.dir(dist)
+    outputs.file(wheelFile)
     workingDir(packageDir)
     environment("SOURCE_DATE_EPOCH", "1704067200")
     commandLine(python.get(), "-m", "build", "--wheel", "--no-isolation", "--outdir", dist.get().asFile)
@@ -48,7 +50,7 @@ val wheel by tasks.registering(Exec::class) {
 val testWheel by tasks.registering(Exec::class) {
     group = "verification"
     dependsOn(wheel)
-    environment("GP3D_WHEEL", dist.get().file("endstone_griefprevention3d-${project.version}-py3-none-any.whl").asFile)
+    environment("GP3D_WHEEL", wheelFile.get().asFile)
     commandLine(python.get(), "-B", "-m", "unittest", "discover", "-s", "tests", "-v")
 }
 tasks.check { dependsOn(testWheel) }

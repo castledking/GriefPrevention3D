@@ -157,6 +157,11 @@ commands:
     usage: /<command>
     permission: griefprevention.adminclaims
     aliases: [ac, aclaims]
+  3dbasicclaims:
+    description: Use the golden shovel to claim a height-limited area of your own.
+    usage: /<command>
+    aliases: [3dclaims, 3dc, basicclaims3d]
+    permission: griefprevention.3dclaims
   basicclaims:
     description: Switches the shovel tool back to basic claims mode.
     usage: /<command>
@@ -531,6 +536,7 @@ permissions:
       griefprevention.subdivideclaims: true
       griefprevention.restrictsubclaim: true
       griefprevention.basicclaims: true
+      griefprevention.3dclaims: true
       griefprevention.claimexplosions: true
       griefprevention.checkclaimexpiry: true
       griefprevention.shapedclaims: true
@@ -637,6 +643,9 @@ permissions:
     default: true
   griefprevention.restrictsubclaim:
     description: Grants permission to use /restrictsubclaim.
+    default: true
+  griefprevention.3dclaims:
+    description: Create and resize player-owned 3D main claims when Allow3DClaims is enabled.
     default: true
   griefprevention.basicclaims:
     description: Grants permission to use /basicclaims.

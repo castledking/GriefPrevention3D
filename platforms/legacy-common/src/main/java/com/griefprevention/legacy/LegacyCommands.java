@@ -87,6 +87,7 @@ public final class LegacyCommands
     /** Only adapters implementing the corresponding use packets advertise shovel modes. */
     public void enableShovelModes()
     {
+        mode("basic3d", "3dbasicclaims", "3dclaims", "3dc", "basicclaims3d");
         mode("2d", "subdivideclaims", "sc", "subdivideclaim");
         mode("3d", "3dsubdivideclaims", "3dsubdivideclaim", "3dsc", "sc3d", "subdivide3d", "3dsubdivide");
         mode("shaped", "shapedclaims", "shapedclaim");
@@ -160,7 +161,7 @@ public final class LegacyCommands
         }
         if (!shovelModes.isEmpty() && "claim".equalsIgnoreCase(label)
                 && args.length == 2 && "mode".equalsIgnoreCase(args[0]))
-            return matching(Arrays.asList("basic", "2d", "3d", "shaped", "shapedsubdivide", "3dshaped"), prefix);
+            return matching(Arrays.asList("basic", "basic3d", "2d", "3d", "shaped", "shapedsubdivide", "3dshaped"), prefix);
         if ("aclaim".equalsIgnoreCase(label))
         {
             if (!operator) return Collections.emptyList();

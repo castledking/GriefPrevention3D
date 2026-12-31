@@ -141,6 +141,8 @@ class FabricSettingsTest
         assertFalse(settings.world().pvpToggleForClaims());
         assertFalse(settings.world().appliesTo("world_the_end"));
         assertTrue(settings.tools().allow3DSubdivisions());
+        assertFalse(settings.tools().allow3DClaims());
+        assertEquals(5, settings.tools().minimum3DClaimSize());
         assertTrue(settings.enderPearls().requireAccessTrust());
         assertTrue(settings.enderPearls().refundDenied());
         assertFalse(settings.allowTrappedInAdminClaims());

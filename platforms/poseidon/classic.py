@@ -1,4 +1,4 @@
-"""Exercise 3D shaped subdivisions or entity protection on isolated CraftBukkit 1.7.x servers.
+"""Exercise player 3D claims, shaped subdivisions or entity protection on isolated CraftBukkit 1.7.x servers.
 
 Run with a JDK 8 directory, server.jar, the staged Bukkit JAR, a game version
 and --eula pointing to an existing accepted EULA. Uses two loopback clients
@@ -157,6 +157,48 @@ def exercise(owner, guest, console, restart, downward):
         owner.command("/claim kit", "can claim another kit in")
 
 
+def player_volumes(owner, guest, console, restart):
+    owner.move(198, 4, 200)
+    if not restart:
+        console("setblock 198 8 200 minecraft:stone")
+        for client in (owner, guest):
+            client.command("/claimkit", "received your claim kit")
+            client.slot(0)
+        owner.command("/3dc", "3D basic claims mode active")
+        owner.command("/claim create 5 5 4", "3D claims must be at least 5")
+        owner.command("/claim create 5 5 5", "claim created")
+        guest.move(198, 9, 200)
+        guest.command("/claim mode basic3d", "3D basic claims mode active")
+        guest.command("/claim create 5 5 5", "claim created")
+        for client in (owner, guest):
+            client.slot(7)
+        console("setblock 198 4 201 minecraft:chest")
+        time.sleep(.4)
+        guest.chest("inside", False)
+        owner.command("/containertrust GuestTester", "Granted GuestTester")
+    for client in (owner, guest):
+        client.command("/claimslist", "75 blocks")
+    owner.command("/trustlist", "GuestTester")
+    guest.chest("inside", True)
+    if restart:
+        owner.command("/untrust GuestTester", "Revoked GuestTester")
+        guest.chest("inside", False)
+        guest.move(198, 9, 200)
+        guest.command("/abandonclaim", "100 available claim blocks")
+        owner.command("/claimslist", "75 blocks")
+        owner.command("/abandonclaim", "100 available claim blocks")
+        owner.slot(0)
+        owner.command("/claim create 5 20", "claim created")
+        owner.command("/claimslist", "0 blocks left")
+        guest.move(215, 4, 216)
+        console("setblock 220 7 220 minecraft:stone")
+        guest.slot(0)
+        guest.command("/3dclaims", "3D basic claims mode active")
+        guest.shovel(216, 3, 216, "3D claim corner set")
+        guest.shovel(220, 7, 220, "claim created")
+        guest.command("/claimslist", "75 blocks left")
+
+
 def install_entities(folder, jdk):
     source = ROOT / "src/entity"
     classes = folder / "classes"
@@ -244,7 +286,7 @@ def server(folder, java, game, attempt, entities):
         raise AssertionError(f"Unexpected server result, see {log}")
 
 
-def check(jdk, server_jar, plugin, game, eula, output, downward, entities):
+def check(jdk, server_jar, plugin, game, eula, output, downward, entities, player_3d=False):
     if "eula=true" not in eula.read_text().splitlines():
         raise ValueError("Expected an accepted EULA file")
     output.mkdir(exist_ok=True, parents=True)
@@ -255,7 +297,13 @@ def check(jdk, server_jar, plugin, game, eula, output, downward, entities):
         shutil.copyfile(source, folder / dest)
         print(f"{dest} SHA-256 {sha256((folder / dest).read_bytes()).hexdigest()}", flush=True)
     shutil.copyfile(eula, folder / "eula.txt")
-    if PROTOCOLS[game] == 5:
+    if player_3d:
+        config = folder / "plugins/GriefPreventionData/config.yml"
+        config.parent.mkdir()
+        if PROTOCOLS[game] == 4:
+            config.with_name("identity.mode").write_text("name\n")
+        config.write_text("GriefPrevention:\n  Claims:\n    Allow3DClaims: true\n    InitialBlocks: 100\n")
+    elif PROTOCOLS[game] == 5:
         config = folder / "plugins/GriefPreventionData/config.yml"
         config.parent.mkdir()
         config.write_text("GriefPrevention:\n  Claims:\n    AllowShapedClaims: true\n    AllowShapedSubClaims: true\n")
@@ -270,9 +318,13 @@ def check(jdk, server_jar, plugin, game, eula, output, downward, entities):
             owner, guest = player("ClaimOwner"), player("GuestTester")
             if entities:
                 check_entities(owner, guest, console, log)
+            elif player_3d:
+                player_volumes(owner, guest, console, attempt)
             else:
                 exercise(owner, guest, console, attempt, downward)
     case = "entities" if entities else "3D shaped subdivision trust, height and restart"
+    if player_3d:
+        case = "player 3D main claims, stacked owners, trust, refunds, rectangles and shovel corners"
     print(f"PASS {game} {case}", flush=True)
 
 
@@ -286,8 +338,9 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, default=ROOT / "build/classic")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--downward", action="store_true", help="Start at Y=6 and choose Y=3, instead of 3 to 6")
+    mode.add_argument("--player-3d", action="store_true", help="Stack two player-owned 3D main claims")
     mode.add_argument("--entities", action="store_true", help="Use the Classic entity fixture on 1.7.2 or 1.7.5")
     args = parser.parse_args()
     if args.entities and PROTOCOLS[args.game] != 4:
         parser.error("--entities requires the Classic Bukkit adapter on 1.7.2 or 1.7.5")
-    check(args.jdk.resolve(), args.server, args.plugin, args.game, args.eula, args.output, args.downward, args.entities)
+    check(args.jdk.resolve(), args.server, args.plugin, args.game, args.eula, args.output, args.downward, args.entities, args.player_3d)

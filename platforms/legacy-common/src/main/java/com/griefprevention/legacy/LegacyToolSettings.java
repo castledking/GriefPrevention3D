@@ -1,6 +1,7 @@
 package com.griefprevention.legacy;
 
 import com.griefprevention.claims.ClaimBounds;
+import com.griefprevention.claims.ClaimDimensions;
 import com.griefprevention.claims.ClaimToolSettings;
 import com.griefprevention.claims.ShapedClaimSettings;
 import com.griefprevention.claims.ShapedClaimSettings.Shortfall;
@@ -18,9 +19,9 @@ import java.util.Map;
 /** Historical clients use numeric item IDs as well as Bukkit material names. */
 public final class LegacyToolSettings
 {
-    public final int minimumWidth, minimumArea, distance, radius, visualizationTicks;
+    public final int minimumWidth, minimumArea, minimum3DClaimSize, distance, radius, visualizationTicks;
     public final String investigationTool, modificationTool;
-    public final boolean allow3DSubdivisions, allowNestedSubClaims;
+    public final boolean allow3DClaims, allow3DSubdivisions, allowNestedSubClaims;
     public final ShapedClaimSettings shaped;
 
     public static void seed(Path data) throws IOException
@@ -49,6 +50,8 @@ public final class LegacyToolSettings
         shaped = new ShapedClaimSettings(flag(claims, "AllowShapedClaims"), flag(claims, "AllowShapedSubClaims"),
                 number(claims, "ShapedMinimumWidth", ShapedClaimSettings.DEFAULT_MINIMUM_WIDTH, 1024),
                 number(claims, "ShapedMinimumArea", ShapedClaimSettings.DEFAULT_MINIMUM_AREA, 1024 * 1024));
+        allow3DClaims = flag(claims, "Allow3DClaims", false);
+        minimum3DClaimSize = number(claims, "Minimum3DClaimSize", ClaimDimensions.DEFAULT_MINIMUM_3D, 1024);
         allow3DSubdivisions = flag(claims, "Allow3DSubdivisions");
         allowNestedSubClaims = flag(claims, "AllowNestedSubClaims");
         distance = number(claims, "InvestigationDistance", 100, 512);
@@ -75,8 +78,13 @@ public final class LegacyToolSettings
 
     private static boolean flag(Map<?, ?> claims, String key) throws IOException
     {
+        return flag(claims, key, true);
+    }
+
+    private static boolean flag(Map<?, ?> claims, String key, boolean fallback) throws IOException
+    {
         Object value = claims.get(key);
-        if (value == null) return true;
+        if (value == null) return fallback;
         if (value instanceof Boolean) return (Boolean) value;
         throw new IOException(key + " must be true or false");
     }
@@ -106,8 +114,6 @@ public final class LegacyToolSettings
     {
         // Retain the legacy nine-block default unless the configured minimum needs more.
         int side = Math.max(9, Math.max(minimumWidth, (int) Math.ceil(Math.sqrt(minimumArea))));
-        int left = Math.subtractExact(x, (side - 1) / 2);
-        int front = Math.subtractExact(z, (side - 1) / 2);
-        return ClaimBounds.rectangle(left, low, front, Math.addExact(left, side - 1), high, Math.addExact(front, side - 1));
+        return ClaimDimensions.centered(x + .5, z + .5, side, side, low, high);
     }
 }

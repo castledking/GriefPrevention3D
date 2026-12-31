@@ -95,7 +95,8 @@ public class FakeBlockVisualization extends BlockBoundaryVisualization {
 
     private boolean usesExactPlacement(@NotNull VisualizationType type)
     {
-        return type == VisualizationType.SUBDIVISION_3D
+        return type == VisualizationType.CLAIM_3D
+                || type == VisualizationType.SUBDIVISION_3D
                 || type == VisualizationType.CONFLICT_ZONE_3D
                 || type == VisualizationType.ADMIN_CLAIM_3D
                 || type == VisualizationType.INITIALIZE_ZONE_3D;
@@ -115,14 +116,9 @@ public class FakeBlockVisualization extends BlockBoundaryVisualization {
     @Override
     protected void draw(@NotNull Player player, @NotNull Boundary boundary) {
         VisualizationType type = boundary.type();
-        // Use 3D-specific drawing for 3D subdivisions, 3D conflict zones, and 3D admin claims
-        boolean is3DType = type == VisualizationType.SUBDIVISION_3D
-                || type == VisualizationType.CONFLICT_ZONE_3D
-                || type == VisualizationType.ADMIN_CLAIM_3D
-                || type == VisualizationType.INITIALIZE_ZONE_3D
-                || (type == VisualizationType.ADMIN_CLAIM
-                    && boundary.claim() != null
-                    && boundary.claim().is3D());
+        boolean is3DType = usesExactPlacement(type)
+                || ((type == VisualizationType.ADMIN_CLAIM || type == VisualizationType.CLAIM)
+                    && boundary.claim() != null && boundary.claim().is3D());
         if (is3DType) {
             drawRespectingYBoundaries(player, boundary);
         } else if (type == VisualizationType.RESTORE_NATURE) {

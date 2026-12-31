@@ -24,6 +24,10 @@ On Fabric the jar needs Fabric Loader `>=0.18.2` and the Fabric API for the runn
 error names it when it is missing or too old; `fabric.mod.json` cannot, since the API's modules changed
 their names over the years.
 
+## Player-owned 3D claims
+
+Fabric, Quilt and NeoForge share the [main claim commands and settings](../../README.md#player-owned-3d-main-claims). Set `GriefPrevention.Claims.Allow3DClaims` to `true`, then use `/gpreload`. The new mode is `/claim mode basic3d`. The existing `/claim mode 3d` still selects subdivisions. The two settings are independent.
+
 ## Layout
 
 - `platforms/fabric-bootstrap` — Java 8. `UniversalFabricBootstrap` reads the adapter index

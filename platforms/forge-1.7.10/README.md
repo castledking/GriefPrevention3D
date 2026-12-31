@@ -108,7 +108,7 @@ The native mod registers the shared [legacy commands](../legacy-common/src/main/
 | Action | Commands |
 | --- | --- |
 | Get claim tools | `/claimkit` or `/claim kit` |
-| Create or inspect | `/claim [radius]`, `/claim create [radius]`, `/claim show`, `/claim blocks`, `/claimslist`, `/claim help` |
+| Create or inspect | `/claim [radius]`, `/claim create [radius]`, `/claim create <width> <length> [height]`, `/claim show`, `/claim blocks`, `/claimslist`, `/claim help` |
 | Create other shapes | `/claim 3d <radius> <height>`, `/claim shape <x,z> ...`, `/claim sub <radius> [height]`, `/claim subshape <x,z> ...` |
 | Resize or merge | `/claim resize <radius> [height]`, `/claim extend <direction> <amount>`, `/extendclaim <amount>` in the direction you face, `/claim merge <x> <z>` with the adjacent claim’s coordinates from `/claimslist` |
 | Grant or revoke trust | `/claim trust <name> [type]`, `/claim untrust <name>`, `/trustlist`. Shortcuts include `/trust`, `/accesstrust`, `/containertrust`, `/managetrust` and `/untrust`, each followed by the player name. |
@@ -127,10 +127,13 @@ On native Forge, use `/claimkit` and right-click opposite corners with the golde
 | Mode | Command | Selection |
 | --- | --- | --- |
 | Basic | `/bc` | Two corners |
+| Player-owned 3D claim | `/3dc`, `/3dclaims`, `/3dbasicclaims`, `/basicclaims3d` or `/claim mode basic3d` | Two opposite corners including the floor and ceiling |
 | Subdivision | `/sc` or `/3dsc` | Two corners inside a claim. For 3D, use the intended floor and ceiling. |
 | Shaped claim or subdivision | `/shapedclaim` or `/ssc` | Click each turn, then return to the first column. |
 | 3D shaped subdivision | `/3dssc`, `/3dshapedsubdivideclaims` or `/claim mode 3dshaped` | Close the flat outline, then click above or below the first corner to set the other height. |
 | 3D administrative claim | `/3dac` | An operator selects opposite corners at different heights. |
+
+Player-owned 3D claims are off by default. Set `GriefPrevention.Claims.Allow3DClaims` to `true` in `plugins/GriefPreventionData/config.yml` and restart. On native Forge this applies to all players. The default `Minimum3DClaimSize` of 5 applies to each axis. `/claim create 5 5 5` costs 25 claim blocks and starts at your feet. A different player can claim the floor immediately above. `/claim create 5 20` reserves the whole column for 100 claim blocks.
 
 For **shaped subdivisions**, hold the shovel and use `/sr` or `/claim sr` while standing inside or aiming at the subdivision. Aim at the side to move and scroll one slot at a time. Look straight up or down from inside a 3D outline to move the ceiling or floor. Right-click to apply. Left-click a block, press Q or use `/sr cancel` to discard the preview. Other players retain their existing permissions until confirmation.
 

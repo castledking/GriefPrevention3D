@@ -100,7 +100,7 @@ subcommands:
   # ==========================================================================
   claim:
     # ------------------------------------------------------------------------
-    # /claim create - Create or resize claims
+    # /claim create - Square by radius, rectangle or height-limited main claim
     # ------------------------------------------------------------------------
     create:
       # Set to false to disable this subcommand entirely
@@ -116,15 +116,19 @@ subcommands:
 
       # Usage string shown in help - can include description after " - "
       # Format: "/command args" or "/command args - Description here"
-      usage: "/claim create [radius]"
+      usage: "/claim create [radius] or /claim create <width> <length> [height]"
 
       # Description shown in /claim help (used if usage has no description)
-      description: Create or expand a claim centered on you.
+      description: Claim a square by radius or specify width, length and optional height.
 
       # Argument configuration for tab completion
       arguments:
-        radius:
-          type: "[<radius>]" # Shows literal suggestion
+        radius-or-width:
+          type: integer
+        length:
+          type: integer
+        height:
+          type: integer
 
     # ------------------------------------------------------------------------
     # /claim trust - Grant access to players
@@ -232,13 +236,14 @@ subcommands:
     mode:
       enable: true
       commands: [mode]
-      standalone: [basicclaims, shapedclaims, shapedclaim]
-      usage: "/claim mode <basic|2d|3d|shaped|shapedsubdivide|3dshaped|merge>"
+      standalone: [basicclaims, shapedclaims, shapedclaim, 3dbasicclaims, 3dclaims, 3dc, basicclaims3d]
+      usage: "/claim mode <basic|basic3d|2d|3d|shaped|shapedsubdivide|3dshaped|merge>"
       description: Change your golden shovel claim mode.
       arguments:
         mode:
           options:
             basic: [basic]
+            basic3d: [basic3d]
             2d: [2d, subdivide] # Both "2d" and "subdivide" work
             3d: [3d]
             shaped: [shaped]

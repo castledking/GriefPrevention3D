@@ -1,5 +1,6 @@
 package com.griefprevention.legacy;
 
+import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.messages.MessageKey;
 import com.griefprevention.protection.BlockPoint;
@@ -16,7 +17,8 @@ public final class LegacyDrawing
 {
     public final LegacyShovelMode mode;
     private final List<BlockPoint> corners = new ArrayList<>();
-    private ClaimSnapshot parent;
+    private ClaimSnapshot parent, resizing;
+    private BlockPoint fixedCorner;
     private boolean choosingHeight;
 
     public LegacyDrawing(LegacyShovelMode mode)
@@ -24,10 +26,17 @@ public final class LegacyDrawing
         this.mode = mode;
     }
 
+    public boolean resizing()
+    {
+        return resizing != null;
+    }
+
     /** Progress calls preview, completion returns a persisted claim, and an invalid click preserves the selection. */
     public ClaimSnapshot click(LegacyClaims claims, LegacyMessages messages, UUID id, boolean admin, String world,
             BlockPoint point, Consumer<String> reply, Consumer<List<BlockPoint>> preview)
     {
+        if (mode == LegacyShovelMode.BASIC_3D && !claims.canStartPlayer3D(id, reply)) return null;
+        if (resizing != null) return claims.resizePlayer3D(id, world, resizing, fixedCorner, point, reply);
         if (choosingHeight)
         {
             // A convenient height reference may lie outside the footprint. Never add it to the polygon.
@@ -52,6 +61,18 @@ public final class LegacyDrawing
             }
             else if (at != null)
             {
+                if (mode == LegacyShovelMode.BASIC_3D && at.threeDimensional() && !at.subdivision()
+                        && !at.bounds().isShaped() && claims.canEdit(id, at, false) && corner(at.bounds(), point))
+                {
+                    ClaimBounds b = at.bounds();
+                    resizing = at;
+                    fixedCorner = new BlockPoint(point.x() == b.minX() ? b.maxX() : b.minX(),
+                            point.y() == b.minY() ? b.maxY() : b.minY(),
+                            point.z() == b.minZ() ? b.maxZ() : b.minZ());
+                    preview.accept(Collections.singletonList(point));
+                    reply.accept("§e" + messages.text(MessageKey.RESIZE_START));
+                    return null;
+                }
                 reply.accept("§c" + messages.text(MessageKey.CREATE_CLAIM_FAIL_OVERLAP_SHORT));
                 return null;
             }
@@ -93,8 +114,17 @@ public final class LegacyDrawing
         preview.accept(Collections.unmodifiableList(corners));
         reply.accept("§e" + (mode.shaped ? messages.message("ShapedCornerPlaced",
                 "Corner set. Click the first corner again to close the outline.")
+                : mode == LegacyShovelMode.BASIC_3D ? messages.message("ClaimStart3D",
+                        "3D claim corner set. Use your shovel again at the opposite corner, including the height.")
                 : messages.text(mode.subdivision ? MessageKey.SUBDIVISION_START : MessageKey.CLAIM_START)));
         return null;
+    }
+
+    private static boolean corner(ClaimBounds bounds, BlockPoint point)
+    {
+        return (point.x() == bounds.minX() || point.x() == bounds.maxX())
+                && (point.y() == bounds.minY() || point.y() == bounds.maxY())
+                && (point.z() == bounds.minZ() || point.z() == bounds.maxZ());
     }
 
     private static boolean sameColumn(BlockPoint a, BlockPoint b)

@@ -258,7 +258,9 @@ public final class ClaimToolConfigCodec
                                 "Claims.ShapedMinimumWidth"),
                         integer(claims.get("ShapedMinimumArea"), ShapedClaimSettings.DEFAULT_MINIMUM_AREA,
                                 "Claims.ShapedMinimumArea")),
-                bool(claims.get("AllowNestedSubClaims"), false, "Claims.AllowNestedSubClaims")
+                bool(claims.get("AllowNestedSubClaims"), false, "Claims.AllowNestedSubClaims"),
+                bool(claims.get("Allow3DClaims"), false, "Claims.Allow3DClaims"),
+                integer(claims.get("Minimum3DClaimSize"), ClaimDimensions.DEFAULT_MINIMUM_3D, "Claims.Minimum3DClaimSize")
         );
     }
 

@@ -14,7 +14,7 @@ export PYTHON="$PWD/platforms/endstone/build/venv/bin/python"
 ```
 
 1. Start with a disposable copy of a matching Endstone server. Stop it before installing or upgrading. Back up the level and the complete GP3D data directory together.
-2. Copy `platforms/endstone/build/dist/endstone_griefprevention3d-20.0.0-py3-none-any.whl` into the server's `plugins/` directory. Keep only one GP3D wheel. Endstone loads the [Python plugin entry point](https://github.com/EndstoneMC/python-example-plugin) on startup.
+2. Copy the newly built `endstone_griefprevention3d-<version>-py3-none-any.whl` from `platforms/endstone/build/dist/` into the server's `plugins/` directory. Keep only one GP3D wheel. Endstone loads the [Python plugin entry point](https://github.com/EndstoneMC/python-example-plugin) on startup.
 3. Make Java 17 or newer available as `java` on the server's PATH, or set `GP3D_JAVA` to the absolute path of its executable. The service account must be able to start a child process and write under `plugins/`.
 4. Keep `online-mode=true` and start the server normally. Look for `[GP3D] Experimental Bedrock protection enabled`. Verify that this appears before inviting players. A wheel installation or import error can prevent the plugin from loading at all.
 
@@ -34,7 +34,9 @@ Only the isolated [gameplay fixture](tests/bedrock/README.md) opts into offline 
 | --- | --- |
 | Start claiming | Use `/claimkit` or `/claim kit`. Right-click two ground corners with the golden shovel, or use `/claim` for a 10×10 plot at the default settings. |
 | Resize and inspect | Click the old corner and its replacement for an ordinary rectangle. Use a stick or `/claim show` to inspect. Sneak with the stick to see nearby claims. |
-| Check the balance | Use `/claimslist` and `/claim blocks`. The default minimum is 100 blocks with at least five blocks on each side. A 5×20 rectangle is valid. |
+| Create a rectangle | Use `/claim create 5 20` for a centered 5×20 full-height claim. The default 2D minimum is 100 blocks with at least five blocks on each side. |
+| Stack claims | Once enabled, use `/claim create 5 5 5` for a 5×5 main claim reaching from your feet through four blocks above you. Use `/claim mode basic3d` or `/3dc` to mark opposite corners with a golden shovel. Both endpoints count. Click an existing corner and its replacement to resize. |
+| Check the balance | Use `/claimslist` and `/claim blocks`. Height adds no cost. A 5×5×5 claim uses 25 claim blocks. |
 | Subdivide | Inside your claim use `/subdivideclaim` (`/sc`) for a full-height subdivision or `/3dsc` for a height-limited one. Click two opposite corners with the golden shovel. For 3D, click the lowest and highest blocks to include, in either order. Use `/bc` to return to basic mode. |
 | Draw a shape | Use `/shapedclaim` for a new claim or `/ssc` for a subdivision. Each corner must line up with the previous corner on X or Z. Click the first column again to close the outline. Changing slots cancels the unfinished outline. |
 | Draw a 3D shaped subdivision | Use `/3dssc`, `/3dshapedsubdivideclaims` or `/claim mode 3dshaped`. The first corner sets Y. Close the outline by tapping the first column. Tap a block at the opposite height, above or below, anywhere in the same dimension. Both layers count. Choosing the same height gives a single layer. |
@@ -46,6 +48,21 @@ Only the isolated [gameplay fixture](tests/bedrock/README.md) opts into offline 
 | Administer claims as an operator | Use `/ac` or `/3dac` for administrative shovel modes. Use `/adminclaimslist`, `/makeadmin`, `/makebasic`, `/transferclaim`, `/deleteclaim` and `/ic` for listing, conversion, transfer, deletion and temporary access. See `/aclaim help`. |
 
 On a standard rectangle the private preview uses four flame particles and eight crit particles. It never edits world blocks. The server sends particles at the inspection height or on the 3D frame. The shovel and stick use direct block interactions. Distant air clicks, persistent block previews and scroll resizing outside shaped subdivisions and bulk balance changes remain open work.
+
+### Player-owned 3D claims
+
+Player-owned main claims with a floor and ceiling are disabled by default. To enable them, set these keys within the existing `plugins/GriefPreventionData/config.yml` and restart Endstone.
+
+```yaml
+GriefPrevention:
+  Claims:
+    Allow3DClaims: true
+    Minimum3DClaimSize: 5
+```
+
+The minimum applies to each axis. A shop can sit directly above a tunnel owned by another player. Leave each owner's floors and ceilings on separate blocks. A regular 2D claim still reserves its whole column. Disabling creation also stops resizing these 3D claims and leaves their existing protections and trust in place.
+
+The native Bedrock command `/basicclaims3d` also accepts `/3dc`, `/3dbasicclaims` and `/3dclaims`. The `griefprevention.3dclaims` permission defaults to true under `griefprevention.claims`. The older `/claim 3d <radius> <height>` shortcut uses the same setting, permission and size limits. Use `/bc` for normal claiming or `/claim mode 3d` for subdivisions.
 
 Edit `config.yml` under the data directory and restart. The common settings cover `GriefPrevention.Locale`, claiming costs, accrual, subdivision and shape options, `Claims.ClaimKit` and `Claims.ClaimKitDelay` under `GriefPrevention`. The default cooldown is 86,400 seconds. Kits use available empty main inventory slots and Bedrock item names. The standard kit contains one golden shovel and one stick. `griefprevention.claimkit` defaults to everyone. The `.others` and `.bypass` permissions default to operators. Individual translations can be overridden in `messages.yml`.
 
@@ -93,11 +110,13 @@ The [automation test](tests/bedrock/README.md#hopper-and-piston-tests) passed fi
 
 ## Protection evidence and limits
 
+The [player-owned 3D claim test](tests/bedrock/volumes.py) passed on Endstone 0.11.18 and Bedrock 26.71 with two offline clients across three server starts. Each player paid 25 blocks for a 5×5×5 claim. One used `/claim create` and the other marked the floor directly above with a shovel. Each was denied access to the other owner's chest until granted trust. Both claims and container trust survived a restart with new 3D claims disabled. The test then verified revocation and independent refunds.
+
 The [dedicated test](tests/bedrock/README.md) exercised three server starts and eight offline client connections on 2026-12-28. It verified the advertised shortcuts, operator balance changes, immediate denial after de-op, shovel creation, 2D and 3D subdivisions, persisted chest access, private marker packets and refunds. It also checked item counts after trust revocation, melee, a powered piston, a water channel and TNT. The 24 gameplay checks included an L-shaped 3D subdivision, denied access in its notch and above its ceiling, a confirmed wall expansion from 16 to 20 columns, cancellation and trust after restart. A hopper installed after preview prevented the first confirmation. Removing it let the same preview succeed. The tested wheel had SHA-256 `70c26155d77009d52410e057ac302da5d0d83c006936cf6afaa3029568c6da98`.
 
 The [fire test](tests/bedrock/fire.py) added two starts and four offline connections. Its thirteen checks covered dispenser placement, claim edits and piston movement, all three ignition tools, granted and revoked trust, and obsidian and basalt formation. The guest kept the denied dispenser and a second powered device lit fire in wilderness. After seven seconds of fire beside ten wool blocks, five claimed blocks and one wilderness block survived with fire ticks enabled. The exact count varies. With the opt-in rule, all ten survived in each location and the owner could still light a fire in the saved claim.
 
-The 35 [packaged tests](tests/test_wheel.py) include nested and shaped boundaries, inspection failures and retries, unloaded chunks, automated chest halves, large volumes, fire settings, ignition above and below restricted subdivisions, disabled modes, negative Y, staff transfer during selection, synthetic XUIDs, duplicate identities, storage isolation and engine failure. HotSpot warnings go to stderr so they cannot corrupt the JSON greeting. A separate Xbox-authenticated client joined an earlier build, used the kit and created a claim. The updated server preserved the claim files, allowlist and operator record on restart. The automated interaction results above use isolated test identities.
+The [packaged tests](tests/test_wheel.py) include player volume limits in all three dimensions, permission changes between corners, nested and shaped boundaries, inspection failures and retries, unloaded chunks, automated chest halves, large volumes, fire settings, ignition above and below restricted subdivisions, disabled modes, negative Y, staff transfer during selection, synthetic XUIDs, duplicate identities, storage isolation and engine failure. HotSpot warnings go to stderr so they cannot corrupt the JSON greeting. A separate Xbox-authenticated client joined an earlier build, used the kit and created a claim. The updated server preserved the claim files, allowlist and operator record on restart. The automated interaction results above use isolated test identities.
 
 **Open inventories.** In the control, a guest took three diamonds with permission and five more after revocation. The adapter tracks server-confirmed open and close packets for the tested Bedrock protocol. If an open viewer loses access, the server disconnects that viewer. Endstone 0.11 lacks a server-side close-inventory method. The retest left three diamonds with the guest and five in the chest. Revoking access after normal closure left the player connected. Check packet behavior again before changing Bedrock versions.
 

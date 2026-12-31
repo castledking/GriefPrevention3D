@@ -47,6 +47,7 @@ On Babric, Legacy Fabric and either generation of Ornithe, equip the golden shov
 | Mode | Commands | What to click |
 | --- | --- | --- |
 | Basic | `/basicclaims`, `/bc`, `/claim mode basic` | Opposite corners of a full-height claim |
+| Player-owned 3D claim | `/3dc`, `/3dclaims`, `/3dbasicclaims`, `/basicclaims3d`, `/claim mode basic3d` | Opposite corners of a main claim, including the floor and ceiling |
 | Subdivision | `/subdivideclaim`, `/subdivideclaims`, `/sc`, `/claim mode 2d` | Two corners inside a parent claim |
 | 3D subdivision | `/3dsubdivideclaims`, `/3dsubdivideclaim`, `/3dsc`, `/sc3d`, `/subdivide3d`, `/3dsubdivide`, `/claim mode 3d` | Opposite corners including the intended bottom and top heights |
 | Shaped | `/shapedclaim`, `/shapedclaims`, `/claim mode shaped` | Click 4–64 corners along X or Z, then click the first column again |
@@ -76,6 +77,8 @@ GriefPrevention:
   Claims:
     MinimumWidth: 5
     MinimumArea: 100
+    Allow3DClaims: false
+    Minimum3DClaimSize: 5
     ShapedMinimumWidth: 1
     ShapedMinimumArea: 25
     Allow3DSubdivisions: true
@@ -88,7 +91,11 @@ GriefPrevention:
     NearbyRadius: 150
 ```
 
-The size checks apply to player-owned top-level claims. Existing small claims load unchanged. Subdivisions use the parent's land and cost no extra blocks. With default settings, `/claim` creates a 10×10 square. A 5×20 rectangle also qualifies. A 4×25 rectangle fails the width check.
+The 2D size checks apply to player-owned top-level rectangles. Existing small claims load unchanged. Subdivisions use the parent's land and cost no extra blocks. With default settings, `/claim` creates a 10×10 square. `/claim create 5 20` also qualifies. A 4×25 rectangle fails the width check.
+
+Enable `Allow3DClaims` to let players claim separate floors at the same X/Z. The default `Minimum3DClaimSize` is five blocks on each axis. `/claim create 5 5 5` starts at your feet, extends four blocks above them and costs 25 claim blocks. The setting also applies to the old `/claim 3d <radius> <height>` syntax. All players have access by default. On release servers with a custom Legacy Fabric permissions provider, grant `griefprevention.3dclaims` to eligible players.
+
+Run [the historical server matrix](matrix.py) with `--player-3d` to verify two owners, block breaking on opposite sides of the shared boundary, balances, restart, refunds and exclusion by full-height claims.
 
 Fresh-install tests used a stock 1.7.10 client on Legacy Fabric and protocol 14 clients with an extended stone test area on Babric. Both rejected 7×7 and 4×25 selections without charging the player, accepted a 100-block rectangle, saved both 2D and 3D subdivisions, and rejected 24-block shapes while accepting 25. The broader protection matrix explicitly uses one-block minima for compact test plots.
 

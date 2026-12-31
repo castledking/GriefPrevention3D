@@ -6,6 +6,8 @@ geometry and accounting code stay unchanged. A client needs no GP3D installation
 These tests cover selected features. Production readiness and full protection coverage
 remain unverified.
 
+The [two-client test](smoke.py) opts into player-owned 3D claims in its disposable world. It checks the creation permission on both dimension commands, the minimum height, the 25-block cost of a 5×5×5 claim, an overlapping full-height rectangle and the refund. It then returns to basic mode before running the existing protection and restart scenarios.
+
 ## Findings
 
 | Local fixture | Observed result |

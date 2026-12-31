@@ -24,6 +24,7 @@ public final class TestWorld
 {
     private static Entity cart;
     private static int beforeSplit;
+    private static boolean allow3D;
 
     public static void run(ServerPlayerEntity player, String action)
     {
@@ -43,6 +44,12 @@ public final class TestWorld
             case "permissionYes":
             case "permissionNo":
                 checkPermission(player, action.equals("permissionYes"));
+                break;
+            case "denyPlayer3D":
+                installTestPermissions();
+                break;
+            case "allowPlayer3D":
+                allow3D = true;
                 break;
             case "queueArea":
                 QueuedMachine.move(player);
@@ -108,6 +115,18 @@ public final class TestWorld
                 break;
             case "shovel":
                 player.inventory.items[player.inventory.selectedSlot] = Blocks.shovel();
+                break;
+            case "playerCorner":
+                put(world, 10, 107, 110, 1, 0);
+                break;
+            case "upperFloor":
+                put(world, 8, 107, 108, 1, 0);
+                player.networkHandler.teleport(8.5, 108, 108.5, 0, 0);
+                break;
+            case "lowerAccess":
+            case "upperAccess":
+                mine(player, 10, 107, 108, action.equals("lowerAccess"));
+                mine(player, 10, 108, 108, action.equals("upperAccess"));
                 break;
             case "kit":
                 ItemStack[] slots = player.inventory.items;
@@ -348,6 +367,29 @@ public final class TestWorld
         catch (ReflectiveOperationException failure)
         {
             throw new AssertionError("Legacy Fabric player permission check failed", failure);
+        }
+    }
+
+    // The permissions interface takes the mapped player type. A proxy uses the loaded descriptor.
+    private static void installTestPermissions()
+    {
+        try
+        {
+            String api = "net.legacyfabric.fabric.api.permission.v1.";
+            Class<?> type = Class.forName(api + "PlayerPermissionsApi");
+            Object provider = java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type},
+                    (proxy, method, args) -> {
+                        if ("getId".equals(method.getName())) return "gp3d-fixture";
+                        if ("hasPermission".equals(method.getName()))
+                            return !"griefprevention.3dclaims".equals(args[1]) || allow3D;
+                        throw new AssertionError("Unexpected permission call " + method);
+                    });
+            check((boolean) Class.forName(api + "PermissionsApiHolder")
+                    .getMethod("setPlayerPermissionsApi", type).invoke(null, provider), "permission registration");
+        }
+        catch (ReflectiveOperationException e)
+        {
+            throw new AssertionError("Could not register the test permission provider", e);
         }
     }
 

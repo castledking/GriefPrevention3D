@@ -17,7 +17,7 @@ commands:
     permission: griefprevention.adminclaims
   create:
     description: Create a claim
-    usage: /create [radius]
+    usage: /create [radius] or /create <width> <length> [height]
     permission: griefprevention.createclaims
   trust:
     description: Grant build trust
@@ -92,6 +92,11 @@ commands:
     usage: /3dadminclaims
     permission: griefprevention.3dadminclaims
     aliases: [adminclaim3d, adminclaims3d, 3dadminclaim, 3dac]
+  3dbasicclaims:
+    description: Draw a height-limited claim of your own
+    usage: /3dbasicclaims
+    permission: griefprevention.3dclaims
+    aliases: [3dclaims, 3dc, basicclaims3d]
   subdivideclaims:
     description: Draw a full-height subdivision
     usage: /subdivideclaims
@@ -165,6 +170,10 @@ permissions:
       griefprevention.claimkit.others: true
       griefprevention.claimkit.bypass: true
   griefprevention.claims:
+    default: true
+    children:
+      griefprevention.3dclaims: true
+  griefprevention.3dclaims:
     default: true
   griefprevention.claimkit:
     default: true

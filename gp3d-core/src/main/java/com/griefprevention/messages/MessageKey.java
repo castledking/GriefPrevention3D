@@ -157,6 +157,12 @@ public enum MessageKey
     ADMIN_CLAIMS_MODE(
             "AdminClaimsMode",
             "Administrative claims mode active.  Any claims created will be free and editable by other administrators."),
+    BASIC_3D_CLAIMS_MODE("Basic3DClaimsMode", "3D basic claims mode active. Use your shovel to mark two opposite corners at different heights. Use /basicclaims to exit."),
+    CLAIM_START_3D("ClaimStart3D", "3D claim corner set. Use your shovel again at the opposite corner, including the height."),
+    CLAIMS_3D_DISABLED("Claims3DDisabled", "3D player claims are disabled on this server."),
+    MINIMUM_3D_CLAIM_SIZE("Minimum3DClaimSize", "3D claims must be at least {0} blocks wide, {0} blocks long, and {0} blocks tall."),
+    CLAIM_DIMENSIONS_USAGE("ClaimDimensionsUsage", "Use /claim create [radius] or /claim create <width> <length> [height] with positive whole numbers."),
+    CLAIM_DIMENSIONS_OUT_OF_BOUNDS("ClaimDimensionsOutOfBounds", "Those dimensions would put the claim outside the allowed world bounds."),
     BASIC_CLAIMS_MODE("BasicClaimsMode", "Returned to basic claim creation mode."),
     PLAYER_OFFLINE_TIME("PlayerOfflineTime", "  Last login: {0} days ago."),
     MINIMUM_RADIUS("MinimumRadius", "Minimum radius is {0}."),

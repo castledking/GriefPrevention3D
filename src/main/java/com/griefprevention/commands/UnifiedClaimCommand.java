@@ -325,6 +325,11 @@ public class UnifiedClaimCommand extends UnifiedCommandHandler {
                     if (args.length > 0) {
                         return false;
                     }
+                    String name = alias.substring(alias.lastIndexOf(':') + 1);
+                    if ("3dbasicclaims".equalsIgnoreCase(name) || "3dclaims".equalsIgnoreCase(name)
+                            || "3dc".equalsIgnoreCase(name) || "basicclaims3d".equalsIgnoreCase(name)) {
+                        return handleMode(sender, new String[] { "basic3d" });
+                    }
                     if ("shapedclaims".equalsIgnoreCase(alias) || "shapedclaim".equalsIgnoreCase(alias)) {
                         return handleMode(sender, new String[] { "shaped" });
                     }
@@ -361,6 +366,9 @@ public class UnifiedClaimCommand extends UnifiedCommandHandler {
                 if (args.length == 1) {
                     String prefix = args[0].toLowerCase();
                     java.util.stream.Stream<String> modes = java.util.Arrays.asList("basic", "2d", "3d").stream();
+                    if (ClaimCreateCommandAction.canSuggest3D(plugin, sender)) {
+                        modes = java.util.stream.Stream.concat(modes, java.util.stream.Stream.of("basic3d"));
+                    }
                     if (plugin.config_claims_allowShapedClaims) {
                         modes = java.util.stream.Stream.concat(modes, java.util.stream.Stream.of("shaped"));
                     }

@@ -24,6 +24,22 @@ class BetaMessagesTest
     @TempDir Path data;
 
     @Test
+    void playerVolumesRequireOptInForNewAndLegacyCommands() throws Exception
+    {
+        LegacyClaims claims = new LegacyClaims(data, 0, 127, BetaSettings.load(data).messages);
+        UUID owner = LegacyClaims.nameId("Owner");
+        claims.join(owner, "Owner");
+        assertFalse(claims.tools.allow3DClaims);
+        assertEquals(5, claims.tools.minimum3DClaimSize);
+        String disabled = "§c3D player claims are disabled on this server.";
+        assertEquals(disabled, command(claims, owner, "mode", "basic3d"));
+        assertEquals(disabled, command(claims, owner, "claim", "5", "5", "5"));
+        assertEquals(disabled, command(claims, owner, "3d", "2", "5"));
+        assertEquals(LegacyShovelMode.BASIC, claims.shovelMode(owner));
+        assertEquals("§eYou may claim up to 100 more blocks.", command(claims, owner, "blocks"));
+    }
+
+    @Test
     void reportsCommittedStateWithPaperColors() throws Exception
     {
         BetaSmoke.allowSmallPlots(data);

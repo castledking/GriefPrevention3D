@@ -17,7 +17,7 @@ import time
 import urllib.request
 from zipfile import ZipFile
 
-from client26 import VERSIONS, connect, glow, protection, string, varint
+from client26 import VERSIONS, connect, glow, player_3d, protection, string, varint
 from shaped import shaped_subdivisions, verify_saved_shape, verify_saved_nested
 
 INSTALLER = "https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-installer/0.15.1/quilt-installer-0.15.1.jar"
@@ -305,7 +305,7 @@ def run(args, directory, port, phase, launch):
             console("gpstatus")
         # Newer servers can still be preparing the first tick when they print "Done".
         if args.jar and (args.boot_only or args.minecraft in VERSIONS):
-            count = 0 if phase == "create" else 3 if args.nested_subdivisions else 2 if args.shaped_subdivisions else 1
+            count = 0 if phase == "create" else 3 if args.nested_subdivisions else 2 if args.shaped_subdivisions or args.player_3d else 1
             while True:
                 line = output.get(timeout=max(0, deadline - time.monotonic()))
                 if line is None or errors:
@@ -343,6 +343,9 @@ def run(args, directory, port, phase, launch):
             if args.churn_pairs:
                 wait_for("resident disconnect", "LegacyQA left the game", "LegacyGuest left the game")
                 console("list", "There are 0 of a max of")
+        elif args.player_3d and args.minecraft in VERSIONS:
+            player_3d(port, console, phase == "restart", directory / "plugins/GriefPreventionData/config.yml",
+                      VERSIONS[args.minecraft])
         elif args.shaped_subdivisions or args.nested_subdivisions:
             shaped_subdivisions(VERSIONS[args.minecraft], port, phase, console, directory if args.nested_subdivisions else None)
         elif args.glow:
@@ -411,7 +414,7 @@ def player_session(args, port, phase):
     client = [sys.executable, CLIENT.with_name("client26.py")] if args.minecraft in VERSIONS else ["node", CLIENT]
     if args.menu:
         client = ["node", CLIENT.with_name("menu.cjs")]
-    flags = ["--claim-kit"] if args.claim_kit else []
+    flags = ["--claim-kit"] if args.claim_kit else ["--player-3d"] if args.player_3d else []
     session = subprocess.run([*client, args.minecraft, str(port), phase, *flags], text=True,
                              stdout=subprocess.PIPE, timeout=45)
     print(session.stdout)
@@ -458,6 +461,8 @@ def main():
     mode.add_argument("--menu", action="store_true", help="Test pre-1.17 open chest transfers after revocation")
     mode.add_argument("--claim-kit", action="store_true",
                       help="Test kit delivery, inventory limits, reload and cooldown persistence")
+    mode.add_argument("--player-3d", action="store_true",
+                      help="Test two stacked player-owned main claims, trust, resize, cost and restart")
     mode.add_argument("--shaped-subdivisions", action="store_true",
                       help="Check shaped 3D boundaries, wheel resize, trust, persistence and 2D creation")
     mode.add_argument("--nested-subdivisions", action="store_true",
@@ -503,6 +508,8 @@ def main():
         parser.error("--quilt-standalone requires Quilt on 26.4 or 26.4.1")
     if args.protection and args.minecraft not in VERSIONS:
         parser.error("--protection requires a supported client26.py version")
+    if args.player_3d and args.minecraft in VERSIONS and args.minecraft not in ("26.3", "26.4", "26.4.1"):
+        parser.error("The two-player volume test requires 26.3, 26.4 or 26.4.1")
     if (args.shaped_subdivisions or args.nested_subdivisions) and args.minecraft not in ("26.3", "26.4", "26.4.1"):
         parser.error("Subdivision tests require 26.3, 26.4 or 26.4.1")
     if args.glow and args.minecraft not in ("26.3", "26.4", "26.4.1"):
@@ -530,7 +537,7 @@ def main():
     build.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=build) as temp:
         server = Path(temp) / "server"
-        installed_quilt = args.quilt_standalone or args.shaped_subdivisions or args.nested_subdivisions
+        installed_quilt = args.quilt_standalone or args.player_3d or args.shaped_subdivisions or args.nested_subdivisions
         if args.platform == "quilt" and installed_quilt and (base / "quilt-server-launch.jar").is_file():
             # An installed Quilt server can run this regression without the network installer.
             server.mkdir()
@@ -582,6 +589,8 @@ def main():
                 hoppers = "    HoppersRequireBuildTrust: " + ("false" if args.allow_cross_claim_hoppers else "true") + "\n"
             shaped = ("    AllowShapedClaims: false\n    AllowShapedSubClaims: true\n    Allow3DSubdivisions: true\n"
                       if args.shaped_subdivisions or args.nested_subdivisions else "")
+            if args.player_3d and args.minecraft not in VERSIONS:
+                shaped += "    Allow3DClaims: true\n"
             if args.nested_subdivisions:
                 shaped += "    AllowNestedSubClaims: false\n"
             config.write_text(f"GriefPrevention:\n{surface}  Claims:\n    InitialBlocks: 1000\n{hoppers}{shaped}")
@@ -596,7 +605,7 @@ def main():
             "generate-structures=false\nspawn-protection=0\nonline-mode=false\nallow-flight=true\n"
             # The extended flat-world run otherwise lets slimes kill the
             # stationary residents. Keep survival mode and the fixture entities.
-            + ("difficulty=peaceful\n" if args.churn_pairs or args.shaped_subdivisions or args.nested_subdivisions else "")
+            + ("difficulty=peaceful\n" if args.churn_pairs or args.player_3d or args.shaped_subdivisions or args.nested_subdivisions else "")
             + ("use-native-transport=false\n" if args.nio else "")
             + ("network-compression-threshold=-1\n" if args.no_compression else "")
             + ('white-list=false\n'
@@ -613,6 +622,7 @@ def main():
             run(args, server, port, "restart", launch)
         check = ("boot" if args.boot_only else "protection and restart" if args.protection
                  else "nested subdivisions and restart" if args.nested_subdivisions
+                 else "player volumes and restart" if args.player_3d
                  else "shaped subdivisions and restart" if args.shaped_subdivisions
                  else "glow and restart" if args.glow
                  else "menu and restart" if args.menu else "claim kit and restart" if args.claim_kit

@@ -83,6 +83,8 @@ final class FabricDataFolder
                     + "    MinimumWidth: 5\n"
                     + "    MinimumArea: 100\n"
                     + "    AllowNestedSubClaims: false\n"
+                    + "    Allow3DClaims: false\n"
+                    + "    Minimum3DClaimSize: 5\n"
                     + "    Allow3DSubdivisions: true\n"
                     + "    AllowShapedClaims: false\n"
                     + "    AllowShapedSubClaims: false\n"

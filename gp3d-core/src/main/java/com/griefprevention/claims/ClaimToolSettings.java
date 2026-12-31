@@ -22,6 +22,8 @@ public final class ClaimToolSettings
     private final int minimumArea;
     private final boolean visualizationGlow;
     private final @NotNull Map<String, ClaimWorldMode> worldModes;
+    private final boolean allow3DClaims;
+    private final int minimum3DClaimSize;
     private final boolean allow3DSubdivisions;
     private final @NotNull ShapedClaimSettings shaped;
     private final boolean allowNestedSubdivisions;
@@ -51,6 +53,25 @@ public final class ClaimToolSettings
             @NotNull ShapedClaimSettings shaped,
             boolean allowNestedSubdivisions)
     {
+        this(investigationTool, modificationTool, minimumWidth, minimumArea, visualizationGlow, worldModes,
+                allow3DSubdivisions, shaped, allowNestedSubdivisions, false, ClaimDimensions.DEFAULT_MINIMUM_3D);
+    }
+
+    public ClaimToolSettings(
+            @NotNull String investigationTool,
+            @NotNull String modificationTool,
+            int minimumWidth,
+            int minimumArea,
+            boolean visualizationGlow,
+            @NotNull Map<String, ClaimWorldMode> worldModes,
+            boolean allow3DSubdivisions,
+            @NotNull ShapedClaimSettings shaped,
+            boolean allowNestedSubdivisions,
+            boolean allow3DClaims,
+            int minimum3DClaimSize)
+    {
+        this.allow3DClaims = allow3DClaims;
+        this.minimum3DClaimSize = Math.max(1, minimum3DClaimSize);
         this.investigationTool = investigationTool;
         this.modificationTool = modificationTool;
         this.minimumWidth = minimumWidth;
@@ -74,6 +95,16 @@ public final class ClaimToolSettings
                 true,
                 ShapedClaimSettings.upstreamDefaults()
         );
+    }
+
+    public boolean allow3DClaims()
+    {
+        return this.allow3DClaims;
+    }
+
+    public int minimum3DClaimSize()
+    {
+        return this.minimum3DClaimSize;
     }
 
     /** @return whether {@code Claims.Allow3DSubdivisions} lets players make height-limited subdivisions */

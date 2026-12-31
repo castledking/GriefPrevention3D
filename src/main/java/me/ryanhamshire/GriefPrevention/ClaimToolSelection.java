@@ -15,14 +15,26 @@ import org.bukkit.entity.Player;
 final class ClaimToolSelection {
     private ClaimToolSelection() {}
 
+    // The server may disable the mode or revoke permission between the two clicks.
+    static boolean checkMode(Player player, PlayerData data) {
+        if (data.shovelMode != ShovelMode.Basic3D || GriefPrevention.check3DClaims(player)) return true;
+        data.shovelMode = ShovelMode.Basic;
+        data.lastShovelLocation = null;
+        data.claimResizing = null;
+        data.claimSelectionActive = false;
+        data.setVisibleBoundaries(null);
+        return false;
+    }
+
     static void startClaim(Player player, PlayerData data, Block block) {
         StartClaimCreationEvent event = new StartClaimCreationEvent(player, block);
         Bukkit.getPluginManager().callEvent(event);
         if (event.isCancelled()) return;
 
         data.lastShovelLocation = block.getLocation();
-        GriefPrevention.sendMessage(player, TextMode.Instr, Messages.ClaimStart);
-        showCorner(player, block, data.shovelMode == ShovelMode.Admin3D);
+        boolean volume = data.shovelMode == ShovelMode.Basic3D || data.shovelMode == ShovelMode.Admin3D;
+        GriefPrevention.sendMessage(player, TextMode.Instr, volume ? Messages.ClaimStart3D : Messages.ClaimStart);
+        showCorner(player, block, volume);
     }
 
     static void startSubdivision(Player player, PlayerData data, Block block, Claim parent, boolean show2DMarker) {
@@ -61,13 +73,7 @@ final class ClaimToolSelection {
         playerData.lastShovelLocation = clickedBlock.getLocation();
         GriefPrevention.sendMessage(player, TextMode.Instr, claimResizeStartMessage(instance, selection));
 
-        VisualizationType visualizationType;
-        if (selection.parent == null) {
-            visualizationType = selection.isAdminClaim() ? VisualizationType.ADMIN_CLAIM : VisualizationType.CLAIM;
-        } else {
-            visualizationType = selection.is3D() ? VisualizationType.SUBDIVISION_3D : VisualizationType.SUBDIVISION;
-        }
-        BoundaryVisualization.visualizeClaim(player, selection, visualizationType, clickedBlock);
+        BoundaryVisualization.visualizeClaim(player, selection, VisualizationType.forClaim(selection), clickedBlock);
     }
 
     private static Messages claimResizeStartMessage(GriefPrevention instance, Claim selection)

@@ -446,6 +446,152 @@ def glow(wire, port, phase, console, *, paper=False):
             raise RuntimeError(f"Expected one display per marker, saw {markers.spawns} spawns")
 
 
+def click(client, x, y, z):
+    client.sequence += 1
+    hit = block_position(x, y, z) + struct.pack(">Bfff??", 1, .5, 1, .5, False, False)
+    client.send(66, varint(0) + hit + varint(client.sequence))
+
+
+def vertical_player_boundaries(console):
+    """Compare crossings at -55/-56 with movement in one claim and flow in wilderness."""
+    def set_block(x, y, z, block):
+        console(f"setblock {x} {y} {z} {block}", "Changed the block")
+
+    for z, y in ((98, -54), (102, -53)):
+        set_block(98, y - 1, z, "stone")
+        set_block(98, y, z, "piston[facing=down]")
+        set_block(98, y + 1, z, "redstone_block")
+    for x in (102, 106):
+        for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            console(f"fill {x + dx} -60 {102 + dz} {x + dx} -55 {102 + dz} glass", "filled")
+        set_block(x, -55, 102, "water")
+    time.sleep(1)
+    for x, y, z, block in ((98, -55, 102, "stone"), (98, -56, 98, "air"), (98, -55, 98, "stone"),
+                           (106, -56, 102, "water"), (102, -56, 102, "air")):
+        console(f"execute if block {x} {y} {z} {block}", "Test passed")
+    console("fill 97 -60 97 107 -52 103 air", "filled")
+    print("PASS piston and water across the two owners' floors, with positive controls", flush=True)
+
+
+def player_3d(port, console, restart, config, wire, *, paper=False):
+    """Stack independently owned main claims with two non-operator players."""
+    reloaded = "Configuration updated" if paper else "messages, settings and command aliases reloaded"
+
+    def move(player, x, y, z):
+        console(f"tp {player.name} {x + .5} {y} {z + .5}")
+        player.wait("position", (x + .5, y, z + .5))
+
+    def chest(player, y, allowed):
+        # Reach both sides of the boundary from the same standing position.
+        console(f"setblock 101 {y} 100 chest", "Changed the block")
+        click(player, 101, y, 100)
+        if allowed:
+            player.wait("chest")
+        else:
+            player.wait("ack", player.sequence)
+            # An unexpected open-screen packet, even after the ack, fails this round trip.
+            player.command("claimslist", b"1000 total")
+        console(f"setblock 101 {y} 100 air", "Changed the block")
+
+    console("difficulty peaceful")  # Keep slimes out of the flat world's interaction tests.
+    with connect(wire, port) as lower, connect(wire, port, "LegacyGuest") as upper:
+        lower.enter_test_area(console, 100.5)
+        upper.enter_test_area(console, 101.5)
+        if not restart:
+            for player in (lower, upper):
+                console(f"give {player.name} golden_shovel", "Gave 1")
+            lower.command("claim create 5 5 5", b"3d player claims are disabled")
+            original = config.read_text()
+            if original.count("Allow3DClaims: false") != 1:
+                raise RuntimeError("Expected player 3D claims to be disabled by default")
+            config.write_text(original.replace("Allow3DClaims: false", "Allow3DClaims: true"))
+            console("gpreload", reloaded)
+            lower.command("claim mode basic3d", b"3d basic claims mode active")
+            for dims in ("4 5 5", "5 4 5", "5 5 4"):
+                lower.command("claim create " + dims, b"3d claims must be at least 5")
+            lower.command("claim create 5 5", b"at least 100 total claim blocks")
+            lower.command("claim create 41 25 5", b"need 25 more blocks")
+            lower.command("claim create 5 5 5", b"claim created!")
+            # Y -56 is still inside the lower volume. Starting at -55 must fit.
+            move(upper, 100, -56, 100)
+            upper.command("claim create 5 5 5", b"overlap")
+            move(upper, 100, -55, 100)
+            upper.command("claim create 11 10", b"overlap")
+            upper.command("claim create 5 5 5", b"claim created!")
+            for player in (lower, upper):
+                console(f"clear {player.name} golden_shovel", "Removed 1 item")
+            print("PASS default-off setting, 3D minima, overlap and adjacent player claims", flush=True)
+
+        for player, z in ((lower, 100), (upper, 101)):
+            move(player, 100, -56, z)
+            player.command("claimslist", b" = 975 blocks")
+        chest(lower, -56, True)
+        chest(upper, -55, True)
+        chest(lower, -55, False)
+        chest(upper, -56, restart)
+        vertical_player_boundaries(console)
+        if not restart:
+            lower.command("containertrust LegacyGuest", b"permission to access containers")
+            chest(upper, -56, True)
+            # Simulate an existing data folder with the stock pre-feature mode aliases.
+            aliases = config.with_name("alias.yml")
+            if aliases.is_file():
+                aliases.write_text(aliases.read_text()
+                                   .replace(", 3dbasicclaims, 3dclaims, 3dc, basicclaims3d]", "]")
+                                   .replace("            basic3d: [basic3d]\n", ""))
+            print("PASS each owner paid 25 blocks and controls the correct layer", flush=True)
+            return
+
+        lower.command("untrust LegacyGuest", b"revoked")
+        chest(upper, -56, False)
+        lower.command("abandonclaim", b"1000 available claim blocks")
+        chest(lower, -55, False)
+        move(upper, 100, -55, 101)
+        upper.command("abandonclaim", b"1000 available claim blocks")
+        print("PASS persisted layers, trust, revocation and independent refunds", flush=True)
+
+        move(lower, 130, -60, 100)
+        move(upper, 130, -50, 100)
+        for player in (lower, upper):
+            console(f"give {player.name} golden_shovel", "Gave 1")
+        lower.command("claim create 11 10", b"claim created!")
+        lower.command("claimslist", b" = 890 blocks")
+        upper.command("claim create 5 5 5", b"overlap")
+        lower.command("abandonclaim", b"1000 available claim blocks")
+        for alias in ("3dbasicclaims", "3dclaims", "basicclaims3d", "3dc"):
+            time.sleep(1.1)  # Let the non-op command spam counter drain between aliases.
+            lower.command(alias, b"3d basic claims mode active")
+        console("setblock 132 -57 102 stone", "Changed the block")
+        click(lower, 128, -61, 98)
+        lower.wait("chat", b"3d claim corner set")
+        click(lower, 132, -57, 102)
+        lower.wait("chat", b"claim created!")
+        lower.command("claimslist", b" = 975 blocks")
+        upper.command("claim create 5 5 5", b"claim created!")
+        print("PASS 11 × 10 column and 5 × 5 × 5 player shovel claim", flush=True)
+        console("tp LegacyQA 130.5 -60 100.5 0 -90")
+        lower.wait("position", (130.5, -60, 100.5))
+        # The lower claim ends at -57. Extending it to -51 changes no footprint.
+        lower.command("extendclaim 6", b"975 available")
+        lower.command("extendclaim 1", b"overlap")
+        lower.command("extendclaim -7", b"3d claims must be at least 5")
+        print("PASS vertical resizing keeps the same cost, respects the minimum and stops at the next owner", flush=True)
+        enabled = config.read_text()
+        config.write_text(enabled.replace("Minimum3DClaimSize: 5", "Minimum3DClaimSize: 6"))
+        console("gpreload", reloaded)
+        upper.command("claim create 5 6 6", b"3d claims must be at least 6")
+        config.write_text(enabled.replace("Allow3DClaims: true", "Allow3DClaims: false"))
+        console("gpreload", reloaded)
+        upper.command("claim mode basic3d", b"3d player claims are disabled")
+        console("clear LegacyGuest golden_shovel", "Removed 1 item")
+        move(upper, 130, -51, 101)
+        console("setblock 131 -51 100 chest", "Changed the block")
+        click(upper, 131, -51, 100)
+        upper.wait("ack", upper.sequence)
+        upper.command("claimslist", b" = 975 blocks")
+        print("PASS custom minimum and existing claim protection after disabling creation", flush=True)
+
+
 def boundary_effects(console, claimed):
     # The 11 x 11 claim ends at x=105. Confine the water to a three-block channel.
     def place(x, z, block):

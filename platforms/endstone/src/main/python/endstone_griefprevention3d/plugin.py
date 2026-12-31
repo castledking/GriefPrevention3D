@@ -29,6 +29,7 @@ COMMANDS = {
     "restrictsubclaim": "Toggle permission inheritance",
     "claimpvp": "Change PvP in this claim",
     "basicclaims": "Return to basic claims",
+    "basicclaims3d": "Select opposite corners of your own height-limited claim",
     "subdivideclaims": "Select two corners of a subdivision with the golden shovel",
     "subdivide3d": "Select opposite corners of a 3D subdivision",
     "shapedclaims": "Outline a shaped claim with the golden shovel",
@@ -52,6 +53,7 @@ ALIASES = {
     "scrollresize": ["sr", "src", "scrollresizeclaim"],
     "subdivideclaims": ["sc", "subdivideclaim"],
     # Endstone's usage parser requires an alphabetic command name. Aliases may start with a digit.
+    "basicclaims3d": ["3dbasicclaims", "3dclaims", "3dc"],
     "subdivide3d": ["3dsubdivideclaims", "3dsubdivideclaim", "3dsc", "sc3d", "3dsubdivide"],
     "shapedclaims": ["shapedclaim"],
     "shapedsubdivideclaims": ["shapedsubdivideclaim", "ssc", "shapedsubdivide"],
@@ -106,6 +108,10 @@ class GriefPrevention3D(Plugin):
                        "permissions": ["griefprevention.commands"]} for name, desc in COMMANDS.items()}
     permissions = {
         "griefprevention.commands": {"description": "Use GP3D commands", "default": True},
+        "griefprevention.claims": {"description": "Use player claim tools", "default": True,
+                                  "children": {"griefprevention.3dclaims": True}},
+        "griefprevention.3dclaims": {"description": "Create and resize height-limited player claims",
+                                    "default": True},
         "griefprevention.claimkit": {"description": "Receive a claim kit", "default": True},
         "griefprevention.claimkit.others": {"description": "Give another player a kit", "default": "op"},
         "griefprevention.claimkit.bypass": {"description": "Ignore kit cooldowns", "default": "op"},
@@ -201,6 +207,9 @@ class GriefPrevention3D(Plugin):
             if self.sessions.get(token) != (player.unique_id, player.name, player.xuid):
                 return {"allowed": False, "messages": [], "markers": []}
             fields.update(session=token, staff=player.is_op)
+            if op in ("command", "shovel", "scroll"):
+                fields["canClaim3D"] = (player.has_permission("griefprevention.claims")
+                                        and player.has_permission("griefprevention.3dclaims"))
         if location is not None:
             fields.update(world=world(location.dimension), point=point(location))
         reply = self.engine.call(op, **fields)

@@ -1,5 +1,7 @@
 package com.griefprevention.fabric;
 
+import com.griefprevention.claims.ClaimToolSettings;
+import com.griefprevention.messages.MessageKey;
 import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.NotNull;
 
@@ -16,6 +18,7 @@ final class FabricClaimModes
     enum Mode
     {
         BASIC,
+        BASIC_3D,
         ADMIN,
         /** The shovel draws and reshapes orthogonal non-rectangular 2D claims. */
         SHAPED,
@@ -69,6 +72,24 @@ final class FabricClaimModes
     {
         return mode(player.getUUID()) == Mode.ADMIN
                 && claims.hasPermission(player, FabricPermissionDefaults.ADMIN_CLAIMS);
+    }
+
+    /** Recheck on every click and on resize, including after a config or permission reload. */
+    static boolean checkPlayerVolume(ServerPlayer player, FabricClaimRepository claims,
+                                     ClaimToolSettings settings, FabricDenialFeedback feedback)
+    {
+        if (!settings.allow3DClaims())
+        {
+            feedback.sendError(player, MessageKey.CLAIMS_3D_DISABLED);
+            return false;
+        }
+        if (!claims.hasPermission(player, FabricPermissionDefaults.CLAIMS)
+                || !claims.hasPermission(player, FabricPermissionDefaults.CLAIMS_3D))
+        {
+            feedback.sendError(player, MessageKey.NO_PERMISSION_FOR_COMMAND);
+            return false;
+        }
+        return true;
     }
 
     void set(@NotNull UUID playerId, @NotNull Mode mode)

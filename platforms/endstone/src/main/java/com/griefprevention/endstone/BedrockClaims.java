@@ -29,11 +29,12 @@ public final class BedrockClaims {
                            String world, int[] point, int[][] targets, String label, String[] args,
                            float yaw, float pitch, String recipient, int slots,
                            Map<String, Integer> limits, boolean others, boolean bypass,
-                           double[] ray, int previousSlot, int newSlot, boolean shovel) {}
+                           double[] ray, int previousSlot, int newSlot, boolean shovel, boolean canClaim3D) {}
 
     private static final class Session {
         final UUID id;
         boolean staff;
+        boolean canClaim3D;
         String world;
         LegacyShovel selection;
         LegacyDrawing drawing;
@@ -127,7 +128,7 @@ public final class BedrockClaims {
         Session s = new Session(id);
         s.staff = request.staff;
         online.put(request.session, s);
-        claims.join(id, request.name, () -> s.staff);
+        claims.join(id, request.name, () -> s.staff, () -> s.staff, () -> s.canClaim3D);
         return true;
     }
 
@@ -142,6 +143,9 @@ public final class BedrockClaims {
         if (r.session != null && s == null) return out;
         if (s != null) {
             s.staff = r.staff;
+            if ("command".equals(r.op) || "shovel".equals(r.op) || "scroll".equals(r.op)) {
+                s.canClaim3D = r.canClaim3D;
+            }
             claims.recheckIgnoring();
             switch (r.op) {
                 case "quit" -> {
@@ -314,7 +318,7 @@ public final class BedrockClaims {
                 args, out.messages::add, out::mark, null)) return false;
         switch (args[0]) {
             case "help" -> out.messages.add("§e" + messages.message("BedrockToolHelp",
-                    "/bc | /subdivideclaim | /3dsc | /shapedclaim | /ssc | /3dssc | /sr"));
+                    "/bc | /3dc | /subdivideclaim | /3dsc | /shapedclaim | /ssc | /3dssc | /sr"));
             case "staffhelp" -> out.messages.add("§e" + messages.message("BedrockStaffHelp",
                     "/acb <player> <amount> | /scb <player> <amount> | /ac | /3dac | /ic"));
             case "mode", "adminmode", "basicmode" -> s.reset();
@@ -384,6 +388,17 @@ public final class BedrockClaims {
 
     private String checkBoundary(ClaimSnapshot proposed) {
         ClaimBounds bounds = proposed.bounds();
+        // The shared index spans the entire Overworld. Reject edits beyond a shorter
+        // dimension's build limits before either inspecting the terrain or saving.
+        if (proposed.threeDimensional()) {
+            String key = proposed.worldKey();
+            int minY = key.endsWith(":overworld") ? -64 : 0;
+            int maxY = key.endsWith(":nether") ? 127 : key.endsWith(":end") ? 255 : 319;
+            if (bounds.minY() < minY || bounds.maxY() > maxY) {
+                return "§c" + messages.message("ClaimDimensionsOutOfBounds",
+                        "Those dimensions would put the claim outside the allowed world bounds.");
+            }
+        }
         String status = bounds.area() > 8192 || (long) bounds.xLength() * bounds.zLength() > 32768
                 ? "large" : inspect.apply(bounds);
         return switch (status) {

@@ -222,7 +222,7 @@ public final class ClaimSnapshotIndex
 
         // contains() implies the column intersection candidates() filters on for a single point.
         // Surface inspections may ignore the root floor, but must never select another storey.
-        boolean ignoreY = ignoreHeight && !(snapshot.subdivision() && snapshot.threeDimensional());
+        boolean ignoreY = ignoreHeight && !(snapshot.threeDimensional() && (snapshot.subdivision() || !snapshot.adminClaim()));
         if (!snapshot.contains(worldKey, x, y, z, ignoreY))
         {
             return best;

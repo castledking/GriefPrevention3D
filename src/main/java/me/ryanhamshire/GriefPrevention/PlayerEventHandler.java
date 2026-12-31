@@ -1074,12 +1074,15 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
     public void onShapedVolumeWorldChange(org.bukkit.event.player.PlayerChangedWorldEvent event) {
         PlayerData data = this.dataStore.getPlayerData(event.getPlayer().getUniqueId());
         data.setVisibleBoundaries(null);
-        clearShapedVolume(data);
+        clearVolumeSelection(data);
     }
 
-    private static void clearShapedVolume(PlayerData data) {
-        if (data.shovelMode != ShovelMode.ShapedSubdivide3D) return;
+    private static void clearVolumeSelection(PlayerData data) {
+        if (data.shovelMode != ShovelMode.ShapedSubdivide3D && data.shovelMode != ShovelMode.Basic3D) return;
         data.shovelMode = ShovelMode.Basic;
+        data.lastShovelLocation = null;
+        data.claimResizing = null;
+        data.claimSelectionActive = false;
         data.claimSubdividing = null;
         data.setClaimEditorSession(null);
     }
@@ -1091,7 +1094,7 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
         // FEATURE: prevent death message spam by implementing a "cooldown period" for
         // death messages
         Player player = event.getEntity();
-        clearShapedVolume(this.dataStore.getPlayerData(player.getUniqueId()));
+        clearVolumeSelection(this.dataStore.getPlayerData(player.getUniqueId()));
         Long lastDeathTime = this.deathTimestamps.get(player.getUniqueId());
         long now = Calendar.getInstance().getTimeInMillis();
         if (
@@ -1132,7 +1135,7 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
         PlayerData playerData = this.dataStore.getPlayerData(playerID);
         // The player's scheduled visualization expiry retires with the connection.
         playerData.setVisibleBoundaries(null);
-        clearShapedVolume(playerData);
+        clearVolumeSelection(playerData);
         boolean isBanned;
 
         // If player is not trapped in a portal and has a pending rescue task, remove
@@ -1979,6 +1982,7 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
         } else {
             PlayerData playerData = this.dataStore.getPlayerData(player.getUniqueId());
             if (
+                playerData.shovelMode == ShovelMode.Basic3D ||
                 playerData.shovelMode == ShovelMode.Shaped ||
                 playerData.shovelMode == ShovelMode.ShapedSubdivide ||
                 playerData.shovelMode == ShovelMode.ShapedSubdivide3D ||
@@ -2674,7 +2678,7 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
 
             boolean cornerSelected = false; // track if we snapped to a 3D corner so AIR guard can be bypassed
 
-            if (ClaimToolInteractionState.shouldAttempt3DCornerSelection(playerData)) {
+            if (ClaimToolInteractionState.shouldAttempt3DCornerSelection(playerData, clickedBlockType)) {
                 CornerHit cornerHit = raycast3DSubclaimCorner(player, 100);
                 if (cornerHit != null && shouldUse3DCornerHit(player, clickedBlock, cornerHit)) {
                     clickedBlock = player.getWorld().getBlockAt(cornerHit.x, cornerHit.y, cornerHit.z);
@@ -2697,6 +2701,8 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
                 GriefPrevention.sendRateLimitedErrorMessage(player, Messages.NoCreateClaimPermission);
                 return;
             }
+
+            if (!ClaimToolSelection.checkMode(player, playerData)) return;
 
             // Handle RestoreNature shovel modes
             if (
@@ -2824,6 +2830,12 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
                 return;
             }
 
+            // A second corner on another claim is an overlap attempt, not a new resize.
+            if (playerData.shovelMode == ShovelMode.Basic3D && playerData.lastShovelLocation != null) {
+                this.claimToolDispatcher.handleMainClaim(player, playerData, clickedBlock);
+                return;
+            }
+
             // otherwise, since not currently resizing a claim, must be starting a resize,
             // creating a new claim, or creating a subdivision
             // Prefer a Y-aware lookup first so we correctly target stacked 3D subclaims at
@@ -2833,7 +2845,7 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
                 false /* respect height */,
                 playerData.lastClaim
             );
-            if (resolvedClaim == null) {
+            if (resolvedClaim == null && playerData.shovelMode != ShovelMode.Basic3D) {
                 // Fallback to ignore-height search to preserve legacy behavior when no 3D
                 // subclaim matches Y
                 resolvedClaim = this.dataStore.getClaimAt(
@@ -3255,157 +3267,7 @@ public class PlayerEventHandler implements Listener, ArmorStandInteraction {
                 return;
             }
 
-            // otherwise, the player isn't in an existing claim!
-
-            // if he hasn't already start a claim with a previous shovel action
-            Location lastShovelLocation = playerData.lastShovelLocation;
-            if (lastShovelLocation == null) {
-                // if claims are not enabled in this world and it's not an administrative claim,
-                // display an error message and stop
-                if (!instance.claimsEnabledForWorld(player.getWorld())) {
-                    GriefPrevention.sendMessage(player, TextMode.Err, Messages.ClaimsDisabledWorld);
-                    return;
-                }
-
-                // if he's at the claim count per player limit already and doesn't have
-                // permission to bypass, display an error message
-                if (instance.isAtClaimCountLimit(player, playerData)) {
-                    GriefPrevention.sendMessage(player, TextMode.Err, Messages.ClaimCreationFailedOverClaimCountLimit);
-                    return;
-                }
-
-                ClaimToolSelection.startClaim(player, playerData, clickedBlock);
-            }
-            // otherwise, he's trying to finish creating a claim by setting the other
-            // boundary corner
-            else {
-                // if last shovel location was in a different world, assume the player is
-                // starting the create-claim workflow over
-                if (!lastShovelLocation.getWorld().equals(clickedBlock.getWorld())) {
-                    playerData.lastShovelLocation = null;
-                    this.onPlayerInteract(event);
-                    return;
-                }
-
-                // apply pvp rule
-                if (playerData.inPvpCombat()) {
-                    GriefPrevention.sendRateLimitedErrorMessage(player, Messages.NoClaimDuringPvP);
-                    return;
-                }
-
-                // apply minimum claim dimensions rule
-                int newWidth;
-                int newHeight;
-
-                try {
-                    newWidth = Math.abs(Math.subtractExact(lastShovelLocation.getBlockX(), clickedBlock.getX())) + 1;
-                    newHeight = Math.abs(Math.subtractExact(lastShovelLocation.getBlockZ(), clickedBlock.getZ())) + 1;
-                } catch (ArithmeticException e) {
-                    GriefPrevention.sendMessage(
-                        player,
-                        TextMode.Err,
-                        Messages.CreateClaimInsufficientBlocks,
-                        String.valueOf(Integer.MAX_VALUE)
-                    );
-                    playerData.lastShovelLocation = null;
-                    playerData.claimSubdividing = null;
-                    return;
-                }
-
-                if (playerData.shovelMode != ShovelMode.Admin && playerData.shovelMode != ShovelMode.Admin3D) {
-                    if (newWidth < instance.config_claims_minWidth || newHeight < instance.config_claims_minWidth) {
-                        // this IF block is a workaround for craftbukkit bug which fires two events for
-                        // one interaction
-                        if (newWidth != 1 && newHeight != 1) {
-                            GriefPrevention.sendMessage(
-                                player,
-                                TextMode.Err,
-                                Messages.NewClaimTooNarrow,
-                                String.valueOf(instance.config_claims_minWidth)
-                            );
-                        }
-                        return;
-                    }
-
-                    int newArea = newWidth * newHeight;
-                    if (newArea < instance.config_claims_minArea) {
-                        if (newArea != 1) {
-                            GriefPrevention.sendMessage(
-                                player,
-                                TextMode.Err,
-                                Messages.ResizeClaimInsufficientArea,
-                                String.valueOf(instance.config_claims_minArea)
-                            );
-                        }
-
-                        return;
-                    }
-                }
-
-                UUID playerID = player.getUniqueId();
-
-                // if not an administrative claim, verify the player has enough claim blocks for
-                // this new claim
-                if (playerData.shovelMode != ShovelMode.Admin && playerData.shovelMode != ShovelMode.Admin3D) {
-                    int newClaimArea = newWidth * newHeight;
-                    int remainingBlocks = playerData.getRemainingClaimBlocks();
-                    if (newClaimArea > remainingBlocks) {
-                        GriefPrevention.sendMessage(
-                            player,
-                            TextMode.Err,
-                            Messages.CreateClaimInsufficientBlocks,
-                            String.valueOf(newClaimArea - remainingBlocks)
-                        );
-                        instance.dataStore.tryAdvertiseAdminAlternatives(player);
-                        return;
-                    }
-                } else {
-                    playerID = null;
-                }
-
-                boolean is3dAdminClaim = playerData.shovelMode == ShovelMode.Admin3D;
-
-                // try to create a new claim
-                CreateClaimResult result = this.dataStore.createClaim(
-                    player.getWorld(),
-                    lastShovelLocation.getBlockX(),
-                    clickedBlock.getX(),
-                    is3dAdminClaim
-                        ? lastShovelLocation.getBlockY()
-                        : lastShovelLocation.getBlockY() - instance.config_claims_claimsExtendIntoGroundDistance,
-                    is3dAdminClaim
-                        ? clickedBlock.getY()
-                        : clickedBlock.getY() - instance.config_claims_claimsExtendIntoGroundDistance,
-                    lastShovelLocation.getBlockZ(),
-                    clickedBlock.getZ(),
-                    playerID,
-                    null,
-                    null,
-                    player,
-                    is3dAdminClaim
-                );
-
-                // if it didn't succeed, tell the player why
-                if (!result.succeeded || result.claim == null) {
-                    if (result.claim != null) {
-                        GriefPrevention.sendMessage(player, TextMode.Err, Messages.CreateClaimFailOverlapShort);
-                        visualizeConflict(player, playerData, result.claim, clickedBlock, result.claim.is3D());
-                    } else {
-                        GriefPrevention.sendMessage(player, TextMode.Err, Messages.CreateClaimFailOverlapRegion);
-                    }
-
-                    return;
-                }
-                // otherwise, advise him on the /trust command and show him his new claim
-                else {
-                    GriefPrevention.sendMessage(player, TextMode.Success, Messages.CreateClaimSuccess);
-                    VisualizationType vizType = is3dAdminClaim
-                        ? VisualizationType.ADMIN_CLAIM_3D
-                        : VisualizationType.CLAIM;
-                    BoundaryVisualization.visualizeClaim(player, result.claim, vizType, clickedBlock);
-                    playerData.lastShovelLocation = null;
-                }
-            }
+            this.claimToolDispatcher.handleMainClaim(player, playerData, clickedBlock);
         }
     }
 

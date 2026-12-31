@@ -170,6 +170,10 @@ public class ScrollResizeHandler implements Listener
             GriefPrevention.sendMessage(player, TextMode.Err, Messages.NotYourClaim);
             return;
         }
+        if (claim.parent == null && claim.is3D() && !claim.isAdminClaim() && !GriefPrevention.check3DClaims(player))
+        {
+            return;
+        }
 
         playerData.claimResizing = null;
         playerData.claimSelectionActive = false;
@@ -357,7 +361,8 @@ public class ScrollResizeHandler implements Listener
                     session.bounds, session.claim.is3D());
             double facing = ScrollResizeGeometry.facing(face, look.getX(), look.getY(), look.getZ());
             int[] next = ScrollResizeGeometry.step(session.bounds, face, ScrollResizeGeometry.directedStep(scroll, facing));
-            if (next == null)
+            if (next == null || (session.claim.is3D() && (next[MIN_Y] < GriefPrevention.getWorldMinY(player.getWorld())
+                    || next[MAX_Y] >= GriefPrevention.getWorldMaxY(player.getWorld()))))
             {
                 sendStatus(player, session, TextMode.Err, message(player, Messages.ScrollResizeLimit), true);
                 return;
@@ -678,6 +683,14 @@ public class ScrollResizeHandler implements Listener
 
         if (claim.parent == null)
         {
+            if (claim.is3D() && !claim.isAdminClaim())
+            {
+                int minimum = this.plugin.config_claims_minimum3DClaimSize;
+                if (preview.getWidth() < minimum || preview.getHeight() < minimum || preview.getYHeight() < minimum)
+                {
+                    return message(player, Messages.Minimum3DClaimSize, String.valueOf(minimum));
+                }
+            }
             for (Claim other : nearbyClaims(player, session))
             {
                 if (!other.inDataStore || other.parent != null || Objects.equals(other.getID(), claim.getID())) continue;
@@ -829,11 +842,8 @@ public class ScrollResizeHandler implements Listener
 
     private static @NotNull VisualizationType visualizationType(@NotNull Claim claim, boolean conflict)
     {
-        boolean is3D = claim.is3D();
-        if (conflict) return is3D ? VisualizationType.CONFLICT_ZONE_3D : VisualizationType.CONFLICT_ZONE;
-        if (claim.parent != null) return is3D ? VisualizationType.SUBDIVISION_3D : VisualizationType.SUBDIVISION;
-        if (claim.isAdminClaim()) return is3D ? VisualizationType.ADMIN_CLAIM_3D : VisualizationType.ADMIN_CLAIM;
-        return VisualizationType.CLAIM;
+        if (conflict) return claim.is3D() ? VisualizationType.CONFLICT_ZONE_3D : VisualizationType.CONFLICT_ZONE;
+        return VisualizationType.forClaim(claim);
     }
 
     private static final class Session
