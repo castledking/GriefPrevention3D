@@ -262,6 +262,7 @@ class UnifiedClaimCommandCreateTest
             GriefPrevention.instance = plugin;
             plugin.dataStore = store;
             plugin.config_claims_allow3DClaims = true;
+            plugin.config_claims_use2DClaimBlockCostFor3DClaims = true;
             plugin.config_claims_minimum3DClaimSize = 5;
             plugin.config_claims_minWidth = 5;
             plugin.config_claims_minArea = 100;
@@ -318,6 +319,17 @@ class UnifiedClaimCommandCreateTest
                 .thenReturn(new CreateClaimResult());
         f.create("8 15");
         verify(f.store).createClaim(f.world, -4, 3, 58, 64, 3, 17, f.owner, null, null, f.player);
+    }
+
+    @Test
+    void volumePricingRejectsAffordableFootprintWhenTheHeightExceedsBudget()
+    {
+        Dimensions f = new Dimensions();
+        f.plugin.config_claims_use2DClaimBlockCostFor3DClaims = false;
+        when(f.data.getRemainingClaimBlocks()).thenReturn(124);
+        f.reject("5 5 5", Messages.CreateClaimInsufficientBlocks);
+        when(f.data.getRemainingClaimBlocks()).thenReturn(Integer.MAX_VALUE);
+        f.reject("32768 32768 8", Messages.CreateClaimInsufficientBlocks);
     }
 
     @Test

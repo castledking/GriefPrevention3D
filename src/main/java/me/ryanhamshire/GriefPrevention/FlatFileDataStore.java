@@ -45,6 +45,10 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
@@ -70,6 +74,16 @@ public class FlatFileDataStore extends DataStore
 
     private final Set<Long> claimsNeedingRewrite = new HashSet<>();
     private final boolean rewriteOnLoad;
+
+    private final Path playerDirectory;
+    final BonusTransferJournal journal;
+    private volatile boolean closed;
+
+    boolean isClosed() { return closed; }
+
+    // Guarded by BALANCES. A fresh login can read the departing player's queued
+    // values immediately, even if its save worker has not yet started.
+    final Map<UUID, PlayerData> pendingPlayerSaves = new LinkedHashMap<>();
 
     // Documents decoded from disk retain fields which are not part of Bukkit's mutable Claim API.
     // They are merged back whenever Paper writes the claim, preserving addon-owned data.
@@ -109,6 +123,13 @@ public class FlatFileDataStore extends DataStore
     // plugins/GriefPreventionData directory.
     FlatFileDataStore(boolean initializeStorage) throws Exception
     {
+        this(initializeStorage, Paths.get(playerDataFolderPath));
+    }
+
+    FlatFileDataStore(boolean initializeStorage, Path playerDirectory) throws Exception
+    {
+        this.playerDirectory = playerDirectory;
+        this.journal = new BonusTransferJournal(playerDirectory);
         this.rewriteOnLoad = initializeStorage;
         if (initializeStorage)
         {
@@ -120,13 +141,15 @@ public class FlatFileDataStore extends DataStore
     void initialize() throws Exception
     {
         //ensure data folders exist
-        File playerDataFolder = new File(playerDataFolderPath);
+        File playerDataFolder = playerDirectory.toFile();
         File claimDataFolder = new File(claimDataFolderPath);
         if (!playerDataFolder.exists() || !claimDataFolder.exists())
         {
             playerDataFolder.mkdirs();
             claimDataFolder.mkdirs();
         }
+
+        journal.recover();
 
         //check for legacy subdivision format migration
         if (GriefPrevention.instance.config_claims_legacySubdivisionFormat)
@@ -958,65 +981,83 @@ public class FlatFileDataStore extends DataStore
     }
 
     @Override
-    synchronized PlayerData getPlayerDataFromStorage(UUID playerID)
+    synchronized void clearCachedPlayerData(UUID playerID)
     {
-        File playerFile = new File(playerDataFolderPath + File.separator + playerID.toString());
+        synchronized (BonusTransfers.BALANCES)
+        {
+            PlayerData previous = playerNameToPlayerDataMap.remove(playerID);
+            if (previous != null) previous.evicted = true;
+        }
+    }
 
+    @Override
+    public void savePlayerData(UUID playerID, PlayerData playerData)
+    {
+        if (closed || playerID == null || playerData == null) return;
+        // Fold pending accrual before handing off to the worker. Leave completely
+        // untouched profiles lazy so quitting doesn't force a disk read.
+        if (playerData.hasAccountChanges())
+        {
+            playerData.getAccruedClaimBlocks();
+            playerData.getBonusClaimBlocks();
+            synchronized (BonusTransfers.BALANCES)
+            {
+                if (closed || playerData.evicted) return;
+                if (!playerData.loadFailedFromStorage && playerNameToPlayerDataMap.get(playerID) == playerData)
+                    pendingPlayerSaves.put(playerID, playerData);
+            }
+        }
+        super.savePlayerData(playerID, playerData);
+    }
+
+    @Override
+    PlayerData getPlayerDataFromStorage(UUID playerID)
+    {
         PlayerData playerData = new PlayerData();
         playerData.playerID = playerID;
-
-        //if it exists as a file, read the file
-        if (playerFile.exists())
+        Exception failure = null;
+        for (int attempt = 0; attempt < 6; attempt++)
         {
-            boolean needRetry = false;
-            int retriesRemaining = 5;
-            Exception latestException = null;
-            do
+            try
             {
-                try
+                PlayerDataDocument document;
+                synchronized (journal)
                 {
-                    needRetry = false;
-
-                    // Keep the entire decoded record, including the fourth-line glow preference.
-                    String input = new String(Files.toByteArray(playerFile), StandardCharsets.UTF_8);
-                    return decodePlayerData(playerID, input);
+                    journal.recover();
+                    synchronized (BonusTransfers.BALANCES)
+                    {
+                        PlayerData pending = pendingPlayerSaves.get(playerID);
+                        document = pending == null ? null : pending.loadedDocument();
+                    }
+                    if (document == null)
+                    {
+                        Path file = playerDirectory.resolve(playerID.toString());
+                        if (java.nio.file.Files.notExists(file)) return playerData;
+                        document = PLAYER_DATA_DOCUMENT_CODEC.decode(new String(
+                                java.nio.file.Files.readAllBytes(file), StandardCharsets.UTF_8));
+                    }
                 }
-
-                //if there's any problem with the file's content, retry up to 5 times with 5 milliseconds between
-                catch (Exception e)
-                {
-                    latestException = e;
-                    needRetry = true;
-                    retriesRemaining--;
-                }
-
-                try
-                {
-                    if (needRetry) Thread.sleep(5);
-                }
-                catch (InterruptedException exception) {}
-
-            } while (needRetry && retriesRemaining >= 0);
-
-            //if last attempt failed, log information about the problem
-            if (needRetry)
+                return fromDocument(playerID, document);
+            }
+            catch (Exception e)
             {
-                // Flag this PlayerData as having failed to load so the in-memory
-                // copy is not later written back over the (still-intact, on-disk)
-                // record. See upstream issues #2589 / #666.
-                playerData.loadFailedFromStorage = true;
-                StringWriter errors = new StringWriter();
-                if (latestException != null) {
-                    latestException.printStackTrace(new PrintWriter(errors));
+                failure = e;
+                if (attempt < 5)
+                {
+                    try { Thread.sleep(5); }
+                    catch (InterruptedException interrupted)
+                    {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
                 }
-                GriefPrevention.AddLogEntry("Failed to load PlayerData for " + playerID + ". This usually occurs when your server runs out of storage space, causing any file saves to corrupt. Fix or delete the file in GriefPrevetionData/PlayerData/" + playerID, CustomLogEntryTypes.Debug, false);
-                GriefPrevention.AddLogEntry(playerID + " " + errors, CustomLogEntryTypes.Exception);
-                GriefPrevention.AddLogEntry(
-                        "Saves for " + playerID + " will be skipped this session to protect the on-disk record.",
-                        CustomLogEntryTypes.Exception, false);
             }
         }
 
+        // Never let a storage or journal failure turn into a save of default values.
+        playerData.loadFailedFromStorage = true;
+        GriefPrevention.AddLogEntry("Failed to load PlayerData for " + playerID
+                + ". Saves are blocked to protect the stored account. " + failure, CustomLogEntryTypes.Exception, false);
         return playerData;
     }
 
@@ -1026,11 +1067,11 @@ public class FlatFileDataStore extends DataStore
     public void overrideSavePlayerData(UUID playerID, PlayerData playerData)
     {
         //never save data for the "administrative" account.  null for claim owner ID indicates administrative account
-        if (playerID == null) return;
+        if (closed || playerID == null || playerData == null) return;
 
         // Refuse to save a PlayerData that failed to load. Writing now would
         // overwrite the player's existing on-disk file with default zeros.
-        if (playerData != null && playerData.loadFailedFromStorage)
+        if (playerData.loadFailedFromStorage)
         {
             GriefPrevention.AddLogEntry(
                     "Refusing to save PlayerData for " + playerID + " because the most recent storage read failed. The on-disk record is being preserved.",
@@ -1040,9 +1081,42 @@ public class FlatFileDataStore extends DataStore
 
         try
         {
-            //write data to file
-            File playerDataFile = new File(playerDataFolderPath + File.separator + playerID);
-            Files.write(encodePlayerData(playerData).getBytes(StandardCharsets.UTF_8), playerDataFile);
+            playerData.getAccruedClaimBlocks();
+            playerData.getBonusClaimBlocks();
+            if (playerData.loadFailedFromStorage) return;
+            synchronized (journal)
+            {
+                if (closed) return;
+                journal.recover();
+                PlayerDataDocument document;
+                boolean queued;
+                synchronized (BonusTransfers.BALANCES)
+                {
+                    // Only the outstanding quit save may write an evicted account.
+                    // A newer save or committed payment supersedes it, even after another quit.
+                    queued = pendingPlayerSaves.get(playerID) == playerData;
+                    if (playerData.evicted && !queued) return;
+                    PlayerData cached = playerNameToPlayerDataMap.get(playerID);
+                    if (!queued && cached != null && cached != playerData) return;
+                    document = playerData.loadedDocument();
+                    if (document == null) return;
+                    pendingPlayerSaves.remove(playerID);
+                }
+                try
+                {
+                    writePlayerDocument(playerID, document);
+                }
+                catch (IOException e)
+                {
+                    // A failed quit write is still the latest account unless a
+                    // subsequent save was requested while the disk was busy.
+                    synchronized (BonusTransfers.BALANCES)
+                    {
+                        if (queued) pendingPlayerSaves.putIfAbsent(playerID, playerData);
+                    }
+                    throw e;
+                }
+            }
         }
 
         //if any problem, log it
@@ -1053,9 +1127,37 @@ public class FlatFileDataStore extends DataStore
         }
     }
 
+    // Avoid truncating a committed credit in-place. Ordinary saves also work
+    // on filesystems that don't support the journal's atomic rename guarantee.
+    private void writePlayerDocument(UUID playerID, PlayerDataDocument document) throws IOException
+    {
+        Path target = playerDirectory.resolve(playerID.toString());
+        Path temp = java.nio.file.Files.createTempFile(playerDirectory, ".gp-", ".tmp");
+        try
+        {
+            Files.write(PLAYER_DATA_DOCUMENT_CODEC.encode(document).getBytes(StandardCharsets.UTF_8), temp.toFile());
+            try
+            {
+                java.nio.file.Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            }
+            catch (AtomicMoveNotSupportedException | UnsupportedOperationException e)
+            {
+                java.nio.file.Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+        finally
+        {
+            java.nio.file.Files.deleteIfExists(temp);
+        }
+    }
+
     static PlayerData decodePlayerData(UUID playerID, String input) throws PlayerDataFormatException
     {
-        PlayerDataDocument document = PLAYER_DATA_DOCUMENT_CODEC.decode(input);
+        return fromDocument(playerID, PLAYER_DATA_DOCUMENT_CODEC.decode(input));
+    }
+
+    private static PlayerData fromDocument(UUID playerID, PlayerDataDocument document)
+    {
         PlayerData playerData = new PlayerData();
         playerData.playerID = playerID;
         playerData.setAccruedClaimBlocks(document.accruedClaimBlocks());
@@ -1159,7 +1261,7 @@ public class FlatFileDataStore extends DataStore
         }
 
         //migrate players synchronously so we don't spawn a thread per player file
-        File playerDataFolder = new File(playerDataFolderPath);
+        File playerDataFolder = playerDirectory.toFile();
         File[] files = playerDataFolder.listFiles();
         if (files != null)
         {
@@ -1229,6 +1331,38 @@ public class FlatFileDataStore extends DataStore
     @Override
     synchronized void close()
     {
+        synchronized (journal)
+        {
+            if (closed) return;
+            // A player may have quit immediately before shutdown. Drain accounts
+            // whose workers are still queued and fence off those old workers.
+            Map<UUID, PlayerData> outstanding;
+            synchronized (BonusTransfers.BALANCES)
+            {
+                closed = true;
+                outstanding = new LinkedHashMap<>(pendingPlayerSaves);
+                pendingPlayerSaves.clear();
+            }
+            try
+            {
+                journal.recover();
+                for (Map.Entry<UUID, PlayerData> save : outstanding.entrySet())
+                {
+                    PlayerDataDocument document;
+                    synchronized (BonusTransfers.BALANCES) { document = save.getValue().loadedDocument(); }
+                    if (document == null) continue;
+                    try { writePlayerDocument(save.getKey(), document); }
+                    catch (IOException e)
+                    {
+                        GriefPrevention.AddLogEntry("Failed to finish saving " + save.getKey() + " on shutdown: " + e);
+                    }
+                }
+            }
+            catch (IOException e)
+            {
+                GriefPrevention.AddLogEntry("GPSend journal retained for recovery on restart: " + e);
+            }
+        }
         //let the writer thread finish what's already queued, then make sure nothing is left unwritten
         this.claimWriteExecutor.shutdown();
         try

@@ -1,6 +1,6 @@
 package com.griefprevention.claims;
 
-/** A derived view of a player's claim-block entitlements and top-level claimed area. */
+/** A derived view of a player's claim-block entitlements and top-level claim charges. */
 public final class ClaimBlockBalance
 {
     private final int totalEntitlement;
@@ -19,6 +19,7 @@ public final class ClaimBlockBalance
         return this.totalEntitlement;
     }
 
+    /** Total charged blocks, including height when volume pricing is enabled. */
     public int claimedArea()
     {
         return this.claimedArea;

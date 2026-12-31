@@ -123,6 +123,7 @@ class ClaimToolStartEventTest {
     private void enableBasic3D() {
         GriefPrevention plugin = GriefPrevention.instance;
         plugin.config_claims_allow3DClaims = true;
+        plugin.config_claims_use2DClaimBlockCostFor3DClaims = true;
         plugin.config_claims_minimum3DClaimSize = 5;
         plugin.config_claims_minWidth = 10;
         plugin.config_claims_minArea = 100;
@@ -184,6 +185,24 @@ class ClaimToolStartEventTest {
         verify(store, never()).createClaim(any(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
                 any(), any(), any(), any(), anyBoolean());
         assertEquals(location, data.lastShovelLocation);
+    }
+
+    @Test
+    void volumePricingChargesBothVerticalEndpointsForDownwardSelections() {
+        enableBasic3D();
+        GriefPrevention.instance.config_claims_use2DClaimBlockCostFor3DClaims = false;
+        data.setAccruedClaimBlocks(124);
+        data.lastShovelLocation = location;
+        aimAt(8, 60, 11);
+        click(EquipmentSlot.HAND);
+        verify(store, never()).createClaim(any(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(), anyInt(),
+                any(), any(), any(), any(), anyBoolean());
+        assertEquals(location, data.lastShovelLocation);
+        data.setAccruedClaimBlocks(125);
+        when(store.createClaim(world, 4, 8, 64, 60, 7, 11, data.playerID, null, null, player, true))
+                .thenReturn(new CreateClaimResult());
+        click(EquipmentSlot.HAND);
+        verify(store).createClaim(world, 4, 8, 64, 60, 7, 11, data.playerID, null, null, player, true);
     }
 
     @Test

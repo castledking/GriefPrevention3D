@@ -31,6 +31,8 @@ class BetaMessagesTest
         claims.join(owner, "Owner");
         assertFalse(claims.tools.allow3DClaims);
         assertEquals(5, claims.tools.minimum3DClaimSize);
+        assertTrue(new String(Files.readAllBytes(data.resolve("config.yml")), StandardCharsets.UTF_8)
+                .contains("Use2DClaimBlockCostFor3DClaims: true"));
         String disabled = "§c3D player claims are disabled on this server.";
         assertEquals(disabled, command(claims, owner, "mode", "basic3d"));
         assertEquals(disabled, command(claims, owner, "claim", "5", "5", "5"));

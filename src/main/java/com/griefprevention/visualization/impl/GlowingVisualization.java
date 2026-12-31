@@ -24,9 +24,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 public class GlowingVisualization extends FakeBlockVisualization {
@@ -127,21 +125,9 @@ public class GlowingVisualization extends FakeBlockVisualization {
         }
         removeDisplay(pos, display);
 
-        int bx = block.getX();
-        int by = block.getY();
-        int bz = block.getZ();
         synchronized (this) {
-            Set<IntVector> removed = new HashSet<>();
-            displayLocations.entrySet().removeIf(e -> {
-                IntVector v = e.getKey();
-                if (v.x() != bx || v.z() != bz) return false;
-                Material m = e.getValue().getMaterial();
-                boolean isSubdiv = (m == Material.WHITE_WOOL || m == Material.IRON_BLOCK);
-                boolean shouldRemove = isSubdiv ? (v.y() == by) : true;
-                if (shouldRemove) removed.add(v);
-                return shouldRemove;
-            });
-            glowColorOverrides.keySet().removeIf(removed::contains);
+            displayLocations.remove(pos);
+            glowColorOverrides.remove(pos);
         }
 
         removeElementAt(player, pos);
@@ -242,37 +228,20 @@ public class GlowingVisualization extends FakeBlockVisualization {
                                     Map<IntVector, BlockDisplay> track) {
         if (blockData == null || !player.isOnline()) return;
         
-        // For 3D and admin claims, use exact coordinates without terrain snapping
-        Material mat = blockData.getMaterial();
-        boolean isExactPlacement = mat == Material.WHITE_WOOL || mat == Material.IRON_BLOCK ||
-                                   mat == Material.REDSTONE_ORE || mat == Material.NETHERRACK ||
-                                   mat == Material.GLOWSTONE || mat == Material.PUMPKIN ||
-                                   mat == Material.DIAMOND_BLOCK;
-
-        int y;
-        if (isExactPlacement) {
-            y = pos.y();
-        } else {
-            Block visibleLocation = getVisibleLocation(pos);
-            y = visibleLocation.getY();
-        }
-
-        // Ensure Y is within world bounds
-        y = Math.max(GriefPrevention.getWorldMinY(world), Math.min(GriefPrevention.getWorldMaxY(world), y));
-        
-        IntVector markerPos = new IntVector(pos.x(), y, pos.z());
+        // The fake block already has its final position. Snapping again would collapse
+        // the top and bottom markers of a 3D claim onto the same terrain block.
         UUID playerId = player.getUniqueId();
         synchronized (tracks) {
-            if (tracks.get(playerId) != track || track.containsKey(markerPos)) return;
-            track.put(markerPos, null);
+            if (tracks.get(playerId) != track || track.containsKey(pos)) return;
+            track.put(pos, null);
         }
 
-        Location loc = markerPos.toLocation(world);
+        Location loc = pos.toLocation(world);
         SchedulerUtil.runLaterEntity(plugin, player, () -> {
             synchronized (tracks) {
-                if (tracks.get(playerId) != track || !track.containsKey(markerPos)) return;
+                if (tracks.get(playerId) != track || !track.containsKey(pos)) return;
             }
-            if (!player.isOnline() || player.getWorld() != world || !canReadMarker(markerPos)) return;
+            if (!player.isOnline() || player.getWorld() != world || !canReadMarker(pos)) return;
 
             BlockDisplay display = null;
             try {
@@ -288,7 +257,12 @@ public class GlowingVisualization extends FakeBlockVisualization {
 
                 display.addScoreboardTag(GlowingDisplayCleanup.BASE);
                 display.addScoreboardTag(GlowingDisplayCleanup.BASE + "_" + playerId);
-                display.addScoreboardTag(isExactPlacement ? GlowingDisplayCleanup.SUBDIV : GlowingDisplayCleanup.OUTLINE);
+                // Preserve the existing scoreboard tags independently of marker placement.
+                Material mat = blockData.getMaterial();
+                boolean legacySubdivTag = mat == Material.WHITE_WOOL || mat == Material.IRON_BLOCK ||
+                        mat == Material.REDSTONE_ORE || mat == Material.NETHERRACK ||
+                        mat == Material.GLOWSTONE || mat == Material.PUMPKIN || mat == Material.DIAMOND_BLOCK;
+                display.addScoreboardTag(legacySubdivTag ? GlowingDisplayCleanup.SUBDIV : GlowingDisplayCleanup.OUTLINE);
 
                 display.setBlock(blockData);
                 display.setGlowing(true);
@@ -315,13 +289,13 @@ public class GlowingVisualization extends FakeBlockVisualization {
                 synchronized (GlowingVisualization.this) {
                     override = glowColorOverrides.get(pos);
                 }
-                display.setGlowColorOverride(override != null ? override : defaultGlowColor(blockData.getMaterial()));
+                display.setGlowColorOverride(override != null ? override : defaultGlowColor(mat));
 
                 if (!display.isValid()) return;
                 player.showEntity(plugin, display);
                 synchronized (tracks) {
-                    if (tracks.get(playerId) == track && track.containsKey(markerPos)) {
-                        track.put(markerPos, display);
+                    if (tracks.get(playerId) == track && track.containsKey(pos)) {
+                        track.put(pos, display);
                         return;
                     }
                 }

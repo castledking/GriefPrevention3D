@@ -49,6 +49,8 @@ class TrustCommandPermissionTest
     private GriefPrevention plugin;
     private DataStore dataStore;
     private Player player;
+    // Bukkit locations only keep a weak reference to their world.
+    private World world;
     private Claim claim;
 
     @BeforeAll
@@ -73,7 +75,7 @@ class TrustCommandPermissionTest
         this.plugin = mock(GriefPrevention.class);
         this.dataStore = mock(DataStore.class);
         this.player = mock(Player.class);
-        World world = mock(World.class);
+        this.world = mock(World.class);
         Location location = new Location(world, 5, 70, 5);
         PlayerData playerData = new PlayerData();
         playerData.playerID = OWNER;
@@ -262,7 +264,6 @@ class TrustCommandPermissionTest
 
     private Claim subdivision()
     {
-        World world = this.player.getLocation().getWorld();
         Claim child = new Claim(new Location(world, 2, 60, 2), new Location(world, 8, 80, 8),
                 null, new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), 3L);
         child.inDataStore = true;
@@ -352,7 +353,6 @@ class TrustCommandPermissionTest
         when(owner.getUniqueId()).thenReturn(CLAIM_OWNER);
         when(owner.getName()).thenReturn("ClaimOwner");
         when(server.getOfflinePlayer(CLAIM_OWNER)).thenReturn(owner);
-        World world = this.player.getLocation().getWorld();
         this.claim = new Claim(
                 new Location(world, 0, 60, 0),
                 new Location(world, 10, 80, 10),

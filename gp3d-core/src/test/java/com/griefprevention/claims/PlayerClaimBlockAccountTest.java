@@ -63,6 +63,48 @@ class PlayerClaimBlockAccountTest
     }
 
     @Test
+    void pricesOnlyTheOwnersHeightLimitedMainClaimsAndRepricesWithoutChangingEntitlements()
+    {
+        ClaimBounds floor = ClaimBounds.rectangle(2, -5, 2, -2, -9, -2);
+        ClaimSnapshot room = new ClaimSnapshot(1L, "world", OWNER, null, floor, true, false);
+        ClaimSnapshot column = claim(2L, OWNER, null, ClaimBounds.rectangle(10, -64, 10, 19, 319, 19), false);
+        ClaimSnapshot sub = new ClaimSnapshot(3L, "world", OWNER, 1L, floor, true, true);
+        ClaimSnapshot admin = new ClaimSnapshot(4L, "world", null, null, floor, true, false);
+        ClaimSnapshot other = new ClaimSnapshot(5L, "world", OTHER, null, floor, true, false);
+        Iterable<ClaimSnapshot> claims = Arrays.asList(room, column, sub, admin, other);
+        PlayerClaimBlockAccount account = new PlayerClaimBlockAccount(OWNER, 100, 40, 10);
+
+        assertEquals(25, account.balance(claims).remaining());
+        assertEquals(225, account.balance(claims, false).claimedArea());
+        assertEquals(-75, account.balance(claims, false).remaining());
+        assertEquals(25, account.balance(claims, true).remaining());
+        assertEquals(25, floor.area());
+        assertEquals(0, ClaimBlockCost.of(sub, false));
+        assertEquals(0, ClaimBlockCost.of(admin, false));
+        assertEquals(50, account.balance(Arrays.asList(column, other), false).remaining());
+    }
+
+    @Test
+    void volumePricesStayPositiveBeyondIntAndLongLimits()
+    {
+        ClaimBounds large = ClaimBounds.rectangle(0, 0, 0, 32767, 7, 32767);
+        long cost = ClaimBlockCost.of(large, true, false);
+        assertEquals(8589934592L, cost);
+        assertEquals(6442450945L, ClaimBlockCost.missing(cost, Integer.MAX_VALUE));
+        assertEquals(-Integer.MAX_VALUE, ClaimBlockCost.remainingAfterResize(0, 25, cost));
+        assertEquals(0, ClaimBlockCost.remainingAfterResize(25, 125, 150));
+        assertEquals(-25, ClaimBlockCost.remainingAfterResize(-50, 150, 125));
+        ClaimBounds huge = ClaimBounds.rectangle(Integer.MIN_VALUE, -64, Integer.MIN_VALUE,
+                Integer.MAX_VALUE, 319, Integer.MAX_VALUE);
+        assertEquals(Long.MAX_VALUE, ClaimBlockCost.of(huge, true, false));
+        assertEquals(Long.MAX_VALUE, ClaimBlockCost.missing(Long.MAX_VALUE, -100));
+        ClaimSnapshot oversized = new ClaimSnapshot(1L, "world", OWNER, null, large, true, false);
+        ClaimBlockBalance balance = new PlayerClaimBlockAccount(OWNER, Integer.MAX_VALUE, 0, 0)
+                .balance(Arrays.asList(oversized), false);
+        assertEquals(-Integer.MAX_VALUE, balance.remaining());
+    }
+
+    @Test
     void matchesBukkitOverflowBehavior()
     {
         ClaimBlockBalance entitlementOverflow = new PlayerClaimBlockAccount(

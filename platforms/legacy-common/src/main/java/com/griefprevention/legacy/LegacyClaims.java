@@ -807,7 +807,7 @@ public final class LegacyClaims
         if (owner != null)
         {
             PlayerDataDocument account = accounts.readAccount(owner);
-            balance = LegacyAccounts.balance(owner, account, index.snapshots());
+            balance = accounts.balance(owner, account, index.snapshots());
             reply.accept(format("startblocks", "", account.accruedClaimBlocks(), account.bonusClaimBlocks(),
                     balance.totalEntitlement()));
         }
@@ -820,7 +820,7 @@ public final class LegacyClaims
             any = true;
             ClaimBounds bounds = claim.bounds();
             String location = claim.worldKey() + ": x" + bounds.minX() + ", z" + bounds.minZ();
-            reply.accept(format("listed", location, location, owner == null ? null : bounds.area()));
+            reply.accept(format("listed", location, location, owner == null ? null : accounts.cost(claim)));
         }
         if (any && balance != null)
             reply.accept(format("blocks", Integer.toString(balance.remaining()), balance.remaining(), true));
@@ -1183,10 +1183,11 @@ public final class LegacyClaims
             }
             List<ClaimSnapshot> all = index.snapshots();
             UUID owner = claim.ownerId();
-            boolean acquiring = creating || !owner.equals(index.get(claim.id()).ownerId());
-            int prior = acquiring ? 0 : index.get(claim.id()).bounds().area();
-            if (removed != null) prior += index.get(removed).bounds().area();
-            if (bounds.area() > prior) require(accounts.remaining(owner, all) >= bounds.area() - prior, "budget");
+            boolean acquiring = creating || !owner.equals(previous.ownerId());
+            long prior = acquiring ? 0 : accounts.cost(previous);
+            if (removed != null) prior = Math.addExact(prior, accounts.cost(index.get(removed)));
+            long increase = accounts.cost(claim) - prior;
+            if (increase > 0) require(accounts.remaining(owner, all) >= increase, "budget");
             if (acquiring && accounts.claimLimit() > 0)
             {
                 long count = all.stream().filter(c -> !c.subdivision() && owner.equals(c.ownerId())).count();

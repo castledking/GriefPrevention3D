@@ -523,9 +523,11 @@ public class UnifiedAdminClaimCommand extends UnifiedCommandHandler {
         }
 
         if (target.equalsIgnoreCase("all")) {
+            boolean allAdjusted = true;
             for (Player player : Bukkit.getOnlinePlayers()) {
-                adjustPlayerBlocks(sender, player, type, amount);
+                if (!adjustPlayerBlocks(sender, player, type, amount)) allAdjusted = false;
             }
+            if (!allAdjusted) return true;
             if (sender instanceof Player) {
                 GriefPrevention.sendMessage(
                     (Player) sender,
@@ -551,10 +553,14 @@ public class UnifiedAdminClaimCommand extends UnifiedCommandHandler {
         return true;
     }
 
-    private void adjustPlayerBlocks(CommandSender sender, OfflinePlayer player, String type, int amount) {
+    private boolean adjustPlayerBlocks(CommandSender sender, OfflinePlayer player, String type, int amount) {
         PlayerData playerData = plugin.dataStore.getPlayerData(player.getUniqueId());
         if (type.equals("bonus")) {
-            playerData.setBonusClaimBlocks(playerData.getBonusClaimBlocks() + amount);
+            if (!playerData.tryAdjustBonusClaimBlocks(amount, Integer.MAX_VALUE)) {
+                sender.sendMessage(TextMode.Err + plugin.dataStore.getMessage(
+                        sender instanceof Player ? (Player) sender : null, Messages.BonusAdjustmentOutOfRange, player.getName()));
+                return false;
+            }
         } else {
             // accrued
             playerData.setAccruedClaimBlocks(playerData.getAccruedClaimBlocks() + amount);
@@ -570,6 +576,7 @@ public class UnifiedAdminClaimCommand extends UnifiedCommandHandler {
         } else {
             sender.sendMessage("Adjusted " + player.getName() + "'s " + type + " blocks by " + amount + ".");
         }
+        return true;
     }
 
     private boolean handleDelete(CommandSender sender, String[] args) {

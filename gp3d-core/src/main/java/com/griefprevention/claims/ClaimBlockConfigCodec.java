@@ -27,6 +27,7 @@ public final class ClaimBlockConfigCodec
     private static final String DEFAULT = "Default";
     private static final String MAXIMUM_CLAIMS_PER_PLAYER = "MaximumNumberOfClaimsPerPlayer";
     private static final String ABANDON_RETURN_RATIO = "AbandonReturnRatio";
+    private static final String USE_2D_COST = "Use2DClaimBlockCostFor3DClaims";
 
     private final Yaml yaml;
 
@@ -126,8 +127,24 @@ public final class ClaimBlockConfigCodec
                 accruedIdleThreshold,
                 accruedIdlePercent,
                 maximumClaimsPerPlayer,
-                abandonReturnRatio
+                abandonReturnRatio,
+                bool(claims.get(USE_2D_COST), ClaimBlockSettings.DEFAULT_USE_2D_CLAIM_BLOCK_COST_FOR_3D_CLAIMS,
+                        ROOT + "." + CLAIMS + "." + USE_2D_COST)
         );
+    }
+
+    private static boolean bool(@Nullable Object raw, boolean defaultValue, @NotNull String field)
+            throws ClaimBlockConfigException
+    {
+        if (raw == null)
+        {
+            return defaultValue;
+        }
+        if (!(raw instanceof Boolean))
+        {
+            throw new ClaimBlockConfigException(field + " must be true or false.");
+        }
+        return (Boolean) raw;
     }
 
     private static double decimal(@Nullable Object raw, double defaultValue, @NotNull String field)

@@ -229,7 +229,9 @@ The [third-party NeoForge tests](neoforge-26.4-compat/README.md#third-party-mod-
 
 ## Commands and data
 
-Beta Bukkit, the historical Fabric and Quilt adapters, and native Forge now share [Paper-style command names](legacy-common/src/main/java/com/griefprevention/legacy/LegacyCommands.java). The experimental `/gp3d` command has been removed. For its former `show` action, use `/claim show`. The table covers the legacy feature set. Enable [player-owned 3D claims](../README.md#player-owned-3d-main-claims) with `GriefPrevention.Claims.Allow3DClaims` (default false). The default minimum is five blocks per axis, costing 25 claim blocks for the smallest footprint. This also applies to the older personal `/claim 3d` shortcut. Ordinary Bukkit 1.7.10, Crucible and Thermos keep their existing commands and data paths.
+Beta Bukkit, the historical Fabric and Quilt adapters, and native Forge now share [Paper-style command names](legacy-common/src/main/java/com/griefprevention/legacy/LegacyCommands.java). The experimental `/gp3d` command has been removed. For its former `show` action, use `/claim show`. The table covers the legacy feature set. Ordinary Bukkit 1.7.10, Crucible and Thermos keep their existing commands and data paths.
+
+Enable [player-owned 3D claims](../README.md#player-owned-3d-main-claims) with `GriefPrevention.Claims.Allow3DClaims` (default false). The default minimum is five blocks per axis. A 5×5×5 claim costs 25 claim blocks by default or 125 with `GriefPrevention.Claims.Use2DClaimBlockCostFor3DClaims` set to `false`. This pricing also applies to existing claims on restart and to the older personal `/claim 3d` shortcut.
 
 | Command | Effect |
 | --- | --- |

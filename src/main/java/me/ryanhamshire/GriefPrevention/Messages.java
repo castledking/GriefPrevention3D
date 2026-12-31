@@ -146,6 +146,7 @@ public enum Messages
     NoDeletePermission("You don't have permission to delete claims."),
     AllAdminDeleted("Deleted all administrative claims."),
     AdjustBlocksSuccess("Adjusted {0}'s bonus claim blocks by {1}.  New total bonus blocks: {2}.", "0: player; 1: adjustment; 2: new total"),
+    BonusAdjustmentOutOfRange("Skipped {0}. The new bonus claim block balance would be out of range.", "0: player"),
     AdjustBlocksAllSuccess("Adjusted all online players' bonus claim blocks by {0}.", "0: adjustment amount"),
     NotTrappedHere("You can build here.  Save yourself."),
     RescuePending("If you stay put for 10 seconds, you'll be teleported out.  Please wait."),

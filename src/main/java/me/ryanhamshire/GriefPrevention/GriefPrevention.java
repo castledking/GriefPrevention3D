@@ -18,6 +18,9 @@
 
 package me.ryanhamshire.GriefPrevention;
 
+import com.griefprevention.claims.ClaimBlockAbandonment;
+import com.griefprevention.claims.ClaimBlockCost;
+import com.griefprevention.claims.ClaimBlockSettings;
 import com.griefprevention.claims.ClaimDimensions;
 import com.google.common.cache.CacheBuilder;
 import com.google.common.collect.MapMaker;
@@ -267,6 +270,7 @@ public class GriefPrevention extends JavaPlugin {
     public boolean config_claims_allowShapedSubClaims; // whether shaped subdivisions may be created inside claims
     public boolean config_claims_allow3DSubdivisions; // whether 3D height-limited subdivisions are enabled
     public boolean config_claims_allow3DClaims;
+    public boolean config_claims_use2DClaimBlockCostFor3DClaims = ClaimBlockSettings.DEFAULT_USE_2D_CLAIM_BLOCK_COST_FOR_3D_CLAIMS;
     public int config_claims_minimum3DClaimSize;
     public boolean config_claims_allow3DAdminClaims; // whether 3D height-limited admin claims are enabled
     public boolean config_claims_useClaimSelectSessions; // whether selected resize corners become command targets
@@ -589,6 +593,8 @@ public class GriefPrevention extends JavaPlugin {
                 GriefPrevention.AddLogEntry("Unable to initialize the file system data store.  Details:");
                 GriefPrevention.AddLogEntry(e.getMessage());
                 e.printStackTrace();
+                this.getServer().getPluginManager().disablePlugin(this);
+                return;
             }
         }
 
@@ -1285,6 +1291,8 @@ public class GriefPrevention extends JavaPlugin {
         );
         this.config_claims_allow3DSubdivisions = config.getBoolean("GriefPrevention.Claims.Allow3DSubdivisions", true);
         this.config_claims_allow3DClaims = config.getBoolean("GriefPrevention.Claims.Allow3DClaims", false);
+        this.config_claims_use2DClaimBlockCostFor3DClaims = config.getBoolean(
+            "GriefPrevention.Claims.Use2DClaimBlockCostFor3DClaims", ClaimBlockSettings.DEFAULT_USE_2D_CLAIM_BLOCK_COST_FOR_3D_CLAIMS);
         this.config_claims_minimum3DClaimSize = Math.max(1, config.getInt("GriefPrevention.Claims.Minimum3DClaimSize", ClaimDimensions.DEFAULT_MINIMUM_3D));
         this.config_claims_allow3DAdminClaims = config.getBoolean("GriefPrevention.Claims.Allow3DAdminClaims", true);
         this.config_claims_useClaimSelectSessions = config.getBoolean(
@@ -1750,6 +1758,7 @@ public class GriefPrevention extends JavaPlugin {
         outConfig.set("GriefPrevention.Claims.AllowShapedSubClaims", this.config_claims_allowShapedSubClaims);
         outConfig.set("GriefPrevention.Claims.Allow3DSubdivisions", this.config_claims_allow3DSubdivisions);
         outConfig.set("GriefPrevention.Claims.Allow3DClaims", this.config_claims_allow3DClaims);
+        outConfig.set("GriefPrevention.Claims.Use2DClaimBlockCostFor3DClaims", this.config_claims_use2DClaimBlockCostFor3DClaims);
         outConfig.set("GriefPrevention.Claims.Minimum3DClaimSize", this.config_claims_minimum3DClaimSize);
         outConfig.set("GriefPrevention.Claims.Allow3DAdminClaims", this.config_claims_allow3DAdminClaims);
         outConfig.set("GriefPrevention.Claims.UseClaimSelectSessions", this.config_claims_useClaimSelectSessions);
@@ -2480,10 +2489,8 @@ public class GriefPrevention extends JavaPlugin {
             if (this.config_claims_abandonReturnRatio != 1.0D) {
                 // adjust claim blocks
                 for (Claim claim : playerData.getClaims()) {
-                    playerData.setAccruedClaimBlocks(
-                        playerData.getAccruedClaimBlocks() -
-                            (int) Math.ceil(claim.getArea() * (1 - this.config_claims_abandonReturnRatio))
-                    );
+                    playerData.setAccruedClaimBlocks(ClaimBlockAbandonment.accruedAfterAbandonment(
+                        playerData.getAccruedClaimBlocks(), claim.getClaimBlockCost(), this.config_claims_abandonReturnRatio));
                 }
             }
 
@@ -3284,7 +3291,7 @@ public class GriefPrevention extends JavaPlugin {
                         player,
                         TextMode.Instr,
                         getfriendlyLocationString(claim.getLesserBoundaryCorner()) +
-                            this.dataStore.getMessage(Messages.ContinueBlockMath, String.valueOf(claim.getArea()))
+                            this.dataStore.getMessage(Messages.ContinueBlockMath, String.valueOf(claim.getClaimBlockCost()))
                     );
                 }
 
@@ -3423,7 +3430,10 @@ public class GriefPrevention extends JavaPlugin {
 
             // give blocks to player
             PlayerData playerData = this.dataStore.getPlayerData(targetPlayer.getUniqueId());
-            playerData.setBonusClaimBlocks(playerData.getBonusClaimBlocks() + adjustment);
+            if (!playerData.tryAdjustBonusClaimBlocks(adjustment, Integer.MAX_VALUE)) {
+                sendMessage(player, TextMode.Err, Messages.BonusAdjustmentOutOfRange, targetPlayer.getName());
+                return true;
+            }
             this.dataStore.savePlayerData(targetPlayer.getUniqueId(), playerData);
 
             GriefPrevention.sendMessage(
@@ -3462,23 +3472,28 @@ public class GriefPrevention extends JavaPlugin {
             // for each online player
             @SuppressWarnings("unchecked")
             Collection<Player> players = (Collection<Player>) this.getServer().getOnlinePlayers();
+            boolean allAdjusted = true;
             StringBuilder builder = new StringBuilder();
             for (Player onlinePlayer : players) {
                 UUID playerID = onlinePlayer.getUniqueId();
                 PlayerData playerData = this.dataStore.getPlayerData(playerID);
-                playerData.setBonusClaimBlocks(playerData.getBonusClaimBlocks() + adjustment);
+                if (!playerData.tryAdjustBonusClaimBlocks(adjustment, Integer.MAX_VALUE)) {
+                    sendMessage(player, TextMode.Err, Messages.BonusAdjustmentOutOfRange, onlinePlayer.getName());
+                    allAdjusted = false;
+                    continue;
+                }
                 this.dataStore.savePlayerData(playerID, playerData);
                 builder.append(onlinePlayer.getName()).append(' ');
             }
 
-            GriefPrevention.sendMessage(
+            if (allAdjusted) GriefPrevention.sendMessage(
                 player,
                 TextMode.Success,
                 Messages.AdjustBlocksAllSuccess,
                 String.valueOf(adjustment)
             );
             GriefPrevention.AddLogEntry(
-                "Adjusted all " + players.size() + "players' bonus claim blocks by " + adjustment + ".  " + builder,
+                "Adjusted bonus claim blocks by " + adjustment + " for " + builder,
                 CustomLogEntryTypes.AdminActivity
             );
 
@@ -3908,10 +3923,8 @@ public class GriefPrevention extends JavaPlugin {
                 claim.ownerID != null &&
                 claim.ownerID.equals(playerData.playerID)
             ) {
-                playerData.setAccruedClaimBlocks(
-                    playerData.getAccruedClaimBlocks() -
-                        (int) Math.ceil(claim.getArea() * (1 - this.config_claims_abandonReturnRatio))
-                );
+                playerData.setAccruedClaimBlocks(ClaimBlockAbandonment.accruedAfterAbandonment(
+                    playerData.getAccruedClaimBlocks(), claim.getClaimBlockCost(), this.config_claims_abandonReturnRatio));
             }
 
             // tell the player how many claim blocks he has left
@@ -5489,7 +5502,7 @@ public class GriefPrevention extends JavaPlugin {
                     player,
                     TextMode.Instr,
                     getfriendlyLocationString(claim.getLesserBoundaryCorner()) +
-                        this.dataStore.getMessage(Messages.ContinueBlockMath, String.valueOf(claim.getArea()))
+                        this.dataStore.getMessage(Messages.ContinueBlockMath, String.valueOf(claim.getClaimBlockCost()))
                 );
             }
             GriefPrevention.sendMessage(
@@ -6565,10 +6578,10 @@ public class GriefPrevention extends JavaPlugin {
             return true;
         }
 
-        // The recipient takes on the claim's area and one of their claim slots, just as if they
+        // The recipient takes on the claim's cost and one of their claim slots, just as if they
         // had claimed the land themselves.
         PlayerData recipientData = this.dataStore.getPlayerData(recipientId);
-        long missingBlocks = (long) claim.getArea() - recipientData.getRemainingClaimBlocks();
+        long missingBlocks = ClaimBlockCost.missing(claim.getClaimBlockCost(), recipientData.getRemainingClaimBlocks());
         if (missingBlocks > 0) {
             GriefPrevention.sendMessage(
                 player,

@@ -84,6 +84,7 @@ final class FabricDataFolder
                     + "    MinimumArea: 100\n"
                     + "    AllowNestedSubClaims: false\n"
                     + "    Allow3DClaims: false\n"
+                    + "    Use2DClaimBlockCostFor3DClaims: %b\n"
                     + "    Minimum3DClaimSize: 5\n"
                     + "    Allow3DSubdivisions: true\n"
                     + "    AllowShapedClaims: false\n"
@@ -427,7 +428,8 @@ final class FabricDataFolder
                 settings.accruedIdleThreshold(),
                 settings.accruedIdlePercent(),
                 settings.maximumClaimsPerPlayer(),
-                Double.toString(settings.abandonReturnRatio())
+                Double.toString(settings.abandonReturnRatio()),
+                settings.use2DClaimBlockCostFor3DClaims()
         );
     }
 }

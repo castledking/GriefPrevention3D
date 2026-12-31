@@ -535,7 +535,8 @@ def main():
             config = root / "plugins/GriefPreventionData/config.yml"
             config.parent.mkdir()
             config.write_text("GriefPrevention:\n"
-                              + ("  VisualizationGlow: true\n  VisualizationAntiCheatCompatMode: true\n" if args.glow_cleanup else "")
+                              + ("  VisualizationGlow: true\n" if args.glow_cleanup or args.player_3d else "")
+                              + ("  VisualizationAntiCheatCompatMode: true\n" if args.glow_cleanup else "")
                               + "  Claims:\n    InitialBlocks: 1000\n"
                               + ("    AllowShapedSubClaims: true\n    HoppersRequireBuildTrust: true\n" if args.volume else ""))
         for restart in (False, True):

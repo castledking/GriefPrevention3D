@@ -52,17 +52,22 @@ GriefPrevention:
   Claims:
     Allow3DClaims: true       # Defaults to false
     Minimum3DClaimSize: 5    # Minimum on each of the three axes
+    Use2DClaimBlockCostFor3DClaims: true
 ```
+
+By default, a player pays for width × length. Set `Use2DClaimBlockCostFor3DClaims` to `false` to charge for width × length × height. A 5 × 5 × 5 claim costs 25 blocks by default or 125 with volume pricing. Each extra layer costs 25 blocks with volume pricing. Ordinary 2D claims keep their usual cost. Subdivisions and admin claims stay free.
+
+Changing this setting recalculates the cost of existing 3D main claims on reload or restart. It leaves their boundaries, trust and earned blocks intact. Players who go over budget can still shrink or abandon claims. Use `/claimslist` to check the balance.
 
 Use `/claim mode basic3d` or `/3dc` and right-click opposite corners with a golden shovel. Both clicked blocks count. The other shortcuts are `/3dbasicclaims`, `/3dclaims` and `/basicclaims3d`. Use `/basicclaims` to go back to normal claims. The existing `/claim mode 3d` command still creates subdivisions.
 
 | Command | Result |
 | --- | --- |
 | `/claim create 12 10` | A centered 12 × 10 full-height claim costing 120 claim blocks |
-| `/claim create 5 5 5` | A 5 × 5 claim from your feet through four blocks above you, costing 25 claim blocks |
+| `/claim create 5 5 5` | A 5 × 5 claim from your feet through four blocks above you, costing 25 claim blocks by default |
 | `/claim create 5` | The existing square radius command |
 
-For example, a tunnel at Y 55–59 and a shop at Y 60–64 can have different owners and trust lists. Ordinary main claims still reserve the whole column. Height changes cost no extra claim blocks. To resize a 3D claim, select a corner in `/3dc` mode and click its new position. Scroll resizing also works on modern Bukkit, Fabric, Quilt and NeoForge. Height-limited player claims cannot be merged.
+For example, a tunnel at Y 55–59 and a shop at Y 60–64 can have different owners and trust lists. Ordinary main claims still reserve the whole column. To resize a 3D claim, select a corner in `/3dc` mode and click its new position. Scroll resizing also works on modern Bukkit, Fabric, Quilt and NeoForge. Height-limited player claims cannot be merged.
 
 The `griefprevention.3dclaims` permission defaults to true under `griefprevention.claims` on servers with permission trees. Native Forge 1.7.10, Babric and historical servers without a permissions provider use the player default. On those servers, `Allow3DClaims` is the server-wide switch. The usual creation limits and shovel requirements still apply.
 
@@ -164,7 +169,7 @@ Turning off `Allow3DClaims` prevents new personal 3D claims and resizing while k
 - **Server downloads**
   When upgrading from the 19.x Universal JAR, back up your claims and replace that JAR with [one 20.x build](#server-downloads) matching your server. Players do not need GP3D on their clients.
 - **Bedrock testing**
-  The [experimental Endstone plugin](platforms/endstone/README.md) is a GitHub-only wheel labeled `20.0.3+bedrock`. Install the `.whl` in `plugins/` and keep online authentication enabled. Natural fire can still spread into claims by default.
+  The [experimental Endstone plugin](platforms/endstone/README.md) is a GitHub-only wheel labeled `20.0.4+bedrock`. Install the `.whl` in `plugins/` and keep online authentication enabled. Natural fire can still spread into claims by default.
 ####
 ### Subtle Changes
   - **Per-Player Locale**: Enabled by default. Players receive messages in their client language when a translation is available, falling back to English. See [Supported Languages](#supported-languages) for the full list. Disable with `PerPlayerLocale: false` in config.yml.
@@ -255,6 +260,12 @@ For usage instructions, see the official [GriefPrevention documentation](https:/
 
 ## Addons
 ### [Addons](https://r.griefprevention.com/addons) provide additional features to GriefPrevention. Some of these addons are listed in [GitHub Discussions](https://r.griefprevention.com/addons)
+
+### GPSend bonus transfers
+
+The Bukkit build provides the `BonusTransfers` API used by the Folia-compatible GPSend 3.0.2 build. Use GP3D flat-file storage and set `claimblocks_type: 4` in GPSend. The sender can spend up to the smaller of their remaining claim blocks and their bonus balance. GPSend is optional. Database-backed accounts cannot use this transfer API.
+
+GP3D records a payment in `plugins/GriefPreventionData/PlayerData/.gpsend.pending` before updating each player's file. If a write is interrupted, GP3D replays the saved balances. If recovery fails, keep the journal with the entire player data directory when making a backup. Deleting it can leave a payment only partly applied.
 
 ## Support
 - [📖 Documentation](https://r.griefprevention.com/docs) - Learn how GriefPrevention works. Contains answers to most questions.

@@ -36,7 +36,7 @@ Only the isolated [gameplay fixture](tests/bedrock/README.md) opts into offline 
 | Resize and inspect | Click the old corner and its replacement for an ordinary rectangle. Use a stick or `/claim show` to inspect. Sneak with the stick to see nearby claims. |
 | Create a rectangle | Use `/claim create 5 20` for a centered 5×20 full-height claim. The default 2D minimum is 100 blocks with at least five blocks on each side. |
 | Stack claims | Once enabled, use `/claim create 5 5 5` for a 5×5 main claim reaching from your feet through four blocks above you. Use `/claim mode basic3d` or `/3dc` to mark opposite corners with a golden shovel. Both endpoints count. Click an existing corner and its replacement to resize. |
-| Check the balance | Use `/claimslist` and `/claim blocks`. Height adds no cost. A 5×5×5 claim uses 25 claim blocks. |
+| Check the balance | Use `/claimslist` and `/claim blocks`. A 5×5×5 claim uses 25 claim blocks by default or 125 with volume pricing. |
 | Subdivide | Inside your claim use `/subdivideclaim` (`/sc`) for a full-height subdivision or `/3dsc` for a height-limited one. Click two opposite corners with the golden shovel. For 3D, click the lowest and highest blocks to include, in either order. Use `/bc` to return to basic mode. |
 | Draw a shape | Use `/shapedclaim` for a new claim or `/ssc` for a subdivision. Each corner must line up with the previous corner on X or Z. Click the first column again to close the outline. Changing slots cancels the unfinished outline. |
 | Draw a 3D shaped subdivision | Use `/3dssc`, `/3dshapedsubdivideclaims` or `/claim mode 3dshaped`. The first corner sets Y. Close the outline by tapping the first column. Tap a block at the opposite height, above or below, anywhere in the same dimension. Both layers count. Choosing the same height gives a single layer. |
@@ -58,9 +58,12 @@ GriefPrevention:
   Claims:
     Allow3DClaims: true
     Minimum3DClaimSize: 5
+    Use2DClaimBlockCostFor3DClaims: true
 ```
 
 The minimum applies to each axis. A shop can sit directly above a tunnel owned by another player. Leave each owner's floors and ceilings on separate blocks. A regular 2D claim still reserves its whole column. Disabling creation also stops resizing these 3D claims and leaves their existing protections and trust in place.
+
+By default players pay for width × length. Set `Use2DClaimBlockCostFor3DClaims` to `false` to include height for new and existing player-owned 3D main claims on restart. Subdivisions remain free.
 
 The native Bedrock command `/basicclaims3d` also accepts `/3dc`, `/3dbasicclaims` and `/3dclaims`. The `griefprevention.3dclaims` permission defaults to true under `griefprevention.claims`. The older `/claim 3d <radius> <height>` shortcut uses the same setting, permission and size limits. Use `/bc` for normal claiming or `/claim mode 3d` for subdivisions.
 

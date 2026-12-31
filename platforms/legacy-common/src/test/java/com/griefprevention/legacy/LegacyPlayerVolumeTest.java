@@ -71,6 +71,8 @@ class LegacyPlayerVolumeTest
         start();
         assertFalse(claims.tools.allow3DClaims);
         assertEquals(5, claims.tools.minimum3DClaimSize);
+        assertTrue(new String(Files.readAllBytes(data.resolve("config.yml")), StandardCharsets.UTF_8)
+                .contains("Use2DClaimBlockCostFor3DClaims: true"));
         for (String request : Arrays.asList("3dc", "claim mode basic3d", "claim 3d 2 5", "claim create 5 5 5"))
         {
             assertFalse(run(bob, 64, request), request);
@@ -112,6 +114,67 @@ class LegacyPlayerVolumeTest
         assertEquals(alice, root.ownerId());
         assertNull(claims.at("world", 0, 122, 0));
         balance(alice, 75);
+    }
+
+    @Test void volumePricingChecksShovelAndCommandsAndLeavesSubdivisionsFree() throws IOException
+    {
+        start("Allow3DClaims: true", "Use2DClaimBlockCostFor3DClaims: false");
+        assertFalse(run(alice, 64, "claim create 5 5 5"));
+        assertFalse(run(alice, 64, "claim 3d 2 5"));
+        assertTrue(run(alice, 64, "3dc"));
+        LegacySelection tool = new LegacySelection();
+        assertFalse(click(tool, 2, 68, 2));
+        assertFalse(click(tool, -2, 64, -2));
+        assertNull(claims.at("world", 0, 64, 0));
+        assertTrue(run(alice, 64, "acb Alice 50"));
+        assertTrue(click(tool, -2, 64, -2), replies::toString);
+        balance(alice, 25);
+        assertFalse(run(alice, 64, "claim extend down 2"));
+        assertTrue(run(alice, 64, "claim extend down 1"));
+        balance(alice, 0);
+        assertTrue(run(alice, 64, "claim sub 1 2"));
+        balance(alice, 0);
+        assertTrue(run(alice, 64, "claimslist"));
+        assertTrue(replies.toString().contains("(-150 blocks)"), replies::toString);
+        assertTrue(run(alice, 64, "abandonclaim"));
+        assertTrue(run(alice, 64, "abandonclaim"));
+        balance(alice, 150);
+        assertTrue(run(bob, 64, "claim create 5 20"));
+        balance(bob, 0);
+    }
+
+    @Test void switchingPricingRevaluesExistingClaimsAndAllowsShrinkingOverBudget() throws IOException
+    {
+        start("Allow3DClaims: true");
+        assertTrue(run(bob, 64, "claim create 5 5 6"));
+        balance(bob, 75);
+        start("Allow3DClaims: true", "Use2DClaimBlockCostFor3DClaims: false");
+        balance(bob, -50);
+        assertFalse(run(bob, 64, "claim extend up 1"));
+        assertTrue(run(bob, 64, "claim resize 2 5"));
+        balance(bob, -25);
+        assertFalse(claims.canBuild(alice, "world", 0, 68, 0));
+        assertTrue(claims.canBuild(alice, "world", 0, 69, 0));
+        start("Allow3DClaims: true", "Use2DClaimBlockCostFor3DClaims: true");
+        balance(bob, 75);
+        assertTrue(run(bob, 64, "abandonclaim"));
+        balance(bob, 100);
+    }
+
+    @Test void administrativeVolumeIsFreeUntilRecipientCanPayForIt() throws IOException
+    {
+        start("Allow3DClaims: true", "Use2DClaimBlockCostFor3DClaims: false");
+        assertTrue(run(alice, 64, "adminclaims"));
+        assertTrue(run(alice, 64, "claim 3d 2 5"));
+        balance(alice, 100);
+        assertFalse(run(alice, 64, "transferclaim Bob"));
+        assertFalse(run(alice, 64, "transferclaim Bob confirm"));
+        assertTrue(claims.at("world", 0, 64, 0).adminClaim());
+        assertTrue(run(alice, 64, "acb Bob 25"));
+        assertFalse(run(alice, 64, "transferclaim Bob"));
+        assertTrue(run(alice, 64, "transferclaim Bob confirm"), replies::toString);
+        balance(bob, 0);
+        balance(alice, 100);
     }
 
     @Test void stackedOwnersKeepIndependentTrustProtectionAndBalancesEvenWhenDisabled() throws IOException

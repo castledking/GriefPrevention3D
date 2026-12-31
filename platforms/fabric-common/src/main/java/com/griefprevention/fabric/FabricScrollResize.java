@@ -5,6 +5,7 @@ import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.claims.ClaimTrustLevel;
 import com.griefprevention.claims.editor.ScrollResizeGeometry;
 import com.griefprevention.claims.editor.ScrollResizeGeometry.Face;
+import com.griefprevention.fabric.FabricClaimRepository.ResizeBudget;
 import com.griefprevention.fabric.FabricDenialFeedback.TextMode;
 import com.griefprevention.fabric.mixin.InventoryAccessor;
 import com.griefprevention.messages.MessageKey;
@@ -259,7 +260,7 @@ public final class FabricScrollResize
         }
 
         this.tools.clearSelection(player);
-        Session session = new Session(claim, level, remainingClaimBlocks(player, claim));
+        Session session = new Session(claim, level, resizeBudget(player, claim));
         session.clientSlot = ((InventoryAccessor) player.getInventory()).griefPrevention$getSelected();
         this.sessions.put(player.getUUID(), session);
         sender.send(TextMode.INSTRUCTION, MessageKey.SCROLL_RESIZE_START);
@@ -330,6 +331,7 @@ public final class FabricScrollResize
 
         // A known conflict keeps the session open, so the player can scroll back instead of starting over.
         ClaimBounds preview = session.bounds;
+        session.budget = resizeBudget(player, claim);
         session.conflict = conflict(session, preview);
         if (session.conflict != null)
         {
@@ -481,6 +483,11 @@ public final class FabricScrollResize
         }
 
         ClaimBounds preview = session.bounds;
+        if (session.budget != null
+                && session.budget.use2DCost != this.claims.claimBlockService().use2DClaimBlockCostFor3DClaims())
+        {
+            session.budget = resizeBudget(player, claim);
+        }
         session.conflict = conflict(session, preview);
         this.visualization.visualizeResizePreview(
                 player, session.level, claim, preview, session.conflict != null, around(claim, preview));
@@ -499,10 +506,10 @@ public final class FabricScrollResize
             this.feedback.sendActionBar(player, TextMode.ERROR, size + " - " + session.conflict);
             return;
         }
-        Integer remaining = session.remainingAfter(preview);
-        if (remaining != null)
+        if (session.budget != null)
         {
-            size = this.feedback.format(MessageKey.SCROLL_RESIZE_BLOCKS_LEFT, size, String.valueOf(remaining));
+            size = this.feedback.format(MessageKey.SCROLL_RESIZE_BLOCKS_LEFT, size,
+                    String.valueOf(session.budget.remaining(preview)));
         }
         this.feedback.sendActionBar(player, TextMode.INSTRUCTION, size);
     }
@@ -517,10 +524,10 @@ public final class FabricScrollResize
                     ? MessageKey.SCROLL_RESIZE_CLAIM_GONE
                     : MessageKey.SCROLL_RESIZE_CONFLICT);
         }
-        Integer remaining = session.remainingAfter(preview);
-        if (remaining != null && remaining < 0)
+        int missing = session.budget == null ? 0 : session.budget.missing(preview);
+        if (missing > 0)
         {
-            return this.feedback.format(MessageKey.SCROLL_RESIZE_NOT_ENOUGH_BLOCKS, String.valueOf(-remaining));
+            return this.feedback.format(MessageKey.SCROLL_RESIZE_NOT_ENOUGH_BLOCKS, String.valueOf(missing));
         }
         return null;
     }
@@ -577,17 +584,17 @@ public final class FabricScrollResize
         return this.claims.findClaimAt(level, blockHit.getBlockPos());
     }
 
-    /** The claim blocks the owner of a top-level claim has left, or null when the claim costs the player nothing. */
-    private @Nullable Integer remainingClaimBlocks(@NotNull ServerPlayer player, @NotNull ClaimSnapshot claim)
+    /** The budget for replacing the player's own main claim. Other claims use no personal blocks. */
+    private @Nullable ResizeBudget resizeBudget(@NotNull ServerPlayer player, @NotNull ClaimSnapshot claim)
     {
         UUID ownerId = claim.ownerId();
-        if (claim.parentId() != null || ownerId == null || !ownerId.equals(player.getUUID()))
+        if (claim.parentId() != null || claim.subdivision() || ownerId == null || !ownerId.equals(player.getUUID()))
         {
             return null;
         }
         try
         {
-            return this.claims.claimBlockBalance(ownerId).remaining();
+            return this.claims.resizeBudget(claim);
         }
         catch (IOException exception)
         {
@@ -623,9 +630,7 @@ public final class FabricScrollResize
         private final boolean threeDimensional;
         private final @NotNull ClaimBounds originalBounds;
         private @NotNull ClaimBounds bounds;
-        private final int originalArea;
-        /** The owner's claim blocks left before the resize, for a top-level claim of their own. */
-        private final @Nullable Integer remainingBefore;
+        private @Nullable ResizeBudget budget;
         private int clientSlot;
         private long lastScrollMillis;
         private long lastActivityMillis = System.currentTimeMillis();
@@ -638,20 +643,14 @@ public final class FabricScrollResize
         private Session(
                 @NotNull ClaimSnapshot claim,
                 @NotNull ServerLevel level,
-                @Nullable Integer remainingBefore)
+                @Nullable ResizeBudget budget)
         {
             this.claimId = Objects.requireNonNull(claim.id());
             this.level = level;
             this.threeDimensional = claim.threeDimensional();
             this.originalBounds = claim.bounds();
             this.bounds = this.originalBounds;
-            this.originalArea = this.bounds.area();
-            this.remainingBefore = remainingBefore;
-        }
-
-        private @Nullable Integer remainingAfter(@NotNull ClaimBounds preview)
-        {
-            return this.remainingBefore == null ? null : this.remainingBefore + this.originalArea - preview.area();
+            this.budget = budget;
         }
 
         private boolean hasChanges()

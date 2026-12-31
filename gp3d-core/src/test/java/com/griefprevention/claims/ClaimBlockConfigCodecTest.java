@@ -3,7 +3,9 @@ package com.griefprevention.claims;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ClaimBlockConfigCodecTest
 {
@@ -27,6 +29,7 @@ class ClaimBlockConfigCodecTest
                         + "    AccruedIdlePercent: 40\n"
                         + "    MaximumNumberOfClaimsPerPlayer: 8\n"
                         + "    AbandonReturnRatio: 0.75\n"
+                        + "    Use2DClaimBlockCostFor3DClaims: false\n"
         );
 
         assertEquals(450, settings.initialBlocks());
@@ -36,6 +39,7 @@ class ClaimBlockConfigCodecTest
         assertEquals(40, settings.accruedIdlePercent());
         assertEquals(8, settings.maximumClaimsPerPlayer());
         assertEquals(0.75D, settings.abandonReturnRatio());
+        assertFalse(settings.use2DClaimBlockCostFor3DClaims());
     }
 
     @Test
@@ -50,6 +54,8 @@ class ClaimBlockConfigCodecTest
         assertEquals(0, empty.accruedIdlePercent());
         assertEquals(0, empty.maximumClaimsPerPlayer());
         assertEquals(1.0D, empty.abandonReturnRatio());
+        assertTrue(empty.use2DClaimBlockCostFor3DClaims());
+        assertTrue(this.codec.decode("GriefPrevention: {Claims: {}}").use2DClaimBlockCostFor3DClaims());
     }
 
     @Test
@@ -66,6 +72,9 @@ class ClaimBlockConfigCodecTest
         ));
         assertThrows(ClaimBlockConfigException.class, () -> this.codec.decode(
                 "GriefPrevention:\n  Claims:\n    AbandonReturnRatio: most\n"
+        ));
+        assertThrows(ClaimBlockConfigException.class, () -> this.codec.decode(
+                "GriefPrevention:\n  Claims:\n    Use2DClaimBlockCostFor3DClaims: sometimes\n"
         ));
     }
 

@@ -1,5 +1,6 @@
 package me.ryanhamshire.GriefPrevention;
 
+import com.griefprevention.claims.ClaimBlockCost;
 import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.claims.editor.ScrollResizeGeometry;
 import com.griefprevention.claims.editor.ScrollResizeGeometry.Face;
@@ -698,7 +699,7 @@ public class ScrollResizeHandler implements Listener
             }
 
             Integer remaining = remainingClaimBlocks(player, claim, preview);
-            if (remaining != null && remaining < 0)
+            if (remaining != null && remaining < 0 && preview.getClaimBlockCost() > claim.getClaimBlockCost())
             {
                 return message(player, Messages.ScrollResizeNotEnoughBlocks, String.valueOf(-remaining));
             }
@@ -722,7 +723,8 @@ public class ScrollResizeHandler implements Listener
         if (claim.parent != null || claim.isAdminClaim() || !player.getUniqueId().equals(claim.getOwnerID())) return null;
 
         PlayerData playerData = this.dataStore.getPlayerData(player.getUniqueId());
-        return playerData.getRemainingClaimBlocks() + claim.getArea() - preview.getArea();
+        return ClaimBlockCost.remainingAfterResize(playerData.getRemainingClaimBlocks(),
+                claim.getClaimBlockCost(), preview.getClaimBlockCost());
     }
 
     private @NotNull Set<Claim> nearbyClaims(@NotNull Player player, @NotNull Session session)

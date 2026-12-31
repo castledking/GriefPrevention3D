@@ -28,6 +28,8 @@ their names over the years.
 
 Fabric, Quilt and NeoForge share the [main claim commands and settings](../../README.md#player-owned-3d-main-claims). Set `GriefPrevention.Claims.Allow3DClaims` to `true`, then use `/gpreload`. The new mode is `/claim mode basic3d`. The existing `/claim mode 3d` still selects subdivisions. The two settings are independent.
 
+`GriefPrevention.Claims.Use2DClaimBlockCostFor3DClaims` defaults to `true`. A 5 × 5 × 5 main claim costs 25 claim blocks by default or 125 with this setting set to `false`. Reloading recalculates the cost of existing claims. Players with a negative balance can shrink or abandon claims. Subdivisions and administrative claims remain free.
+
 ## Layout
 
 - `platforms/fabric-bootstrap` — Java 8. `UniversalFabricBootstrap` reads the adapter index
@@ -182,8 +184,8 @@ arguments are substituted, so a player name cannot inject formatting — and bla
 Claim YAML is decoded through the platform-neutral `gp3d-core` document codec. Shaped corners, nested
 subdivisions, 2D/3D state, trust, inheritance flags, explosion/PvP/alert flags, modified dates, and unknown addon
 fields survive semantic round trips. Player files under `PlayerData` use the same shared four-line decoder on
-Paper and Fabric. Fabric reads accrued and personal bonus entitlements lazily, derives used blocks from exact
-top-level claim area, and leaves every player file byte-for-byte untouched during ordinary claim mutations. When
+Paper and Fabric. Fabric reads accrued and personal bonus entitlements lazily, applies the configured price
+to top-level claims, and leaves every player file byte-for-byte untouched during ordinary claim mutations. When
 `Claims.AbandonReturnRatio` is not `1.0`, abandoning an owned top-level claim atomically adjusts only the accrued
 block line with Bukkit's exact ceiling arithmetic; legacy lines, line endings, and addon data remain unchanged.
 A malformed or concurrently changed player record fails the mutation closed rather than being overwritten, and
@@ -427,7 +429,7 @@ Manual explosion/migration gate:
    damage independently with `Wither Explosions Allowed` both `false` and `true`.
 4. Check `/claimslist`, then create, resize, and abandon a claim on Fabric. Confirm insufficient create and
    resize attempts are denied. Test a positive `MaximumNumberOfClaimsPerPlayer` with and without the operator or
-   LuckPerms override. With the default return ratio, shrinking and abandoning make the exact area available.
+   LuckPerms override. With the default return ratio, shrinking and abandoning return the exact cost of the released blocks.
    With `AbandonReturnRatio: 0.5`, abandoning a 25-block claim removes 13 accrued blocks, matching Bukkit's
    ceiling behavior.
 5. Stop the server, then boot Paper without moving the data. Verify geometry, graph relationships, policies,

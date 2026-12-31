@@ -18,6 +18,7 @@
 
 package me.ryanhamshire.GriefPrevention;
 
+import com.griefprevention.claims.ClaimBlockCost;
 import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.claims.ClaimTrustLevel;
@@ -318,6 +319,12 @@ public class Claim
      public int getArea()
      {
          return this.getClaimBounds().area();
+     }
+
+     /** Claim blocks charged at current server rates. Admin claims and subdivisions are free. */
+     public long getClaimBlockCost()
+     {
+         return ClaimBlockCost.of(this.getSnapshot(), GriefPrevention.instance.config_claims_use2DClaimBlockCostFor3DClaims);
      }
  
      public int getWidth()

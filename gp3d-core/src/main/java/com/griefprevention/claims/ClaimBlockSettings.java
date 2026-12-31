@@ -10,6 +10,7 @@ public final class ClaimBlockSettings
     public static final int DEFAULT_ACCRUED_IDLE_PERCENT = 0;
     public static final int DEFAULT_MAXIMUM_CLAIMS_PER_PLAYER = 0;
     public static final double DEFAULT_ABANDON_RETURN_RATIO = 1.0D;
+    public static final boolean DEFAULT_USE_2D_CLAIM_BLOCK_COST_FOR_3D_CLAIMS = true;
 
     private final int initialBlocks;
     private final int blocksAccruedPerHour;
@@ -18,6 +19,7 @@ public final class ClaimBlockSettings
     private final int accruedIdlePercent;
     private final int maximumClaimsPerPlayer;
     private final double abandonReturnRatio;
+    private final boolean use2DClaimBlockCostFor3DClaims;
 
     public ClaimBlockSettings(int initialBlocks)
     {
@@ -57,6 +59,21 @@ public final class ClaimBlockSettings
             int maximumClaimsPerPlayer,
             double abandonReturnRatio)
     {
+        this(initialBlocks, blocksAccruedPerHour, maximumAccruedClaimBlocks, accruedIdleThreshold,
+                accruedIdlePercent, maximumClaimsPerPlayer, abandonReturnRatio,
+                DEFAULT_USE_2D_CLAIM_BLOCK_COST_FOR_3D_CLAIMS);
+    }
+
+    public ClaimBlockSettings(
+            int initialBlocks,
+            int blocksAccruedPerHour,
+            int maximumAccruedClaimBlocks,
+            int accruedIdleThreshold,
+            int accruedIdlePercent,
+            int maximumClaimsPerPlayer,
+            double abandonReturnRatio,
+            boolean use2DClaimBlockCostFor3DClaims)
+    {
         this.initialBlocks = initialBlocks;
         this.blocksAccruedPerHour = blocksAccruedPerHour;
         this.maximumAccruedClaimBlocks = maximumAccruedClaimBlocks;
@@ -64,6 +81,7 @@ public final class ClaimBlockSettings
         this.accruedIdlePercent = accruedIdlePercent;
         this.maximumClaimsPerPlayer = maximumClaimsPerPlayer;
         this.abandonReturnRatio = abandonReturnRatio;
+        this.use2DClaimBlockCostFor3DClaims = use2DClaimBlockCostFor3DClaims;
     }
 
     public int initialBlocks()
@@ -99,6 +117,11 @@ public final class ClaimBlockSettings
     public double abandonReturnRatio()
     {
         return this.abandonReturnRatio;
+    }
+
+    public boolean use2DClaimBlockCostFor3DClaims()
+    {
+        return this.use2DClaimBlockCostFor3DClaims;
     }
 
     public static ClaimBlockSettings upstreamDefaults()

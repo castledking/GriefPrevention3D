@@ -60,6 +60,26 @@ class PlayerVolumeTest {
     }
 
     @Test
+    void enablingVolumePricingNeverMintsBlocksThroughAutomaticBalanceRepair() {
+        plugin.config_advanced_fixNegativeClaimblockAmounts = true;
+        plugin.config_claims_use2DClaimBlockCostFor3DClaims = false;
+        Claim claim = floor(1, -10, player.getUniqueId());
+        PlayerData data = new PlayerData();
+        data.playerID = player.getUniqueId();
+        doReturn(0).when(store).getGroupBonusBlocks(data.playerID);
+        data.setAccruedClaimBlocks(90);
+        data.setBonusClaimBlocks(10);
+        assertEquals(-25, data.getRemainingClaimBlocks());
+        assertEquals(125, claim.getClaimBlockCost());
+        assertEquals(25, claim.getArea());
+        plugin.config_claims_use2DClaimBlockCostFor3DClaims = true;
+        assertEquals(25, claim.getClaimBlockCost());
+        assertEquals(75, data.getRemainingClaimBlocks());
+        assertEquals(90, data.getAccruedClaimBlocks());
+        assertEquals(10, data.getBonusClaimBlocks());
+    }
+
+    @Test
     void cachedAndHeightAgnosticToolsNeverBorrowAnotherPlayersFloor() {
         Claim low = floor(1, -10, player.getUniqueId());
         Claim high = floor(2, -4, UUID.randomUUID());

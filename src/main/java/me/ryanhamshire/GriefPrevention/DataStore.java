@@ -23,6 +23,8 @@ import com.griefprevention.geometry.CellRegion;
 import com.griefprevention.persistence.ClaimDataSchema;
 
 import com.google.common.io.Files;
+import com.griefprevention.claims.ClaimBlockCost;
+import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.claims.ClaimPlacement;
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.claims.ClaimSnapshotIndex;
@@ -509,12 +511,23 @@ public abstract class DataStore {
         List<Claim> owned = this.ownedTopLevelClaims(fromData);
         toData.getClaims();
 
-        int accrued = fromData.getAccruedClaimBlocks();
-        int bonus = fromData.getBonusClaimBlocks();
-        toData.setAccruedClaimBlocks(saturatedSum(toData.getAccruedClaimBlocks(), accrued));
-        toData.setBonusClaimBlocks(saturatedSum(toData.getBonusClaimBlocks(), bonus));
-        fromData.setAccruedClaimBlocks(0);
-        fromData.setBonusClaimBlocks(0);
+        int accrued;
+        int bonus;
+        // Both profiles were loaded by readablePlayerData. Take their monitors
+        // before the balance lock so no GPSend credit can land between the reads
+        // and the resets. This store already serializes account migrations.
+        synchronized (fromData) {
+            synchronized (toData) {
+                synchronized (BonusTransfers.BALANCES) {
+                    accrued = fromData.getAccruedClaimBlocks();
+                    bonus = fromData.getBonusClaimBlocks();
+                    toData.setAccruedClaimBlocks(saturatedSum(toData.getAccruedClaimBlocks(), accrued));
+                    toData.setBonusClaimBlocks(saturatedSum(toData.getBonusClaimBlocks(), bonus));
+                    fromData.setAccruedClaimBlocks(0);
+                    fromData.setBonusClaimBlocks(0);
+                }
+            }
+        }
 
         int refused = 0;
         for (Claim claim : owned) {
@@ -2889,19 +2902,15 @@ public abstract class DataStore {
             // make sure player has enough blocks to make up the difference
             if (!playerData.claimResizing.isAdminClaim()
                     && player.getUniqueId().equals(playerData.claimResizing.ownerID)) {
-                int newArea;
-                int blocksRemainingAfter;
-                try {
-                    newArea = Math.multiplyExact(newWidth, newHeight);
-                    blocksRemainingAfter = playerData.getRemainingClaimBlocks()
-                            + (playerData.claimResizing.getArea() - newArea);
-                } catch (ArithmeticException e) {
-                    blocksRemainingAfter = Integer.MIN_VALUE + 1;
-                }
-
-                if (blocksRemainingAfter < 0) {
+                Claim claim = playerData.claimResizing;
+                long before = claim.getClaimBlockCost();
+                long after = ClaimBlockCost.of(ClaimBounds.rectangle(newx1, newy1, newz1, newx2, newy2, newz2),
+                        claim.is3D(), GriefPrevention.instance.config_claims_use2DClaimBlockCostFor3DClaims);
+                // A pricing change can leave a player over budget. They can still shrink the claim.
+                long missing = after > before ? ClaimBlockCost.missing(after - before, playerData.getRemainingClaimBlocks()) : 0;
+                if (missing > 0) {
                     GriefPrevention.sendMessage(player, TextMode.Err, Messages.ResizeNeedMoreBlocks,
-                            String.valueOf(Math.abs(blocksRemainingAfter)));
+                            String.valueOf(missing));
                     this.tryAdvertiseAdminAlternatives(player);
                     return;
                 }

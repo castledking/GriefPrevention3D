@@ -602,7 +602,8 @@ public class UnifiedClaimCommand extends UnifiedCommandHandler {
 
         PlayerData playerData = plugin.dataStore.getPlayerData(player.getUniqueId());
         int bonusLimit = plugin.config_economy_claimBlocksMaxBonus;
-        if (bonusLimit > 0 && (long) playerData.getBonusClaimBlocks() + amount > bonusLimit) {
+        if (bonusLimit <= 0) bonusLimit = Integer.MAX_VALUE;
+        if ((long) playerData.getBonusClaimBlocks() + amount > bonusLimit) {
             GriefPrevention.sendMessage(player, TextMode.Err, Messages.MaxBonusReached,
                     String.valueOf(amount), String.valueOf(bonusLimit));
             return true;
@@ -629,7 +630,16 @@ public class UnifiedClaimCommand extends UnifiedCommandHandler {
             return true;
         }
 
-        playerData.setBonusClaimBlocks(playerData.getBonusClaimBlocks() + amount);
+        // A GPSend credit may have arrived during the Vault call.
+        if (!playerData.tryAdjustBonusClaimBlocks(amount, bonusLimit)) {
+            if (!economy.depositPlayer(player, cost).transactionSuccess()) {
+                plugin.getLogger().severe("Failed to refund " + cost + " to " + player.getUniqueId()
+                        + " after a claim block purchase exceeded the bonus limit.");
+            }
+            GriefPrevention.sendMessage(player, TextMode.Err, Messages.MaxBonusReached,
+                    String.valueOf(amount), String.valueOf(bonusLimit));
+            return true;
+        }
         plugin.dataStore.savePlayerData(player.getUniqueId(), playerData);
 
         int newTotal = playerData.getRemainingClaimBlocks();
@@ -687,16 +697,7 @@ public class UnifiedClaimCommand extends UnifiedCommandHandler {
         // Calculate value
         double value = amount * plugin.config_economy_claimBlocksSellValue;
 
-        // Process the transaction - reduce bonus blocks first, then accrued if needed
-        int bonusBlocks = playerData.getBonusClaimBlocks();
-        if (bonusBlocks >= amount) {
-            playerData.setBonusClaimBlocks(bonusBlocks - amount);
-        } else {
-            // Use all bonus blocks first, then reduce accrued
-            int remaining = amount - bonusBlocks;
-            playerData.setBonusClaimBlocks(0);
-            playerData.setAccruedClaimBlocks(playerData.getAccruedClaimBlocks() - remaining);
-        }
+        playerData.spendClaimBlocks(amount);
         plugin.dataStore.savePlayerData(player.getUniqueId(), playerData);
 
         economy.depositPlayer(player, value);

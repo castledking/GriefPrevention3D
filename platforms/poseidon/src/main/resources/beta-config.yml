@@ -7,6 +7,8 @@ GriefPrevention:
     MinimumArea: 100
     Allow3DClaims: false
     Minimum3DClaimSize: 5
+    # Use false to charge width × length × height for player-owned 3D main claims.
+    Use2DClaimBlockCostFor3DClaims: true
     Allow3DSubdivisions: true
     AllowShapedClaims: true
     AllowShapedSubClaims: true

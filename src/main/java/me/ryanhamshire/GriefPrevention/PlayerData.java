@@ -22,6 +22,7 @@ import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.claims.PlayerClaimBlockAccount;
 import com.griefprevention.claims.editor.ClaimEditorSession;
 import com.griefprevention.geometry.OrthogonalPoint2i;
+import com.griefprevention.persistence.PlayerDataDocument;
 import com.griefprevention.visualization.BoundaryVisualization;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -50,7 +51,7 @@ public class PlayerData
     private Vector<Claim> claims = null;
 
     //how many claim blocks the player has earned via play time
-    private Integer accruedClaimBlocks = null;
+    private volatile Integer accruedClaimBlocks = null;
 
     //temporary holding area to avoid opening data files too early
     private int newlyAccruedClaimBlocks = 0;
@@ -59,7 +60,7 @@ public class PlayerData
     public Location lastAfkCheckLocation = null;
 
     //how many claim blocks the player has been gifted by admins, or purchased via economy integration
-    private Integer bonusClaimBlocks = null;
+    private volatile Integer bonusClaimBlocks = null;
 
     /**
      * Set to {@code true} when the most recent attempt to read this player's
@@ -75,7 +76,10 @@ public class PlayerData
      *
      * <p>Package-private so the data store implementations can flip it.</p>
      */
-    boolean loadFailedFromStorage = false;
+    volatile boolean loadFailedFromStorage = false;
+
+    // A queued flat-file quit save may outlive the cache entry that requested it.
+    boolean evicted;
 
     //what "mode" the shovel is in determines what it will do when it's used
     public ShovelMode shovelMode = ShovelMode.Basic;
@@ -198,7 +202,7 @@ public boolean isIgnoringClaims()
     boolean dropsAreUnlocked = false;
 
     //whether or not this player has glow enabled for claim visualizations
-    public boolean glowEnabled = true;
+    public volatile boolean glowEnabled = true;
 
     /** A returning player can inspect a claim before anything has queried their block balance. */
     public synchronized boolean isGlowEnabled()
@@ -333,7 +337,7 @@ public boolean isIgnoringClaims()
                 accruedBlocks,
                 bonusBlocks,
                 groupBonusBlocks
-        ).balance(ownedClaims).remaining();
+        ).balance(ownedClaims, GriefPrevention.instance.config_claims_use2DClaimBlockCostFor3DClaims).remaining();
     }
 
     //don't load data from secondary storage until it's needed
@@ -353,7 +357,10 @@ public boolean isIgnoringClaims()
                 int newTotal = this.accruedClaimBlocks + this.newlyAccruedClaimBlocks;
 
                 //respect limits
-                this.accruedClaimBlocks = Math.min(newTotal, accruedLimit);
+                synchronized (BonusTransfers.BALANCES)
+                {
+                    this.accruedClaimBlocks = Math.min(newTotal, accruedLimit);
+                }
             }
 
             this.newlyAccruedClaimBlocks = 0;
@@ -363,21 +370,69 @@ public boolean isIgnoringClaims()
         return accruedClaimBlocks;
     }
 
-    public void setAccruedClaimBlocks(Integer accruedClaimBlocks)
+    public synchronized void setAccruedClaimBlocks(Integer accruedClaimBlocks)
     {
-        this.accruedClaimBlocks = accruedClaimBlocks;
-        this.newlyAccruedClaimBlocks = 0;
+        synchronized (BonusTransfers.BALANCES)
+        {
+            this.accruedClaimBlocks = accruedClaimBlocks;
+            this.newlyAccruedClaimBlocks = 0;
+        }
     }
 
     public synchronized int getBonusClaimBlocks()
     {
         if (this.bonusClaimBlocks == null) this.loadDataFromSecondaryStorage();
-        return bonusClaimBlocks;
+        synchronized (BonusTransfers.BALANCES) { return bonusClaimBlocks; }
     }
 
     public synchronized void setBonusClaimBlocks(Integer bonusClaimBlocks)
     {
-        this.bonusClaimBlocks = bonusClaimBlocks;
+        synchronized (BonusTransfers.BALANCES) { this.bonusClaimBlocks = bonusClaimBlocks; }
+    }
+
+    /** Apply an adjustment without losing a concurrent payment from another region. */
+    public synchronized boolean tryAdjustBonusClaimBlocks(int delta, int maximum)
+    {
+        getBonusClaimBlocks();
+        synchronized (BonusTransfers.BALANCES)
+        {
+            long next = (long) bonusClaimBlocks + delta;
+            if (next > maximum || next < Integer.MIN_VALUE) return false;
+            bonusClaimBlocks = (int) next;
+            return true;
+        }
+    }
+
+    /** Deduct a validated sale, using bonus blocks before accrued blocks. */
+    public synchronized void spendClaimBlocks(int amount)
+    {
+        if (amount <= 0) throw new IllegalArgumentException("Amount must be positive");
+        getAccruedClaimBlocks();
+        getBonusClaimBlocks();
+        synchronized (BonusTransfers.BALANCES)
+        {
+            int bonus = Math.min(amount, bonusClaimBlocks);
+            accruedClaimBlocks -= amount - bonus;
+            bonusClaimBlocks -= bonus;
+        }
+    }
+
+    // These two operations are called with BALANCES held. Never lazy-load or
+    // enter a player's monitor here: a save worker may hold it while loading.
+    PlayerDataDocument loadedDocument()
+    {
+        if (loadFailedFromStorage || accruedClaimBlocks == null || bonusClaimBlocks == null) return null;
+        return new PlayerDataDocument(accruedClaimBlocks, bonusClaimBlocks, glowEnabled);
+    }
+
+    void installBonus(int value)
+    {
+        bonusClaimBlocks = value;
+    }
+
+    synchronized boolean hasAccountChanges()
+    {
+        return accruedClaimBlocks != null || bonusClaimBlocks != null || newlyAccruedClaimBlocks > 0;
     }
 
     synchronized boolean isStorageLoaded()
@@ -385,7 +440,7 @@ public boolean isIgnoringClaims()
         return this.accruedClaimBlocks != null && this.bonusClaimBlocks != null;
     }
 
-    private void loadDataFromSecondaryStorage()
+    private synchronized void loadDataFromSecondaryStorage()
     {
         //reach out to secondary storage to get any data there
         PlayerData storageData = GriefPrevention.instance.dataStore.getPlayerDataFromStorage(this.playerID);
@@ -483,6 +538,8 @@ public boolean isIgnoringClaims()
                     {
                         dataStore.claimIDMap.put(child.getID(), child);
                     }
+                    // Repair historical footprint deficits only. Enabling volume pricing
+                    // must never grant permanent accrued or bonus blocks for the extra layers.
                     totalClaimsArea += claim.getArea();
                 }
             }
@@ -509,9 +566,7 @@ public boolean isIgnoringClaims()
                 }
 
                 //try to fix it by adding to accrued blocks
-                this.accruedClaimBlocks = totalClaimsArea; //Set accrued blocks to equal total claims
-                int accruedLimit = this.getAccruedClaimBlocksLimit();
-                this.accruedClaimBlocks = Math.min(accruedLimit, this.accruedClaimBlocks); //set accrued blocks to maximum limit, if it's smaller
+                this.setAccruedClaimBlocks(Math.min(this.getAccruedClaimBlocksLimit(), totalClaimsArea));
                 GriefPrevention.AddLogEntry("New accrued blocks: " + this.accruedClaimBlocks, CustomLogEntryTypes.Debug, true);
 
                 //Recalculate total blocks (accrued + bonus + permission group bonus)
@@ -522,7 +577,7 @@ public boolean isIgnoringClaims()
                 if (totalBlocks < totalClaimsArea)
                 {
                     int bonusBlocksToAdd = totalClaimsArea - totalBlocks;
-                    this.bonusClaimBlocks += bonusBlocksToAdd;
+                    this.tryAdjustBonusClaimBlocks(bonusBlocksToAdd, Integer.MAX_VALUE);
                     GriefPrevention.AddLogEntry("Accrued blocks weren't enough. Adding " + bonusBlocksToAdd + " bonus blocks.", CustomLogEntryTypes.Debug, true);
                 }
                 GriefPrevention.AddLogEntry(player.getName() + " Accrued blocks: " + this.getAccruedClaimBlocks() + " Bonus blocks: " + this.getBonusClaimBlocks() + " Group Bonus Blocks: " + GriefPrevention.instance.dataStore.getGroupBonusBlocks(this.playerID), CustomLogEntryTypes.Debug, true);
@@ -557,7 +612,7 @@ public boolean isIgnoringClaims()
         this.AccruedClaimBlocksLimit = limit;
     }
 
-    public void accrueBlocks(int howMany)
+    public synchronized void accrueBlocks(int howMany)
     {
         this.newlyAccruedClaimBlocks += howMany;
     }

@@ -42,6 +42,7 @@ The plugin reads `plugins/GriefPreventionData/` on startup. A new installation g
 | `Claims.MinimumArea` | `100` | Minimum area of a new 2D player rectangle |
 | `Claims.Allow3DClaims` | `false` | Allow players to create and resize height-limited main claims |
 | `Claims.Minimum3DClaimSize` | `5` | Minimum width, length and height of a player-owned 3D claim |
+| `Claims.Use2DClaimBlockCostFor3DClaims` | `true` | Charge width × length. Set to `false` to include height in the price. |
 | `Claims.Allow3DSubdivisions` | `true` | Allow height-limited subdivisions, including shaped ones |
 | `Claims.AllowShapedClaims` | `true` | Allow personal shaped claims |
 | `Claims.AllowShapedSubClaims` | `true` | Allow shaped subdivisions |
@@ -91,7 +92,7 @@ The [Bukkit permissions](src/main/resources/plugin.yml) require `griefprevention
 
 Use `--player-3d` with [classic.py](classic.py) on CraftBukkit 1.7.2, 1.7.5 or 1.7.9 to check independent floors, trust, restart, refunds and shovel selection.
 
-Set `GriefPrevention.Claims.Allow3DClaims` to `true` and restart to enable player-owned 3D claims. The `griefprevention.3dclaims` permission defaults to true and is a child of `griefprevention.claims`. Two players can own different floors in one column. Each pays for the footprint once. For example, `/claim create 5 5 5` costs 25 blocks and starts at the player's feet. `/claim create 5 20` makes a full-height 2D rectangle and costs 100 blocks.
+Set `GriefPrevention.Claims.Allow3DClaims` to `true` and restart to enable player-owned 3D claims. The `griefprevention.3dclaims` permission defaults to true and is a child of `griefprevention.claims`. Two players can own different floors in one column. By default, `/claim create 5 5 5` costs 25 blocks and starts at the player's feet. With `Use2DClaimBlockCostFor3DClaims: false`, it costs 125. Restarting with a new price also recalculates existing claims. `/claim create 5 20` makes a full-height 2D rectangle and costs 100 blocks either way.
 
 | Command | Long form | What to click |
 | --- | --- | --- |

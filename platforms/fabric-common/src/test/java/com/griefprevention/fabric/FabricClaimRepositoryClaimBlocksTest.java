@@ -113,6 +113,78 @@ class FabricClaimRepositoryClaimBlocksTest
     }
 
     @Test
+    void volumePricingCountsEveryLayerOnCreationResizeAndPartialAbandonment() throws Exception
+    {
+        Path folder = currentDataStore("\n250\n0\ntrue\n", """
+                GriefPrevention:
+                  Claims:
+                    Use2DClaimBlockCostFor3DClaims: false
+                    AbandonReturnRatio: 0.5
+                """);
+        FabricClaimRepository claims = new FabricClaimRepository(folder, LogManager.getLogger("test"));
+        ClaimBounds surface = ClaimBounds.rectangle(20, -64, 0, 29, 319, 9);
+        assertEquals(150, claims.createClaim("world", surface, OWNER, null).remainingBlocks());
+        ClaimBounds tunnel = ClaimBounds.rectangle(0, -4, 0, 4, 0, 4);
+        ClaimBounds taller = ClaimBounds.rectangle(0, -4, 0, 4, 1, 4);
+        ClaimBounds tooTall = ClaimBounds.rectangle(0, -4, 0, 4, 2, 4);
+        assertEquals(25, claims.createPlayerVolume("world", tooTall, OWNER, null).blocksNeeded());
+        FabricClaimRepository.CreateClaimResult created = claims.createPlayerVolume("world", tunnel, OWNER, null);
+        assertEquals(25, created.remainingBlocks());
+        long id = created.createdClaim().id();
+        assertNotNull(claims.createSubdivision(id, ClaimBounds.rectangle(1, -3, 1, 3, -2, 3), true, null).createdClaim());
+        assertEquals(25, claims.claimBlockBalance(OWNER).remaining());
+        FabricClaimRepository.ResizeBudget preview = claims.resizeBudget(created.createdClaim());
+        assertEquals(0, preview.remaining(taller));
+        assertEquals(25, preview.missing(tooTall));
+        assertEquals(25, claims.updateClaimBounds(id, tooTall, null).blocksNeeded());
+        assertEquals(0, claims.updateClaimBounds(id, taller, null).remainingBlocks());
+        claims.reload();
+        assertEquals(0, claims.claimBlockBalance(OWNER).remaining());
+        assertNotNull(claims.deleteClaimAs(id, OWNER, null));
+        claims.reload();
+        assertEquals(75, claims.claimBlockBalance(OWNER).remaining());
+    }
+
+    @Test
+    void changingPricingRecalculatesExistingClaimsAndAllowsReducingDebt() throws Exception
+    {
+        String player = "\n100\n0\ntrue\n";
+        Path folder = currentDataStore(player);
+        FabricClaimRepository claims = new FabricClaimRepository(folder, LogManager.getLogger("test"));
+        ClaimBounds original = ClaimBounds.rectangle(0, 4, 0, 4, 11, 4);
+        long id = claims.createPlayerVolume("world", original, OWNER, null).createdClaim().id();
+        assertEquals(75, claims.claimBlockBalance(OWNER).remaining());
+        Path config = folder.resolve("config.yml");
+        String byVolume = "GriefPrevention:\n  Claims:\n    Use2DClaimBlockCostFor3DClaims: false\n";
+        Files.writeString(config, byVolume);
+        claims.reload();
+        assertEquals(-100, claims.claimBlockBalance(OWNER).remaining());
+        ClaimBounds smaller = ClaimBounds.rectangle(0, 4, 0, 4, 9, 4);
+        FabricClaimRepository.ResizeBudget preview = claims.resizeBudget(claims.getClaim(id).orElseThrow());
+        assertEquals(0, preview.missing(smaller));
+        assertEquals(-50, preview.remaining(smaller));
+        assertEquals(-50, claims.updateClaimBounds(id, smaller, null).remainingBlocks());
+        assertEquals(100, claims.updateClaimBounds(id, original, null).blocksNeeded());
+        Files.writeString(config, byVolume.replace("false", "true"));
+        claims.reload();
+        assertEquals(smaller, claims.getClaim(id).orElseThrow().bounds());
+        assertEquals(75, claims.claimBlockBalance(OWNER).remaining());
+        assertEquals(player, Files.readString(folder.resolve("PlayerData").resolve(OWNER.toString())));
+    }
+
+    @Test
+    void volumeAboveTheIntegerLimitCannotBeBoughtWithAMaximumBalance() throws Exception
+    {
+        Path folder = currentDataStore("\n2147483647\n0\ntrue\n",
+                "GriefPrevention:\n  Claims:\n    Use2DClaimBlockCostFor3DClaims: false\n");
+        FabricClaimRepository claims = new FabricClaimRepository(folder, LogManager.getLogger("test"));
+        ClaimBounds tooLarge = ClaimBounds.rectangle(0, 0, 0, 2999, 299, 2999);
+        assertEquals(2_700_000_000L - Integer.MAX_VALUE,
+                claims.createPlayerVolume("world", tooLarge, OWNER, null).blocksNeeded());
+        assertEquals(0, claims.claimCount());
+    }
+
+    @Test
     void malformedPlayerRecordPreventsClaimMutationAndIsNeverOverwritten() throws Exception
     {
         String malformed = "\nnot-a-number\n0\n\n";

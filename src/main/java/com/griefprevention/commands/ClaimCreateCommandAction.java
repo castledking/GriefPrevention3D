@@ -1,5 +1,7 @@
 package com.griefprevention.commands;
 
+import com.griefprevention.claims.ClaimBlockCost;
+import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.visualization.BoundaryVisualization;
 import com.griefprevention.visualization.VisualizationType;
 import me.ryanhamshire.GriefPrevention.AutoExtendClaimTask;
@@ -172,13 +174,13 @@ final class ClaimCreateCommandAction implements TabExecutor
         }
         else
         {
-            long width = (long) bounds.greaterX() - bounds.lesserX() + 1;
-            long length = (long) bounds.greaterZ() - bounds.lesserZ() + 1;
-            long area = width * length;
-            int remaining = playerData.getRemainingClaimBlocks();
-            if (remaining < area)
+            ClaimBounds proposed = ClaimBounds.rectangle(bounds.lesserX(), lesser.getBlockY(), bounds.lesserZ(),
+                    bounds.greaterX(), topY, bounds.greaterZ());
+            long cost = ClaimBlockCost.of(proposed, threeDimensional, plugin.config_claims_use2DClaimBlockCostFor3DClaims);
+            long missing = ClaimBlockCost.missing(cost, playerData.getRemainingClaimBlocks());
+            if (missing > 0)
             {
-                GriefPrevention.sendMessage(player, TextMode.Err, Messages.CreateClaimInsufficientBlocks, String.valueOf(area - remaining));
+                GriefPrevention.sendMessage(player, TextMode.Err, Messages.CreateClaimInsufficientBlocks, String.valueOf(missing));
                 plugin.dataStore.tryAdvertiseAdminAlternatives(player);
                 return true;
             }

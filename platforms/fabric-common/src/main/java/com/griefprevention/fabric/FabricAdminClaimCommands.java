@@ -1,5 +1,6 @@
 package com.griefprevention.fabric;
 
+import com.griefprevention.claims.ClaimBlockCost;
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.claims.ClaimTransferSettings;
 import com.griefprevention.fabric.FabricDenialFeedback.TextMode;
@@ -445,12 +446,13 @@ final class FabricAdminClaimCommands
             return true;
         }
 
-        // The recipient takes on the claim's area and one of their claim slots, just as if they had
+        // The recipient takes on the claim's cost and one of their claim slots, just as if they had
         // claimed the land themselves.
         long missingBlocks;
         try
         {
-            missingBlocks = (long) claim.bounds().area() - this.claims.claimBlockBalance(recipient.id()).remaining();
+            missingBlocks = ClaimBlockCost.missing(this.claims.claimBlockService().cost(claim),
+                    this.claims.claimBlockBalance(recipient.id()).remaining());
         }
         catch (IOException exception)
         {

@@ -129,6 +129,10 @@ Add `--player-3d` to the Paper 26.4.1 command or use `--player-3d purpur` with a
 
 The players open chests on either side of the shared boundary at Y −56 and −55. The test checks private access, container trust across restart, revocation and independent refunds. It also checks overlap in both directions between a full-height 11 × 10 rectangle and a 3D claim. Finally, one player switches modes with `/3dbasicclaims`, `/3dclaims`, `/basicclaims3d` and `/3dc`, then uses two golden shovel clicks to make a 5 × 5 × 5 main claim. The other player claims the space above it.
 
+The clients switch to volume pricing with `/gpreload` and check both claim list entries and balances. They verify that creation and extension each fail when 25 blocks short, an exact-budget resize succeeds, abandonment refunds the full charge and a 2D rectangle keeps its original price. Switching back reprices the existing floors.
+
+With glow enabled, the first claim spans Y −60 through −56 above a flat surface at Y −61. After restart, mushroom pillars reach the lower claim's ceiling and the upper claim's floor at opposite corners. The first player sneaks and clicks with a stick to show both claims. The test compares fake blocks and glowing displays against real glowstone and gold block states from the same server. It expects 8 glowstone corners and 24 gold markers for one claim, then 16 corners and 48 gold markers together. The second client must receive none of the preview blocks or displays.
+
 ### Shaped 3D subdivisions
 
 Add `--volume` to the Paper 26.4.1 command for a separate two-player run. The disposable server enables shaped subdivisions and starts each player with 1,000 claim blocks. The guest first opens chests at the future denial positions to prove they are within reach.

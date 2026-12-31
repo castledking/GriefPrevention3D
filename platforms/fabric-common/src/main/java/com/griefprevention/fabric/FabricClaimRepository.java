@@ -3,6 +3,7 @@ package com.griefprevention.fabric;
 import com.griefprevention.claims.ClaimAccessSubject;
 import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.claims.ClaimBlockBalance;
+import com.griefprevention.claims.ClaimBlockCost;
 import com.griefprevention.claims.ClaimFlag;
 import com.griefprevention.claims.ClaimOwnership;
 import com.griefprevention.claims.ClaimPlacement;
@@ -239,15 +240,15 @@ public final class FabricClaimRepository implements ClaimRepository
         if (ownerId != null)
         {
             ClaimBlockBalance balance = this.claimBlocks.balance(ownerId, this.claimIndex.snapshots());
-            int claimArea = snapshot.bounds().area();
-            if (claimArea > balance.remaining())
+            long cost = this.claimBlocks.cost(snapshot);
+            if (cost > balance.remaining())
             {
                 return CreateClaimResult.insufficientClaimBlocks(
-                        missingBlocks(claimArea, balance.remaining()),
+                        (int) Math.min(Integer.MAX_VALUE, ClaimBlockCost.missing(cost, balance.remaining())),
                         balance.remaining()
                 );
             }
-            remainingAfter = balance.remaining() - claimArea;
+            remainingAfter = balance.remaining() - (int) cost;
         }
 
         for (ClaimSnapshot candidate : this.claimIndex.candidates(snapshot.worldKey(), snapshot.bounds()))
@@ -321,20 +322,13 @@ public final class FabricClaimRepository implements ClaimRepository
                 && existing.parentId() == null
                 && !existing.subdivision())
         {
-            ClaimBlockBalance balance = this.claimBlocks.balance(
-                    existing.ownerId(),
-                    this.claimIndex.snapshots()
-            );
-            // Preserve the established Bukkit resize calculation: refund the old top-level area,
-            // then charge the replacement area against the derived remaining balance.
-            remainingAfter = balance.remaining() + (existing.bounds().area() - updated.bounds().area());
-            if (remainingAfter < 0)
+            ResizeBudget budget = resizeBudget(existing);
+            int missing = budget.missing(bounds);
+            if (missing > 0)
             {
-                return UpdateClaimResult.insufficientClaimBlocks(
-                        negativeMagnitude(remainingAfter),
-                        balance.remaining()
-                );
+                return UpdateClaimResult.insufficientClaimBlocks(missing, budget.remaining(existing.bounds()));
             }
+            remainingAfter = budget.remaining(bounds);
         }
 
         List<ClaimDocument> documents = mutableDocuments();
@@ -440,7 +434,7 @@ public final class FabricClaimRepository implements ClaimRepository
         {
             playerDataUpdate = this.claimBlocks.prepareAbandonment(
                     actorId,
-                    claim.bounds().area()
+                    this.claimBlocks.cost(claim)
             );
         }
 
@@ -1272,6 +1266,16 @@ public final class FabricClaimRepository implements ClaimRepository
         return this.claimBlocks.balance(playerId, this.claimIndex.snapshots());
     }
 
+    /** Excluding the old claim first avoids refunding a large volume against a clamped balance. */
+    synchronized @NotNull ResizeBudget resizeBudget(@NotNull ClaimSnapshot claim) throws IOException
+    {
+        UUID owner = Objects.requireNonNull(claim.ownerId());
+        List<ClaimSnapshot> others = topLevelClaimsOwnedBy(owner);
+        others.removeIf(other -> Objects.equals(other.id(), claim.id()));
+        return new ResizeBudget(claim, this.claimBlocks.balance(owner, others).remaining(),
+                this.claimBlocks.use2DClaimBlockCostFor3DClaims());
+    }
+
     @NotNull String worldKey(@NotNull ServerLevel level)
     {
         String identifier = level.dimension().identifier().toString();
@@ -1369,16 +1373,35 @@ public final class FabricClaimRepository implements ClaimRepository
         return normalized;
     }
 
-    private static int missingBlocks(int required, int remaining)
+    /** A scroll preview and its final commit use the same pricing and debt rules. */
+    static final class ResizeBudget
     {
-        long missing = (long) required - (long) remaining;
-        return missing > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) Math.max(0L, missing);
-    }
+        private final int available;
+        private final boolean threeDimensional;
+        final boolean use2DCost;
+        private final long originalCost;
 
-    private static int negativeMagnitude(int value)
-    {
-        long magnitude = -(long) value;
-        return magnitude > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) magnitude;
+        private ResizeBudget(ClaimSnapshot original, int available, boolean use2DCost)
+        {
+            this.available = available;
+            this.threeDimensional = original.threeDimensional();
+            this.use2DCost = use2DCost;
+            this.originalCost = ClaimBlockCost.of(original, use2DCost);
+        }
+
+        int remaining(ClaimBounds bounds)
+        {
+            long cost = ClaimBlockCost.of(bounds, this.threeDimensional, this.use2DCost);
+            return ClaimBlockCost.remainingAfterResize(this.available, 0, cost);
+        }
+
+        int missing(ClaimBounds bounds)
+        {
+            long cost = ClaimBlockCost.of(bounds, this.threeDimensional, this.use2DCost);
+            // A price change can leave an existing claim over budget. Allow reducing that debt.
+            if (cost <= this.originalCost) return 0;
+            return (int) Math.min(Integer.MAX_VALUE, ClaimBlockCost.missing(cost, this.available));
+        }
     }
 
     private boolean hasReachedClaimCountLimit(@NotNull UUID ownerId)

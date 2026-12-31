@@ -8,8 +8,8 @@ import java.util.UUID;
  * Applies upstream claim-block arithmetic to the shared claim graph.
  *
  * <p>Accrued, personal bonus, and permission-group bonus blocks are entitlements. Remaining blocks
- * are derived by subtracting the exact area of the player's top-level claims. Subdivisions consume
- * no additional blocks. Overflow behavior intentionally matches Bukkit's {@code PlayerData}.</p>
+ * are derived by subtracting the current price of the player's top-level claims. Subdivisions
+ * consume no additional blocks.</p>
  */
 public final class PlayerClaimBlockAccount
 {
@@ -32,6 +32,11 @@ public final class PlayerClaimBlockAccount
 
     public @NotNull ClaimBlockBalance balance(@NotNull Iterable<ClaimSnapshot> claims)
     {
+        return balance(claims, true);
+    }
+
+    public @NotNull ClaimBlockBalance balance(@NotNull Iterable<ClaimSnapshot> claims, boolean use2DCost)
+    {
         int totalEntitlement;
         try
         {
@@ -45,29 +50,21 @@ public final class PlayerClaimBlockAccount
             totalEntitlement = Integer.MAX_VALUE;
         }
 
-        long claimedArea = 0L;
-        int remaining = totalEntitlement;
-        try
+        long spent = 0L;
+        for (ClaimSnapshot claim : claims)
         {
-            for (ClaimSnapshot claim : claims)
+            if (!this.ownerId.equals(claim.ownerId())) continue;
+            long cost = ClaimBlockCost.of(claim, use2DCost);
+            // No larger total can be represented by the int balance API.
+            if (cost > (long) totalEntitlement - Integer.MIN_VALUE - spent)
             {
-                if (!this.ownerId.equals(claim.ownerId())
-                        || claim.parentId() != null
-                        || claim.subdivision())
-                {
-                    continue;
-                }
-
-                int area = claim.bounds().area();
-                claimedArea = Math.min((long) Integer.MAX_VALUE, claimedArea + (long) area);
-                remaining = Math.subtractExact(remaining, area);
+                int capped = (int) Math.min(Integer.MAX_VALUE, spent + Math.min(cost, Integer.MAX_VALUE));
+                // Preserve the legacy subtraction overflow result for footprint accounts.
+                return new ClaimBlockBalance(totalEntitlement, capped, use2DCost ? 0 : -Integer.MAX_VALUE);
             }
+            spent += cost;
         }
-        catch (ArithmeticException exception)
-        {
-            return new ClaimBlockBalance(totalEntitlement, (int) claimedArea, 0);
-        }
-
-        return new ClaimBlockBalance(totalEntitlement, (int) claimedArea, remaining);
+        return new ClaimBlockBalance(totalEntitlement, (int) Math.min(Integer.MAX_VALUE, spent),
+                (int) (totalEntitlement - spent));
     }
 }

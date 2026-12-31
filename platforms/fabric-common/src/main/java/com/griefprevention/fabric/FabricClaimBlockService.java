@@ -5,6 +5,7 @@ import com.griefprevention.claims.ClaimBlockAccrual;
 import com.griefprevention.claims.ClaimBlockBalance;
 import com.griefprevention.claims.ClaimBlockConfigCodec;
 import com.griefprevention.claims.ClaimBlockConfigException;
+import com.griefprevention.claims.ClaimBlockCost;
 import com.griefprevention.claims.ClaimBlockSettings;
 import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.claims.PlayerClaimBlockAccount;
@@ -108,7 +109,17 @@ final class FabricClaimBlockService
                 entitlement.accrued(),
                 entitlement.bonus(),
                 entitlement.groupBonus()
-        ).balance(claims);
+        ).balance(claims, this.settings.use2DClaimBlockCostFor3DClaims());
+    }
+
+    synchronized long cost(@NotNull ClaimSnapshot claim)
+    {
+        return ClaimBlockCost.of(claim, this.settings.use2DClaimBlockCostFor3DClaims());
+    }
+
+    synchronized boolean use2DClaimBlockCostFor3DClaims()
+    {
+        return this.settings.use2DClaimBlockCostFor3DClaims();
     }
 
     /** The player's stored accrued and bonus blocks, plus the permission-group bonus they hold. */
@@ -375,7 +386,7 @@ final class FabricClaimBlockService
      */
     synchronized @Nullable PlayerDataUpdate prepareAbandonment(
             @NotNull UUID playerId,
-            int claimArea)
+            long claimCost)
             throws IOException
     {
         double returnRatio = this.settings.abandonReturnRatio();
@@ -386,10 +397,10 @@ final class FabricClaimBlockService
 
         PlayerDataRecord record = readPlayerDataRecord(playerId);
         PlayerDataDocument effective = materializeAccrual(playerId, record);
-        int penalty = ClaimBlockAbandonment.accruedPenalty(claimArea, returnRatio);
+        int penalty = ClaimBlockAbandonment.accruedPenalty(claimCost, returnRatio);
         int updatedAccrued = ClaimBlockAbandonment.accruedAfterAbandonment(
                 effective.accruedClaimBlocks(),
-                claimArea,
+                claimCost,
                 returnRatio
         );
 

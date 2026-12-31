@@ -36,6 +36,7 @@ class FabricDataFolderTest
         assertTrue(config.contains("AccruedIdlePercent: 0"));
         assertTrue(config.contains("MaximumNumberOfClaimsPerPlayer: 0"));
         assertTrue(config.contains("AbandonReturnRatio: 1.0"));
+        assertTrue(config.contains("Use2DClaimBlockCostFor3DClaims: true"));
         assertTrue(config.contains("AutoIgnoreClaims: false"));
         assertTrue(config.contains("RequireIgnoreClaimsInAdminClaims: false"));
         assertTrue(config.contains("ProtectBrittleIce: true"));
@@ -90,6 +91,7 @@ class FabricDataFolderTest
         assertTrue(updated.contains("AccruedIdlePercent: 0"));
         assertTrue(updated.contains("MaximumNumberOfClaimsPerPlayer: 0"));
         assertTrue(updated.contains("AbandonReturnRatio: 1.0"));
+        assertTrue(updated.contains("Use2DClaimBlockCostFor3DClaims: true"));
         assertTrue(updated.contains("AutoIgnoreClaims: false"));
         assertTrue(updated.contains("RequireIgnoreClaimsInAdminClaims: false"));
         assertTrue(updated.contains("ProtectBrittleIce: true"));
@@ -109,6 +111,7 @@ class FabricDataFolderTest
                 GriefPrevention:
                   Claims:
                     BlocksAccruedPerHour: 625
+                    Use2DClaimBlockCostFor3DClaims: false
                     MaxAccruedBlocks: 91234
                     AccruedIdleThreshold: 45
                 """, StandardCharsets.UTF_8);
@@ -117,6 +120,8 @@ class FabricDataFolderTest
 
         String updated = Files.readString(configFile, StandardCharsets.UTF_8);
         assertTrue(updated.contains("BlocksAccruedPerHour: 625"));
+        assertTrue(updated.contains("Use2DClaimBlockCostFor3DClaims: false"));
+        assertFalse(updated.contains("Use2DClaimBlockCostFor3DClaims: true"));
         assertTrue(updated.contains("Claim Blocks Accrued Per Hour:\n      Default: 625"));
         assertTrue(updated.contains("MaxAccruedBlocks: 91234"));
         assertTrue(updated.contains("Max Accrued Claim Blocks:\n      Default: 91234"));

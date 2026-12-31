@@ -335,7 +335,8 @@ final class FabricClaimCommands
                 for (ClaimSnapshot claim : owned)
                 {
                     sender.sendText(TextMode.INSTRUCTION, friendlyLocation(claim)
-                            + sender.format(MessageKey.CONTINUE_BLOCK_MATH, String.valueOf(claim.bounds().area())));
+                            + sender.format(MessageKey.CONTINUE_BLOCK_MATH,
+                                    String.valueOf(this.claims.claimBlockService().cost(claim))));
                 }
                 sender.send(TextMode.INSTRUCTION, MessageKey.END_BLOCK_MATH,
                         String.valueOf(this.claims.claimBlockBalance(target.id()).remaining()));

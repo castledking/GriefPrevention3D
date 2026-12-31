@@ -243,20 +243,26 @@ def player_3d_checks(restart, permissions=False):
             ("guest", "/claim create 5 5 4", "3D claims must be at least 5"),
             ("guest", "/claim create 5 5 5", CREATED),
         ]
+    cost = 125 if restart else 25
     checks += [
-        ("owner", "/claimslist", "x6, z106(-25 blocks)", "75 blocks left to spend"),
-        ("guest", "/claimslist", "x6, z106(-25 blocks)", "75 blocks left to spend"),
+        (player, "/claimslist", f"x6, z106(-{cost} blocks)", f"{150 - cost} blocks left to spend")
+        for player in ("owner", "guest")
+    ]
+    checks += [
         ("owner", "/fixture lowerAccess", "verified lowerAccess"),
         ("guest", "/fixture upperAccess", "verified upperAccess"),
         ("owner", "/claim extend up 1", "overlap"),
     ]
     if restart:
         checks += [
-            ("owner", "/abandonclaim", "100 available claim blocks"),
-            ("guest", "/abandonclaim", "100 available claim blocks"),
+            ("owner", "/abandonclaim", "150 available claim blocks"),
+            ("guest", "/abandonclaim", "150 available claim blocks"),
+            ("owner", "/claim create 5 5 6", CREATED),
+            ("owner", "/claimslist", "0 blocks left to spend"),
+            ("owner", "/abandonclaim", "150 available claim blocks"),
             ("owner", "/claim create 8 11", "100 total claim blocks"),
             ("owner", "/claim create 5 20", CREATED),
-            ("owner", "/claimslist", "0 blocks left to spend"),
+            ("owner", "/claimslist", "50 blocks left to spend"),
             ("guest", "/claim create 5 5 5", "overlap"),
         ]
     return checks
@@ -841,7 +847,7 @@ def check(args, loader, platform, game):
     limits = ("GriefPrevention:\n  Claims:\n    MinimumWidth: 1\n    MinimumArea: 1\n"
               "    ShapedMinimumArea: 1\n    Allow3DClaims: true\n    Minimum3DClaimSize: 4\n")
     if args.player_3d:
-        limits = "GriefPrevention:\n  Claims:\n    Allow3DClaims: true\n"
+        limits = "GriefPrevention:\n  Claims:\n    Allow3DClaims: true\n    InitialBlocks: 150\n"
     if not args.defaults:
         data.mkdir(parents=True)
         (data / "identity.mode").write_text("name\n")
@@ -853,6 +859,10 @@ def check(args, loader, platform, game):
     for attempt in (0, 1):
         script = None
         if args.player_3d:
+            if attempt:
+                # Both existing 5x5x5 claims should now cost 125 instead of 25.
+                limits += "    Use2DClaimBlockCostFor3DClaims: false\n"
+                (data / "config.yml").write_text(limits)
             script = player_3d_checks(attempt, "legacy-fabric-api" in mod_ids)
         elif args.defaults:
             script = default_claim_checks(attempt)
@@ -904,7 +914,8 @@ def check(args, loader, platform, game):
             if args.defaults:
                 for key, value in (("MinimumWidth", 5), ("MinimumArea", 100), ("ShapedMinimumWidth", 1),
                                    ("ShapedMinimumArea", 25), ("ClaimKitDelay", 86400),
-                                   ("Allow3DClaims", "false"), ("Minimum3DClaimSize", 5)):
+                                   ("Allow3DClaims", "false"), ("Minimum3DClaimSize", 5),
+                                   ("Use2DClaimBlockCostFor3DClaims", "true")):
                     if not re.search(rf"^ +{key}: {value}$", config, re.MULTILINE):
                         raise AssertionError(f"Expected default {key} {value}, see {log}")
             elif config != limits:
@@ -983,7 +994,7 @@ def check(args, loader, platform, game):
         if process.returncode:
             raise AssertionError(f"Server exited with {process.returncode}, see {log}")
         if args.player_3d:
-            print("Verified persisted layers, separate refunds and whole-column exclusion" if attempt else
+            print("Verified volume pricing on restart, separate refunds and whole-column exclusion" if attempt else
                   "Verified independent stacked claims, shovel and command creation and exact Y boundaries", flush=True)
             continue
         if args.defaults:

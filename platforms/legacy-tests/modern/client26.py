@@ -347,6 +347,7 @@ class Markers:
     def __init__(self):
         self.blocks = {}
         self.displays = {}
+        self.display_metadata = {}
         self.glowing = set()
         self.spawns = 0
 
@@ -365,12 +366,14 @@ class Markers:
             if entity in self.displays and frame.read(2) == b"\x00\x00":
                 if frame.read(1)[0] & 0x40:
                     self.glowing.add(entity)
+                    self.display_metadata[entity] = frame.read()
                 else:
                     self.glowing.discard(entity)
         elif packet == wire.remove_entities:
             for _ in range(number(frame)):
                 entity = number(frame)
                 self.displays.pop(entity, None)
+                self.display_metadata.pop(entity, None)
                 self.glowing.discard(entity)
 
 
@@ -473,6 +476,47 @@ def vertical_player_boundaries(console):
     print("PASS piston and water across the two owners' floors, with positive controls", flush=True)
 
 
+def verify_3d_glow(owner, observer, console, floors):
+    """Compare both packet layers with real block states from this server version."""
+    console("setblock 96 -60 100 glowstone", "Changed the block")
+    console("setblock 96 -60 101 gold_block", "Changed the block")
+    time.sleep(.75)  # The preview and entity tracker run on separate ticks.
+    owner.command("claimslist", b" = 975 blocks")
+    observer.command("claimslist", b"1000 total")
+    view = owner.markers
+    glowstone = view.blocks[block_position(96, -60, 100)]
+    gold = view.blocks[block_position(96, -60, 101)]
+    console("fill 96 -60 100 96 -60 101 air", "filled")
+
+    corners, nibs = set(), set()
+    for floor in floors:
+        for x in (98, 102):
+            for z in (98, 102):
+                for y in (floor, floor + 4):
+                    corners.add((x, y, z))
+                    nibs.add((99 if x == 98 else 101, y, z))
+                    nibs.add((x, y, 99 if z == 98 else 101))
+                    nibs.add((x, y + 1 if y == floor else y - 1, z))
+    expected = corners | nibs
+    for pos in expected:
+        state = glowstone if pos in corners else gold
+        if view.blocks.get(block_position(*pos)) != state:
+            raise RuntimeError(f"Incorrect fake block at {pos}")
+    actual = set(view.displays.values())
+    if actual != expected or len(view.displays) != len(expected) or view.glowing != set(view.displays):
+        raise RuntimeError(f"3D glow mismatch: missing {expected - actual}, extra {actual - expected}, "
+                           f"{len(view.glowing)} glowing of {len(view.displays)} displays")
+    for entity, pos in view.displays.items():
+        # BlockDisplay's final metadata entry is block state (index 23, serializer 14).
+        state = glowstone if pos in corners else gold
+        if not view.display_metadata[entity].endswith(b"\x17\x0e" + varint(state) + b"\xff"):
+            raise RuntimeError(f"Glow display covers the fake block with the wrong material at {pos}")
+    if observer.markers.spawns or any(block_position(*p) in observer.markers.blocks for p in expected):
+        raise RuntimeError("3D preview leaked to another player")
+    owner.markers = observer.markers = None
+    print(f"PASS private 3D glow matches {len(corners)} glowstone corners and {len(nibs)} gold nibs", flush=True)
+
+
 def player_3d(port, console, restart, config, wire, *, paper=False):
     """Stack independently owned main claims with two non-operator players."""
     reloaded = "Configuration updated" if paper else "messages, settings and command aliases reloaded"
@@ -511,7 +555,11 @@ def player_3d(port, console, restart, config, wire, *, paper=False):
                 lower.command("claim create " + dims, b"3d claims must be at least 5")
             lower.command("claim create 5 5", b"at least 100 total claim blocks")
             lower.command("claim create 41 25 5", b"need 25 more blocks")
+            if paper:
+                lower.markers, upper.markers = Markers(), Markers()
             lower.command("claim create 5 5 5", b"claim created!")
+            if paper:
+                verify_3d_glow(lower, upper, console, (-60,))
             # Y -56 is still inside the lower volume. Starting at -55 must fit.
             move(upper, 100, -56, 100)
             upper.command("claim create 5 5 5", b"overlap")
@@ -521,6 +569,25 @@ def player_3d(port, console, restart, config, wire, *, paper=False):
             for player in (lower, upper):
                 console(f"clear {player.name} golden_shovel", "Removed 1 item")
             print("PASS default-off setting, 3D minima, overlap and adjacent player claims", flush=True)
+
+        elif paper:
+            # Pillars end exactly at a corner on each side of the shared boundary.
+            # A terrain-snapped vertical nib could replace either corner with gold.
+            console("fill 98 -60 98 98 -56 98 red_mushroom_block", "filled")
+            console("fill 102 -60 102 102 -55 102 red_mushroom_block", "filled")
+            console("give LegacyQA stick", "Gave ")
+            lower.send(43, b"\x20")  # Player input, shift held.
+            time.sleep(.75)
+            for player in (lower, upper):
+                player.command("claimslist", b" = 975 blocks")
+                player.markers = Markers()
+            click(lower, 101, -61, 100)
+            lower.wait("chat", b"found 2 land claims")
+            lower.send(43, b"\x00")
+            verify_3d_glow(lower, upper, console, (-60, -55))
+            console("clear LegacyQA stick", "Removed 1 item")
+            console("fill 98 -60 98 98 -56 98 air", "filled")
+            console("fill 102 -60 102 102 -55 102 air", "filled")
 
         for player, z in ((lower, 100), (upper, 101)):
             move(player, 100, -56, z)
@@ -577,8 +644,34 @@ def player_3d(port, console, restart, config, wire, *, paper=False):
         lower.command("extendclaim -7", b"3d claims must be at least 5")
         print("PASS vertical resizing keeps the same cost, respects the minimum and stops at the next owner", flush=True)
         enabled = config.read_text()
+        pricing = "Use2DClaimBlockCostFor3DClaims"
+        if enabled.count(f"{pricing}: true") != 1:
+            raise RuntimeError("Expected footprint pricing by default in the generated config")
+        config.write_text(enabled.replace(f"{pricing}: true", f"{pricing}: false"))
+        console("gpreload", reloaded)
+        # The shovel claim now spans -61 through -51. Its neighbor is still five blocks tall.
+        for player, cost in ((lower, 275), (upper, 125)):
+            player.command("claimslist", f"(-{cost} blocks)".encode())
+            player.wait("chat", f" = {1000 - cost} blocks".encode())
+
+        console("tp LegacyGuest 148.5 -60 100.5 0 -90")
+        upper.wait("position", (148.5, -60, 100.5))
+        upper.command("claim create 5 5 36", b"need 25 more blocks")
+        upper.command("claim create 5 5 34", b"claim created!")
+        upper.command("claimslist", b" = 25 blocks")
+        upper.command("extendclaim 2", b"need 25 more")
+        upper.command("extendclaim 1", b" 0 available claim blocks")
+        upper.command("abandonclaim", b"875 available claim blocks")
+        time.sleep(4.1)  # Allow four more commands through the non-op spam limiter.
+        upper.command("claim create 11 10", b"claim created!")
+        upper.command("claimslist", b" = 765 blocks")
+        upper.command("abandonclaim", b"875 available claim blocks")
+        print("PASS volume pricing on reload, creation and resize limits, full refund and unchanged 2D cost", flush=True)
+
+        # Restore footprint pricing on both existing claims without restarting the server.
         config.write_text(enabled.replace("Minimum3DClaimSize: 5", "Minimum3DClaimSize: 6"))
         console("gpreload", reloaded)
+        lower.command("claimslist", b" = 975 blocks")
         upper.command("claim create 5 6 6", b"3d claims must be at least 6")
         config.write_text(enabled.replace("Allow3DClaims: true", "Allow3DClaims: false"))
         console("gpreload", reloaded)

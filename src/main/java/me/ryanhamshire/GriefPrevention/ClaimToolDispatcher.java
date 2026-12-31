@@ -22,6 +22,8 @@ import static me.ryanhamshire.GriefPrevention.ClaimToolSelection.isCornerMatch;
 
 import com.griefprevention.geometry.CellRegion;
 
+import com.griefprevention.claims.ClaimBlockCost;
+import com.griefprevention.claims.ClaimBounds;
 import com.griefprevention.claims.editor.BukkitClaimEditMessages;
 import com.griefprevention.claims.editor.ClaimEditIntent;
 import com.griefprevention.claims.editor.ClaimEditIntentType;
@@ -917,7 +919,6 @@ final class ClaimToolDispatcher
                 return;
             }
 
-            // The price of a volume is its horizontal footprint, just like a 2D claim.
             long area = width * length;
             if (!volume && area < instance.config_claims_minArea) {
                 if (area != 1) {
@@ -926,10 +927,13 @@ final class ClaimToolDispatcher
                 }
                 return;
             }
-            int remaining = data.getRemainingClaimBlocks();
-            if (area > remaining) {
+            ClaimBounds proposed = ClaimBounds.rectangle(first.getBlockX(), first.getBlockY(), first.getBlockZ(),
+                    block.getX(), block.getY(), block.getZ());
+            long cost = ClaimBlockCost.of(proposed, volume, instance.config_claims_use2DClaimBlockCostFor3DClaims);
+            long missing = ClaimBlockCost.missing(cost, data.getRemainingClaimBlocks());
+            if (missing > 0) {
                 GriefPrevention.sendMessage(player, TextMode.Err, Messages.CreateClaimInsufficientBlocks,
-                        String.valueOf(area - remaining));
+                        String.valueOf(missing));
                 dataStore.tryAdvertiseAdminAlternatives(player);
                 return;
             }

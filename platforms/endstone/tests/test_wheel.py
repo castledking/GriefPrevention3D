@@ -183,15 +183,34 @@ class ClaimTests(unittest.TestCase):
         self.command("ut", "Other Player")
         self.assertFalse(self.allowed("build", point=(-5, -10, -5)))
 
-    def enable_volumes(self, minimum=5):
+    def enable_volumes(self, minimum=5, use_2d_cost=True):
         self.engine.close()
         config = self.data / "config.yml"
         text = config.read_text()
         self.assertIn("Allow3DClaims: false", text)
         self.assertIn("Minimum3DClaimSize: 5", text)
+        self.assertIn("Use2DClaimBlockCostFor3DClaims: true", text)
+        if not use_2d_cost:
+            text = text.replace("Use2DClaimBlockCostFor3DClaims: true", "Use2DClaimBlockCostFor3DClaims: false")
         config.write_text(text.replace("Allow3DClaims: false", "Allow3DClaims: true")
                           .replace("Minimum3DClaimSize: 5", f"Minimum3DClaimSize: {minimum}"))
         self.start()
+
+    def test_volume_price_includes_both_endpoints_below_zero_and_survives_restart(self):
+        self.enable_volumes(use_2d_cost=False)
+        self.command("claim", "create", "5", "5", "5", okay=False)
+        self.engine.inspect.assert_not_called()
+        self.command("acb", "Bedrock Owner", "50", staff=True)
+        self.command("claim", "create", "5", "5", "5")
+        self.assertIn("(-125 blocks)", str(self.command("claimslist")["messages"]))
+        self.command("claim", "extend", "up", "1")
+        self.engine.close()
+        self.start()
+        self.assertIn("(-150 blocks)", str(self.command("claimslist")["messages"]))
+        self.command("claim", "extend", "down", "1", okay=False)
+        self.assertTrue(self.allowed("build", point=(0, -13, 0)))
+        self.command("abandonclaim")
+        self.assertIn("150 ", str(self.command("claim", "blocks")["messages"]))
 
     def test_player_volume_gate_checks_live_permission_on_every_selection_and_command(self):
         entries = (("3dc",), ("claim", "mode", "basic3d"), ("claim", "create", "5", "5", "5"),

@@ -9,7 +9,12 @@ public final class ClaimBlockAbandonment
 
     public static int accruedPenalty(int claimArea, double returnRatio)
     {
-        return (int) Math.ceil(claimArea * (1.0D - returnRatio));
+        return accruedPenalty((long) claimArea, returnRatio);
+    }
+
+    public static int accruedPenalty(long cost, double returnRatio)
+    {
+        return (int) Math.ceil(cost * (1.0D - returnRatio));
     }
 
     public static int accruedAfterAbandonment(
@@ -17,7 +22,12 @@ public final class ClaimBlockAbandonment
             int claimArea,
             double returnRatio)
     {
-        // Ordinary int subtraction intentionally matches Bukkit, including overflow behavior.
-        return accruedClaimBlocks - accruedPenalty(claimArea, returnRatio);
+        return accruedAfterAbandonment(accruedClaimBlocks, (long) claimArea, returnRatio);
+    }
+
+    public static int accruedAfterAbandonment(int accruedClaimBlocks, long cost, double returnRatio)
+    {
+        long updated = (long) accruedClaimBlocks - accruedPenalty(cost, returnRatio);
+        return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, updated));
     }
 }
