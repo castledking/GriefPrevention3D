@@ -27,6 +27,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -138,6 +140,55 @@ class UnifiedCommandAliasBehaviorTest
         verify(sender, atLeastOnce()).sendMessage(org.mockito.ArgumentMatchers.contains("Page 1/"));
         verify(sender, atLeastOnce()).sendMessage("");
         verify(sender, atLeastOnce()).sendMessage("CUSTOM claim create [radius] :: Create or expand a claim centered on you.");
+    }
+
+    @Test
+    void nativeClaimSuggestionsHaveHelpOnFreshAndUpgradedServers(@TempDir Path tempDir) throws Exception {
+        for (String config : Arrays.asList(me.ryanhamshire.GriefPrevention.Alias.getDefaultYaml(), "enabled: true\n")) {
+            GriefPrevention plugin = newPlugin(loadAliases(tempDir, config));
+            GriefPrevention.instance = plugin;
+            UnifiedClaimCommand handler = new UnifiedClaimCommand(plugin);
+            for (String name : handler.tabCompletionSuggestions) {
+                String canonical = handler.aliasToCanonical.get(name);
+                CommandAliasConfiguration.Subcommand entry = handler.subcommandConfigs.get(canonical);
+                assertNotNull(entry, name);
+                assertNotNull(entry.getUsage(), name);
+                assertNotNull(entry.getDescription(), name);
+            }
+        }
+    }
+
+    @Test
+    void addonHelpUsesTheRootAliasAndRespectsNativeNamesAndVisibility(@TempDir Path tempDir) throws Exception {
+        CommandAliasConfiguration aliases = loadAliases(tempDir,
+                "enabled: true\ncommands:\n  claim:\n    commands: [land]\nsubcommands:\n  claim:\n"
+                        + "    create:\n      commands: [make]\n"
+                        + "    list:\n      enable: false\n      commands: [plots]\n");
+        GriefPrevention plugin = newPlugin(aliases);
+        GriefPrevention.instance = plugin;
+        UnifiedClaimCommand handler = new UnifiedClaimCommand(plugin);
+        CommandSender sender = mock(CommandSender.class);
+        CommandSender other = mock(CommandSender.class);
+        ClaimCommandAddon addon = mock(ClaimCommandAddon.class);
+        Map<String, String> help = new LinkedHashMap<>();
+        help.put("color <color|reset>", "Change the map color.");
+        for (String duplicate : Arrays.asList("COLOR", "make", "create", "list", "PLOTS")) {
+            help.put(duplicate, "Should not be displayed");
+        }
+        when(addon.getSubcommandHelp(sender, "claim")).thenReturn(help);
+        when(addon.getSubcommandHelp(other, "claim")).thenReturn(null);
+        ClaimCommandAddonRegistry.register(addon);
+        try {
+            handler.sendHelpMessage(sender, new String[0]);
+            handler.sendHelpMessage(other, new String[0]);
+            verify(sender).sendMessage("CUSTOM land color <color|reset> :: Change the map color.");
+            verify(sender, never()).sendMessage(org.mockito.ArgumentMatchers.contains("Should not be displayed"));
+            verify(other, never()).sendMessage(org.mockito.ArgumentMatchers.contains("land color"));
+        } finally {
+            ClaimCommandAddonRegistry.unregister(addon);
+        }
+        handler.sendHelpMessage(sender, new String[0]);
+        verify(sender).sendMessage(org.mockito.ArgumentMatchers.contains("land color"));
     }
 
     @Test

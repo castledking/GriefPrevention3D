@@ -1,16 +1,18 @@
 package com.griefprevention.fabric;
 
+import com.griefprevention.claims.ClaimBounds;
+import com.griefprevention.protection.BlockPoint;
+import com.griefprevention.protection.CombatBarrier;
 import com.griefprevention.protection.CombatBorderSettings;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -22,9 +24,9 @@ public final class FabricCombatBorder {
     private static final class Tag {
         long hit;
         long nextFeedback;
-        int remainingTicks;
+        int ticksUntilUpdate;
         ServerLevel level;
-        final List<BlockPos> glass = new ArrayList<>();
+        final CombatBarrier barrier = new CombatBarrier();
     }
 
     static void install(FabricSettings config) {
@@ -57,18 +59,34 @@ public final class FabricCombatBorder {
     public static void tick(ServerPlayer player) {
         if (tags.isEmpty()) return;
         Tag tag = active(player);
-        if (tag != null && tag.remainingTicks > 0 && --tag.remainingTicks == 0) restore(player, tag);
+        if (tag == null) return;
+        CombatBorderSettings config = settings.combatBorder;
+        if (!config.showBarrier) {
+            if (tag.level != null) restore(player, tag);
+            return;
+        }
+
+        ServerLevel level = FabricVersionCompat.level(player);
+        if (tag.level != level) {
+            // The client discarded the old dimension. Never send its blocks in the new one.
+            tag.barrier.forget();
+            tag.level = level;
+        } else if (--tag.ticksUntilUpdate > 0) {
+            return;
+        }
+        tag.ticksUntilUpdate = CombatBarrier.UPDATE_TICKS;
+        BlockPos pos = player.blockPosition();
+        ClaimBounds area = CombatBarrier.area(pos.getX(), pos.getY(), pos.getZ(), config.barrierRadius);
+        FabricWorldProtection.updateCombatBarrier(level, area, tag.barrier, new BarrierView(player, level));
     }
 
     private static void restore(ServerPlayer player, Tag tag) {
-        if (tag.level != null && tag.level == FabricVersionCompat.level(player)) {
-            for (BlockPos pos : tag.glass) {
-                if (tag.level.hasChunkAt(pos)) player.connection.send(new ClientboundBlockUpdatePacket(pos, tag.level.getBlockState(pos)));
-            }
+        if (!tag.barrier.isEmpty() && tag.level == FabricVersionCompat.level(player)) {
+            tag.barrier.clear(new BarrierView(player, tag.level));
+        } else {
+            tag.barrier.forget();
         }
-        tag.glass.clear();
         tag.level = null;
-        tag.remainingTicks = 0;
     }
 
     private static boolean entering(ServerPlayer player, ServerLevel level, BlockPos to) {
@@ -111,25 +129,37 @@ public final class FabricCombatBorder {
             player.setDeltaMovement(back.normalize().scale(config.pushBackForce).add(0, player.getDeltaMovement().y, 0));
             player.connection.send(new ClientboundSetEntityMotionPacket(player));
         }
-        if (config.showBarrier && player.distanceToSqr(x, y, z) <= 16) show(player, level, to, tag);
         return true;
     }
 
-    private static void show(ServerPlayer player, ServerLevel level, BlockPos to, Tag tag) {
-        restore(player, tag);
-        tag.level = level;
-        tag.remainingTicks = 8;
-        net.minecraft.world.level.block.state.BlockState glass = FabricRegistries.block("red_stained_glass").defaultBlockState();
-        boolean x = player.blockPosition().getX() != to.getX();
-        boolean vertical = !x && player.blockPosition().getZ() == to.getZ();
-        for (int i = -1; i <= 1; i++) {
-            for (int j = -1; j <= 1; j++) {
-                BlockPos cell = to.offset(x ? 0 : i, vertical ? 0 : j + 1, vertical ? j : x ? i : 0);
-                if (!level.hasChunkAt(cell) || !level.getBlockState(cell).isAir()
-                        || !FabricWorldProtection.combatSafe(level, cell)) continue;
-                player.connection.send(new ClientboundBlockUpdatePacket(cell, glass));
-                tag.glass.add(cell);
-            }
+    private static final class BarrierView implements CombatBarrier.View {
+        private final ServerPlayer player;
+        private final ServerLevel level;
+        private BlockState glass;
+
+        BarrierView(ServerPlayer player, ServerLevel level) {
+            this.player = player;
+            this.level = level;
+        }
+
+        private boolean loaded(BlockPos pos) {
+            return pos.getY() >= level.getMinY() && pos.getY() <= level.getMaxY() && level.hasChunkAt(pos);
+        }
+
+        @Override public boolean isAir(BlockPoint point) {
+            BlockPos pos = new BlockPos(point.x(), point.y(), point.z());
+            return loaded(pos) && level.getBlockState(pos).isAir();
+        }
+
+        @Override public void show(BlockPoint point) {
+            if (glass == null) glass = FabricRegistries.block("red_stained_glass").defaultBlockState();
+            BlockPos pos = new BlockPos(point.x(), point.y(), point.z());
+            player.connection.send(new ClientboundBlockUpdatePacket(pos, glass));
+        }
+
+        @Override public void restore(BlockPoint point) {
+            BlockPos pos = new BlockPos(point.x(), point.y(), point.z());
+            if (loaded(pos)) player.connection.send(new ClientboundBlockUpdatePacket(pos, level.getBlockState(pos)));
         }
     }
 }

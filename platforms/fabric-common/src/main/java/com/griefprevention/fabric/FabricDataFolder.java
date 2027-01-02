@@ -51,6 +51,7 @@ final class FabricDataFolder
                     + "      Enabled: false\n"
                     + "      BlockTeleports: true\n"
                     + "      ShowBarrier: true\n"
+                    + "      BarrierRadius: 4\n"
                     + "      PushBackForce: 0.6\n"
                     + "    AllowContainerAccess: false\n"
                     + "    AllowRespawnAnchor: false\n"

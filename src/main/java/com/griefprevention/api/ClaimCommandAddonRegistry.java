@@ -4,8 +4,10 @@ import com.griefprevention.compat.Compat;
 import org.bukkit.command.CommandSender;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -102,6 +104,26 @@ public final class ClaimCommandAddonRegistry {
                 result.add(value);
             }
         }
+    }
+
+    /** Collect help from the current registrations each time permissions or addons may have changed. */
+    public static Map<String, String> getAdditionalSubcommandHelp(CommandSender sender, String rootCommand) {
+        Map<String, String> result = new LinkedHashMap<>();
+        for (ClaimCommandAddon addon : addons) {
+            try {
+                Map<String, String> rows = addon.getSubcommandHelp(sender, rootCommand);
+                if (rows == null) continue; // Older dynamic proxies may return null for unknown methods.
+                rows.forEach((usage, description) -> {
+                    if (usage != null && !Compat.isBlank(usage) && description != null) {
+                        result.putIfAbsent(usage.trim(), description);
+                    }
+                });
+            } catch (Exception e) {
+                org.bukkit.Bukkit.getLogger().warning(
+                        "[GriefPrevention] ClaimCommandAddon " + addon.getClass().getName() + " threw: " + e.getMessage());
+            }
+        }
+        return result;
     }
 
     /**

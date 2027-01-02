@@ -57,6 +57,7 @@ import com.griefprevention.geometry.OrthogonalPolygon;
 import com.griefprevention.metrics.MetricsHandler;
 import com.griefprevention.platform.PlatformDetection;
 import com.griefprevention.platform.knockback.KnockbackProtectionListener;
+import com.griefprevention.protection.CombatBorderSettings;
 import com.griefprevention.protection.InteractionProtectionHandler;
 import com.griefprevention.protection.ProtectionHelper;
 import com.griefprevention.visualization.BoundaryVisualization;
@@ -345,7 +346,9 @@ public class GriefPrevention extends JavaPlugin {
     public boolean config_pvp_punishLogout; // whether to kill players who log out during PvP combat
     public int config_pvp_combatTimeoutSeconds; // how long combat is considered to continue after the most recent
     // damage
+    CombatBorder combatBorder;
     boolean combatBorderEnabled;
+    int combatBorderRadius = CombatBorderSettings.DEFAULT_RADIUS;
     boolean combatBorderTeleports;
     boolean combatBorderGlass;
     double combatBorderPush;
@@ -647,7 +650,8 @@ public class GriefPrevention extends JavaPlugin {
         // player events
         playerEventHandler = new PlayerEventHandler(this.dataStore, this);
         playerEventHandler.register(pluginManager);
-        pluginManager.registerEvents(new CombatBorder(this), this);
+        combatBorder = new CombatBorder(this);
+        pluginManager.registerEvents(combatBorder, this);
 
         // /scrollresize sessions intercept scrolling and claim tool clicks while active
         scrollResizeHandler = new ScrollResizeHandler(this, this.dataStore);
@@ -1430,6 +1434,9 @@ public class GriefPrevention extends JavaPlugin {
         this.combatBorderEnabled = config.getBoolean("GriefPrevention.PvP.AntiBorderHopping.Enabled", false);
         this.combatBorderTeleports = config.getBoolean("GriefPrevention.PvP.AntiBorderHopping.BlockTeleports", true);
         this.combatBorderGlass = config.getBoolean("GriefPrevention.PvP.AntiBorderHopping.ShowBarrier", true);
+        this.combatBorderRadius = CombatBorderSettings.clampRadius(
+            config.getInt("GriefPrevention.PvP.AntiBorderHopping.BarrierRadius", CombatBorderSettings.DEFAULT_RADIUS)
+        );
         this.combatBorderPush = Math.max(0, Math.min(4, config.getDouble("GriefPrevention.PvP.AntiBorderHopping.PushBackForce", 0.6)));
         this.config_pvp_combatTimeoutSeconds = config.getInt("GriefPrevention.PvP.CombatTimeoutSeconds", 15);
         this.config_pvp_allowCombatItemDrop = config.getBoolean("GriefPrevention.PvP.AllowCombatItemDrop", false);
@@ -1828,6 +1835,7 @@ public class GriefPrevention extends JavaPlugin {
         outConfig.set("GriefPrevention.PvP.AntiBorderHopping.Enabled", this.combatBorderEnabled);
         outConfig.set("GriefPrevention.PvP.AntiBorderHopping.BlockTeleports", this.combatBorderTeleports);
         outConfig.set("GriefPrevention.PvP.AntiBorderHopping.ShowBarrier", this.combatBorderGlass);
+        outConfig.set("GriefPrevention.PvP.AntiBorderHopping.BarrierRadius", this.combatBorderRadius);
         outConfig.set("GriefPrevention.PvP.AntiBorderHopping.PushBackForce", this.combatBorderPush);
         outConfig.set("GriefPrevention.PvP.CombatTimeoutSeconds", this.config_pvp_combatTimeoutSeconds);
         outConfig.set("GriefPrevention.PvP.AllowCombatItemDrop", this.config_pvp_allowCombatItemDrop);
@@ -4438,6 +4446,7 @@ public class GriefPrevention extends JavaPlugin {
             }
             return;
         }
+        if (combatBorder != null) combatBorder.close();
         this.stopFastStats();
         if (this.metricsHandler != null) {
             this.metricsHandler.shutdown();

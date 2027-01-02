@@ -42,6 +42,9 @@ class AddonCompatibilitySurfaceTest {
 
             method(addon, "getTabCompletions", CommandSender.class, String.class, String.class, String[].class);
             method(addon, "getSubcommandCompletions", CommandSender.class, String.class);
+            Method help = method(addon, "getSubcommandHelp", CommandSender.class, String.class);
+            assertTrue(help.isDefault());
+            assertEquals(java.util.Map.class, help.getReturnType());
             Method callback = method(addon, "handleSubcommand", context);
             assertTrue(callback.isDefault());
             assertEquals(boolean.class, callback.getReturnType());
@@ -54,6 +57,7 @@ class AddonCompatibilitySurfaceTest {
             method(registry, "getAdditionalTabCompletions",
                     CommandSender.class, String.class, String.class, String[].class, String.class);
             method(registry, "getAdditionalSubcommandCompletions", CommandSender.class, String.class, String.class);
+            method(registry, "getAdditionalSubcommandHelp", CommandSender.class, String.class);
             Method dispatch = method(registry, "handleAddonSubcommand", context);
             assertTrue(Modifier.isStatic(dispatch.getModifiers()));
             assertEquals(boolean.class, dispatch.getReturnType());

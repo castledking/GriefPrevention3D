@@ -4,6 +4,7 @@ import org.bukkit.command.CommandSender;
 
 import java.util.List;
 import java.util.Collections;
+import java.util.Map;
 
 /**
  * Addon interface for extending /claim and /aclaim tab completion and command flow.
@@ -34,6 +35,15 @@ public interface ClaimCommandAddon {
      */
     default List<String> getSubcommandCompletions(CommandSender sender, String rootCommand) {
         return Collections.emptyList();
+    }
+
+    /**
+     * Help rows visible to this sender, keyed by usage without the root command
+     * (for example, "color <color|reset>"). Values are short descriptions.
+     * GP3D supplies the configured root alias, formatting and pagination.
+     */
+    default Map<String, String> getSubcommandHelp(CommandSender sender, String rootCommand) {
+        return Collections.emptyMap();
     }
 
     /**

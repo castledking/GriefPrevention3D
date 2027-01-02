@@ -852,6 +852,20 @@ public enum Alias {
 "          options:" + "\n" +
 "            confirm: [confirm]" + "\n" +
 "" + "\n" +
+"    alerts:\n" +
+"      enable: true\n" +
+"      commands: [alerts]\n" +
+"      standalone: [claimtogglealerts, toggleclaimalerts]\n" +
+"      usage: \"/claim alerts [on|off]\"\n" +
+"      description: Toggle violation alerts for your current claim.\n" +
+"\n" +
+"    scrollresize:\n" +
+"      enable: true\n" +
+"      commands: [scrollresize]\n" +
+"      standalone: []\n" +
+"      usage: \"/claim scrollresize\"\n" +
+"      description: Resize a claim or subdivision with the mouse wheel.\n" +
+"\n" +
 "    help:" + "\n" +
 "      enable: true" + "\n" +
 "      commands: [help]" + "\n" +

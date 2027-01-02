@@ -13,6 +13,7 @@ import com.griefprevention.protection.BlockPoint;
 import com.griefprevention.protection.BlockUseKind;
 import com.griefprevention.protection.BoundaryViolationAlerts;
 import com.griefprevention.protection.ClaimLookup;
+import com.griefprevention.protection.CombatBarrier;
 import com.griefprevention.protection.EnderPearlSettings;
 import com.griefprevention.protection.FirePolicy;
 import com.griefprevention.protection.FluidFlowPolicy;
@@ -736,6 +737,18 @@ public final class FabricWorldProtection
         FabricWorldProtection protection = active;
         return protection != null && FabricVersionCompat.isPvpAllowed(level) && protection.applies(level)
                 && protection.isSafeZone(protection.claims.findClaimAt(level, pos));
+    }
+
+    static void updateCombatBarrier(ServerLevel level, ClaimBounds area, CombatBarrier barrier, CombatBarrier.View view) {
+        FabricWorldProtection protection = active;
+        if (protection == null || !FabricVersionCompat.isPvpAllowed(level) || !protection.applies(level)) {
+            barrier.clear(view);
+            return;
+        }
+        FabricClaimRepository claims = protection.claims;
+        String world = claims.worldKey(level);
+        barrier.update(area, claims.candidates(world, area),
+                (x, y, z) -> protection.isSafeZone(claims.findClaimAt(world, x, y, z, false, false).orElse(null)), view);
     }
 
     private boolean isSafeZone(@Nullable ClaimSnapshot claim)

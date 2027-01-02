@@ -12,6 +12,15 @@ class WorldProtectionConfigCodecTest
     private final WorldProtectionConfigCodec codec = new WorldProtectionConfigCodec();
 
     @Test
+    void invalidPreviewDistanceKeepsCombatProtectionActive() throws Exception {
+        CombatBorderSettings settings = codec.decodeCombatBorder(
+                "GriefPrevention:\n  PvP:\n    AntiBorderHopping:\n      Enabled: true\n      BarrierRadius: far\n");
+        assertTrue(settings.enabled);
+        assertTrue(settings.blockTeleports);
+        assertEquals(4, settings.barrierRadius);
+    }
+
+    @Test
     void protectionSwitchesHonorNestedKeysAndRejectInvalidTypes() throws Exception {
         String input = "GriefPrevention:\n  ProtectItemsDroppedOnDeath:\n    PvPWorlds: true\n    NonPvPWorlds: false\n  PvP:\n    ProtectFreshSpawns: false\n  Claims:\n    PreventCushionMount: true\n";
         assertTrue(codec.decodeSwitch(input, "ProtectItemsDroppedOnDeath", "PvPWorlds", false));

@@ -1209,6 +1209,10 @@ public abstract class DataStore {
         return this.claimSnapshotIndex.snapshots();
     }
 
+    List<ClaimSnapshot> nearbyClaimSnapshots(World world, ClaimBounds bounds) {
+        return this.claimSnapshotIndex.candidates(world.getName(), bounds);
+    }
+
     // returns a read-only access point for the list of all land claims
     // if you need to make changes, use provided methods like .deleteClaim() and
     // .createClaim().

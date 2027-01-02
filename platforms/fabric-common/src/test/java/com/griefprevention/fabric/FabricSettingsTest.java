@@ -71,6 +71,7 @@ class FabricSettingsTest
         assertFalse(settings.combatBorder.enabled);
         assertTrue(settings.combatBorder.blockTeleports);
         assertTrue(settings.combatBorder.showBarrier);
+        assertEquals(4, settings.combatBorder.barrierRadius);
         assertEquals(15000L, settings.combatBorder.timeoutMillis);
         assertEquals(0.6, settings.combatBorder.pushBackForce);
 
@@ -83,6 +84,7 @@ class FabricSettingsTest
                       Enabled: true
                       BlockTeleports: false
                       ShowBarrier: false
+                      BarrierRadius: 6
                       PushBackForce: 0
                 """;
         Files.writeString(config, enabled);
@@ -91,7 +93,18 @@ class FabricSettingsTest
         assertEquals(20000L, settings.combatBorder.timeoutMillis);
         assertFalse(settings.combatBorder.blockTeleports);
         assertFalse(settings.combatBorder.showBarrier);
+        assertEquals(6, settings.combatBorder.barrierRadius);
         assertEquals(0.0, settings.combatBorder.pushBackForce);
+
+        Files.writeString(config, enabled.replace("BarrierRadius: 6", "BarrierRadius: 90"));
+        settings.reload();
+        assertEquals(8, settings.combatBorder.barrierRadius);
+        Files.writeString(config, enabled.replace("BarrierRadius: 6", "BarrierRadius: 0"));
+        settings.reload();
+        assertEquals(1, settings.combatBorder.barrierRadius);
+        Files.writeString(config, enabled.replace("BarrierRadius: 6", ""));
+        settings.reload();
+        assertEquals(4, settings.combatBorder.barrierRadius);
 
         Files.writeString(config, enabled.replace("Seconds: 20", "Seconds: 0"));
         settings.reload();

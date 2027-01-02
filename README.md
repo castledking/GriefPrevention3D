@@ -30,13 +30,15 @@ GriefPrevention:
       Enabled: false
       BlockTeleports: true
       ShowBarrier: true
+      BarrierRadius: 4
       PushBackForce: 0.6
 ```
 
 Keep GP3D's combat timeout above zero. Both combatants use that timer, even when entering their own claims. On Fabric and NeoForge, successful PvP hits start or refresh the timer and death or disconnect clears it. The border follows existing PvP protection settings and 3D subdivision heights. Players already in a protected area can move around or leave.
 
 - `BlockTeleports` blocks player teleports into safe claims, including pearls and command teleports.
-- `ShowBarrier` briefly shows red glass to the blocked player at the point of contact. It never places real blocks.
+- `ShowBarrier` shows each tagged player a red glass wall as they approach a safe claim. The wall stays visible while they stand still or press against it. It follows the boundary as they move and disappears when they leave range or combat ends. Only air blocks appear as glass, and the world stays unchanged. Turning off the wall leaves entry protection active.
+- `BarrierRadius` sets the preview distance in blocks, from 1 to 8. The default is 4. Every three ticks, GP3D checks nearby boundaries and updates only the blocks that changed.
 - `PushBackForce` controls horizontal knockback from 0 to 4. Set it to 0 to block entry without knockback.
 
 ## Key Features
@@ -181,7 +183,7 @@ On Bukkit and modern Fabric, Quilt and NeoForge servers, set `GriefPrevention.Cl
 - **Server downloads**
   When upgrading from the 19.x Universal JAR, back up your claims and replace that JAR with [one 20.x build](#server-downloads) matching your server. Players do not need GP3D on their clients.
 - **Bedrock testing**
-  The [experimental Endstone plugin](platforms/endstone/README.md) is a GitHub-only wheel labeled `20.0.5+bedrock`. Install the `.whl` in `plugins/` and keep online authentication enabled. Natural fire can still spread into claims by default.
+  The [experimental Endstone plugin](platforms/endstone/README.md) is a GitHub-only wheel labeled `20.0.6+bedrock`. Install the `.whl` in `plugins/` and keep online authentication enabled. Natural fire can still spread into claims by default.
 ####
 ### Subtle Changes
   - **Per-Player Locale**: Enabled by default. Players receive messages in their client language when a translation is available, falling back to English. See [Supported Languages](#supported-languages) for the full list. Disable with `PerPlayerLocale: false` in config.yml.

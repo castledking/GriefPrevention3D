@@ -276,6 +276,19 @@ subcommands:
             on: [on]
             off: [off]
 
+    witherexplosions:
+      enable: true
+      commands: [witherexplosions]
+      standalone: [witherexplosions, witherexplosion]
+      usage: "/claim witherexplosions [on|off]"
+      description: Toggle wither explosions inside your current claim.
+      permission: griefprevention.witherexplosions
+      arguments:
+        state:
+          options:
+            on: [on]
+            off: [off]
+
     # ------------------------------------------------------------------------
     # /claim pvp - Toggle claim PvP
     # ------------------------------------------------------------------------
@@ -380,6 +393,20 @@ subcommands:
         confirm:
           options:
             confirm: [confirm]
+
+    alerts:
+      enable: true
+      commands: [alerts]
+      standalone: [claimtogglealerts, toggleclaimalerts]
+      usage: "/claim alerts [on|off]"
+      description: Toggle violation alerts for your current claim.
+
+    scrollresize:
+      enable: true
+      commands: [scrollresize]
+      standalone: []
+      usage: "/claim scrollresize"
+      description: Resize a claim or subdivision with the mouse wheel.
 
     # ------------------------------------------------------------------------
     # /claim help - Show help

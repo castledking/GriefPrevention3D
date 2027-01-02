@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.BiFunction;
 import me.ryanhamshire.GriefPrevention.Alias;
@@ -1147,13 +1148,7 @@ public abstract class UnifiedCommandHandler implements TabExecutor {
             }
         }
 
-        // Get all enabled subcommands
-        List<Map.Entry<String, CommandAliasConfiguration.Subcommand>> entries = subcommandConfigs
-            .entrySet()
-            .stream()
-            .filter(entry -> entry.getValue() != null && entry.getValue().isEnabled())
-            .sorted(Map.Entry.comparingByKey())
-            .collect(java.util.stream.Collectors.toList());
+        List<HelpEntryParts> entries = helpEntries(sender);
 
         int commandsPerPage = 8;
         int totalPages = (int) Math.ceil((double) entries.size() / commandsPerPage);
@@ -1212,16 +1207,7 @@ public abstract class UnifiedCommandHandler implements TabExecutor {
 
         // Show commands for current page
         for (int i = start; i < end; i++) {
-            Map.Entry<String, CommandAliasConfiguration.Subcommand> entry = entries.get(i);
-            String canonical = entry.getKey();
-            CommandAliasConfiguration.Subcommand config = entry.getValue();
-
-            String subcommandUsage = getUsageText(canonical);
-            if (subcommandUsage == null || Compat.isBlank(subcommandUsage)) {
-                continue;
-            }
-
-            HelpEntryParts parts = parseHelpEntryParts(subcommandUsage, config);
+            HelpEntryParts parts = entries.get(i);
             String entryText = plugin.dataStore.getMessage(entryMessage, parts.command(), parts.description());
             if (!GriefPrevention.hasVisibleMessageContent(entryText)) {
                 continue;
@@ -1243,10 +1229,28 @@ public abstract class UnifiedCommandHandler implements TabExecutor {
             }
             if (page > 1) {
                 sender.sendMessage(
-                    ChatColor.GRAY + "Type /" + getPrimaryRootAlias() + " " + (page - 1) + " for the previous page."
+                    ChatColor.GRAY + "Type /" + getPrimaryRootAlias() + " help " + (page - 1) + " for the previous page."
                 );
             }
         }
+    }
+
+    private List<HelpEntryParts> helpEntries(CommandSender sender) {
+        Map<String, HelpEntryParts> rows = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        subcommandConfigs.forEach((canonical, config) -> {
+            if (config == null || !config.isEnabled()) return;
+            String usage = getUsageText(canonical);
+            if (usage != null && !Compat.isBlank(usage)) {
+                rows.put(canonical, parseHelpEntryParts(usage, config));
+            }
+        });
+        ClaimCommandAddonRegistry.getAdditionalSubcommandHelp(sender, canonicalCommand).forEach((usage, description) -> {
+            String name = usage.split("\\s+", 2)[0];
+            if (disabledSubcommands.contains(name) || resolveCanonicalSubcommandName(name) != null) return;
+            String command = formatUsageText(getPrimaryRootAlias() + " " + usage);
+            rows.putIfAbsent(name, new HelpEntryParts(command, description));
+        });
+        return new ArrayList<>(rows.values());
     }
 
     protected @NotNull String getPrimaryRootAlias() {

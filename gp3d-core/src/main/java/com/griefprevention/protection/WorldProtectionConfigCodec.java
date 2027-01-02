@@ -175,12 +175,14 @@ public final class WorldProtectionConfigCodec
         Map<String, Object> border = optionalMap(pvp.get("AntiBorderHopping"), "PvP.AntiBorderHopping");
         Object timeout = pvp.getOrDefault("CombatTimeoutSeconds", 15);
         Object force = border.getOrDefault("PushBackForce", 0.6);
+        Object radius = border.get("BarrierRadius");
         if (!(timeout instanceof Integer) || !(force instanceof Number) || !Double.isFinite(((Number) force).doubleValue())) {
             throw new WorldProtectionConfigException("Expected integer CombatTimeoutSeconds and numeric PushBackForce");
         }
         return new CombatBorderSettings(bool(border.get("Enabled"), false, "AntiBorderHopping.Enabled"),
                 (Integer) timeout, bool(border.get("BlockTeleports"), true, "AntiBorderHopping.BlockTeleports"),
-                bool(border.get("ShowBarrier"), true, "AntiBorderHopping.ShowBarrier"), ((Number) force).doubleValue());
+                bool(border.get("ShowBarrier"), true, "AntiBorderHopping.ShowBarrier"), ((Number) force).doubleValue(),
+                radius instanceof Integer ? (Integer) radius : CombatBorderSettings.DEFAULT_RADIUS);
     }
 
     private @Nullable Object load(@NotNull String input) throws WorldProtectionConfigException

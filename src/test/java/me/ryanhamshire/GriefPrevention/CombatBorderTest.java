@@ -1,16 +1,18 @@
 package me.ryanhamshire.GriefPrevention;
 
+import com.griefprevention.claims.ClaimBounds;
+import com.griefprevention.claims.ClaimSnapshot;
 import com.griefprevention.test.ServerMocks;
+import java.util.Collections;
 import java.util.UUID;
+import me.ryanhamshire.GriefPrevention.compat.CompatUtil;
 import me.ryanhamshire.GriefPrevention.util.SchedulerUtil;
-import org.bukkit.Material;
-import org.bukkit.block.Block;
-import org.bukkit.block.data.BlockData;
-import org.mockito.ArgumentCaptor;
-import org.mockito.MockedStatic;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
@@ -19,6 +21,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -83,10 +87,31 @@ class CombatBorderTest {
 
     @Test void repeatedEntryStillBlockedDuringPushCooldown() {
         plugin.combatBorderPush = 0.6;
+        when(player.isOnline()).thenReturn(true);
+        when(player.getLocation()).thenReturn(outside);
         when(player.getVelocity()).thenReturn(new Vector(0, 0.2, 0));
-        assertTrue(blocked(outside, inside));
-        assertTrue(blocked(outside, inside));
-        verify(player).setVelocity(new Vector(-0.6, 0.2, 0));
+        try (MockedStatic<SchedulerUtil> tasks = mockStatic(SchedulerUtil.class)) {
+            assertTrue(blocked(outside, inside));
+            assertTrue(blocked(outside, inside));
+            verify(player, never()).setVelocity(any());
+            ArgumentCaptor<Runnable> push = ArgumentCaptor.forClass(Runnable.class);
+            tasks.verify(() -> SchedulerUtil.runLaterEntity(eq(plugin), eq(player), push.capture(), eq(1L)));
+            push.getValue().run();
+            verify(player).setVelocity(new Vector(-0.6, 0.2, 0));
+        }
+    }
+
+    @Test void pendingPushDoesNotFollowATeleport() {
+        plugin.combatBorderPush = 0.6;
+        when(player.isOnline()).thenReturn(true);
+        try (MockedStatic<SchedulerUtil> tasks = mockStatic(SchedulerUtil.class)) {
+            assertTrue(blocked(outside, inside));
+            ArgumentCaptor<Runnable> push = ArgumentCaptor.forClass(Runnable.class);
+            tasks.verify(() -> SchedulerUtil.runLaterEntity(eq(plugin), eq(player), push.capture(), eq(1L)));
+            when(player.getLocation()).thenReturn(outside.clone().add(12, 0, 0));
+            push.getValue().run();
+            verify(player, never()).setVelocity(any());
+        }
     }
 
     @Test void barrierShowsOnlySafeAirAndRestoresCurrentBlock() {
@@ -94,22 +119,55 @@ class CombatBorderTest {
         when(world.getMaxHeight()).thenReturn(256);
         when(world.isChunkLoaded(0, 0)).thenReturn(true);
         Block air = mock(Block.class);
-        when(world.getBlockAt(any(Location.class))).thenReturn(air);
+        when(world.getBlockAt(1, 64, 0)).thenReturn(air);
+        plugin.combatBorderRadius = 4;
+        when(player.getLocation()).thenReturn(new Location(world, -3, 64, 0));
+        ClaimSnapshot volume = new ClaimSnapshot(1L, "world", null, null,
+                ClaimBounds.rectangle(1, 64, 0, 1, 64, 0), true, false);
+        when(plugin.dataStore.nearbyClaimSnapshots(eq(world), any())).thenReturn(Collections.singletonList(volume));
         when(air.isEmpty()).thenReturn(true);
         BlockData glass = mock(BlockData.class);
         BlockData current = mock(BlockData.class);
         when(Bukkit.getServer().createBlockData(Material.RED_STAINED_GLASS)).thenReturn(glass);
         when(player.isOnline()).thenReturn(true);
         when(player.getWorld()).thenReturn(world);
-        try (MockedStatic<SchedulerUtil> tasks = mockStatic(SchedulerUtil.class)) {
-            assertTrue(blocked(outside, inside));
+        try (MockedStatic<SchedulerUtil> tasks = mockStatic(SchedulerUtil.class);
+             MockedStatic<CompatUtil> regions = mockStatic(CompatUtil.class)) {
+            regions.when(() -> CompatUtil.ownsChunk(world, 0, 0)).thenReturn(true);
+            border.track(player);
+            border.track(player);
+            ArgumentCaptor<Runnable> tick = ArgumentCaptor.forClass(Runnable.class);
+            tasks.verify(() -> SchedulerUtil.runLaterEntity(eq(plugin), eq(player), tick.capture(), eq(1L)));
+            tick.getValue().run();
             verify(player).sendBlockChange(inside, glass);
+            tasks.verify(() -> SchedulerUtil.runLaterEntity(eq(plugin), eq(player), eq(tick.getValue()), eq(3L)));
+
+            // Repeated attempts and a stationary refresh cannot blink the preview.
+            assertTrue(blocked(outside, inside));
+            assertTrue(blocked(outside, inside));
+            tick.getValue().run();
             verify(player, times(1)).sendBlockChange(any(), any(BlockData.class));
-            ArgumentCaptor<Runnable> restore = ArgumentCaptor.forClass(Runnable.class);
-            tasks.verify(() -> SchedulerUtil.runLaterEntity(eq(plugin), eq(player), restore.capture(), eq(8L)));
             when(air.getBlockData()).thenReturn(current);
-            restore.getValue().run();
-            verify(player).sendBlockChange(inside, current);
+            data.lastPvpTimestamp -= 16000;
+            tick.getValue().run();
+            tick.getValue().run();
+            verify(player, times(1)).sendBlockChange(inside, current);
+            assertFalse(blocked(outside, inside));
+        }
+    }
+
+    @Test void disablingGlassStopsThePreviewWithoutChangingProtection() {
+        plugin.combatBorderGlass = true;
+        when(player.isOnline()).thenReturn(true);
+        try (MockedStatic<SchedulerUtil> tasks = mockStatic(SchedulerUtil.class)) {
+            border.track(player);
+            ArgumentCaptor<Runnable> tick = ArgumentCaptor.forClass(Runnable.class);
+            tasks.verify(() -> SchedulerUtil.runLaterEntity(eq(plugin), eq(player), tick.capture(), eq(1L)));
+            plugin.combatBorderGlass = false;
+            tick.getValue().run();
+            assertTrue(blocked(outside, inside));
+            verify(plugin.dataStore, never()).nearbyClaimSnapshots(any(), any());
+            tasks.verifyNoMoreInteractions();
         }
     }
 

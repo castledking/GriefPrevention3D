@@ -1142,6 +1142,10 @@ public class EntityDamageHandler implements Listener {
         defenderData.lastPvpPlayer = attacker.getName();
         attackerData.lastPvpTimestamp = now;
         attackerData.lastPvpPlayer = defender.getName();
+        if (instance.combatBorder != null && instance.combatBorderEnabled && instance.combatBorderGlass) {
+            instance.combatBorder.track(defender);
+            instance.combatBorder.track(attacker);
+        }
     }
 
     // when a vehicle is damaged
